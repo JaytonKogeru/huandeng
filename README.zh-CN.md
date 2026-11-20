@@ -8,6 +8,8 @@ HUANDENG 是一款开源桌面幻灯片编辑器。你和 AI 助手在**同一�
 
 [下载 Windows 版](https://github.com/JaytonKogeru/huandeng/releases/latest) | [查看可编辑示例](examples/huandeng-introduction/README.md) | [连接 AI 助手](plugins/huandeng/README.md)
 
+**[HUANDENG 幻灯创作规范](EDITORIAL-STANDARD.md)** · 从作者想讲的故事和手里的证据出发，把信息关系做成可编辑的页面，再看实际渲染效果。
+
 ![HUANDENG 中文编辑器：项目标签、页面列表、可编辑画布和 Story](docs/images/editor-zh-022.png)
 
 ## 我们为什么做它

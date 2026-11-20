@@ -8,6 +8,8 @@ HUANDENG is an open-source desktop presentation editor built for people who revi
 
 [Download for Windows](https://github.com/JaytonKogeru/huandeng/releases/latest) | [Explore editable examples](examples/huandeng-introduction/README.md) | [Connect an assistant](plugins/huandeng/README.md)
 
+**[HUANDENG Editorial Standard](EDITORIAL-STANDARD.md)** · How we turn the author’s story and evidence into editable slides, and review the rendered result.
+
 ![HUANDENG Editor with project tabs, slide canvas, page navigation and Story](docs/images/editor-en-022.png)
 
 ## Why HUANDENG exists
