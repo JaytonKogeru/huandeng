@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { ProjectActivity } from '../../pptd/activity.ts';
 import { importImage } from '../../pptd/asset-import.ts';
+import { recognizeLocalFigure } from '../../pptd/local-figure-tool.ts';
 import { type AssetLibraryOptions, readAssetLibrary } from '../../pptd/asset-library.ts';
 import { AssetPreviewManager } from '../../pptd/asset-preview.ts';
 import { discoveryPath, runtimeRoot, type SessionDiscovery } from '../../pptd/client.ts';
@@ -700,6 +701,11 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
           sessionToken: token,
           desktopProtocol: 2,
         });
+      }
+      if (route === '/assets/recognize-local-figure') {
+        if (!store.getSnapshot().writable)
+          throw new PptdError('READ_ONLY', 'This project is read-only.');
+        return json(res, 200, await recognizeLocalFigure(body.name, body.base64));
       }
       if (route === '/assets/import') {
         if (!store.getSnapshot().writable)

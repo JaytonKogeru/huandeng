@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cell-offline"
+version = "0.1.0"
+description = "Offline recognition of flat diagrams into editable PPTX and canvas objects"
+requires-python = ">=3.10"
+dependencies = ["Pillow>=10", "numpy>=1.26", "scipy>=1.11", "python-pptx>=1.0", "svgpathtools>=1.6"]
+license = {text = "MIT"}
+
+[project.optional-dependencies]
+rapid = ["rapidocr-onnxruntime==1.2.3"]
+
+[project.scripts]
+cell-offline = "cell_offline.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["cell_offline*"]

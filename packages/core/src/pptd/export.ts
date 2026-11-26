@@ -1,3 +1,4 @@
+import { customShapeGeometry } from './custom-shape-ooxml';
 import { createHash } from 'node:crypto';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 import type { Rgba } from '../app/lib/pptx/css';
@@ -139,6 +140,7 @@ type Decoration = {
   element: PptdElement;
   text?: NativeText;
   line?: string;
+  customGeometry?: string;
   table?: NativeTable;
   chart?: NativeChart;
   raster?: boolean;
@@ -602,6 +604,9 @@ function finishPptxXml(
             /<a:prstGeom prst="rect">[\s\S]*?<\/a:prstGeom>/,
             `<a:prstGeom prst="${preset}"><a:avLst/></a:prstGeom>`,
           );
+        if (decoration.customGeometry) {
+          result = result.replace(/<a:prstGeom\b[\s\S]*?<\/a:prstGeom>/, () => decoration.customGeometry!);
+        }
         if (decoration.line) {
           result = result.replace(
             /(<p:spPr><a:xfrm[\s\S]*?<\/a:xfrm>)[\s\S]*?(<\/p:spPr>)/,
@@ -988,15 +993,17 @@ export async function buildPptdPptx(
           );
         } else if (element.elementType === 'shape') {
           const alpha = opacity(element);
+          const customGeometry = element.shapeName === 'custom'
+            ? customShapeGeometry(element.path, element.viewBox) : undefined;
           slide.nodes.push({
             ...baseNode(element, name),
             kind: 'shape',
-            geometry: geometry(element, bounds),
+            geometry: customGeometry ? { kind: 'rect' } : geometry(element, bounds),
             fill: fill(element.fill, color, alpha),
             outline: outline(element.border, color, alpha),
             shadow: shadow(element.shadow, color, alpha),
           });
-          entries.set(name, { element });
+          entries.set(name, { element, customGeometry });
           addElementReport(report, page, element, 'native', 'EDITABLE_SHAPE');
         } else if (element.elementType === 'line') {
           const line = lineXml(element, color);

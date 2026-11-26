@@ -44,6 +44,8 @@ import { DesignQualityDialog } from '@/components/pptd/design-quality-dialog';
 import { ExportDialog } from '@/components/pptd/export-dialog';
 import { ProjectFilePreviewPanel } from '@/components/pptd/file-preview-panel';
 import { PptdInspector } from '@/components/pptd/inspector';
+import { LocalFigureDialog, type LocalFigureCandidate } from '@/components/pptd/local-figure-dialog';
+import { MAX_FIGURE_BYTES, readLocalFigure } from '@/lib/pptd-local-figure';
 import { KeyboardHelpDialog } from '@/components/pptd/keyboard-help-dialog';
 import { HuandengLanguageMenu } from '@/components/pptd/language-menu';
 import { NotesPageView } from '@/components/pptd/notes-page-view';
@@ -311,6 +313,8 @@ export function HuandengEditor() {
   const presentationEntries = useRef(new Map<string, 'start' | 'end'>());
   const pendingPresentationPage = useRef<string | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const figureInputRef = useRef<HTMLInputElement | null>(null);
+  const [figureCandidate, setFigureCandidate] = useState<LocalFigureCandidate | null>(null);
   const [leftTab, setLeftTabState] = useState<'pages' | 'files' | 'project' | 'assets'>('pages');
   const setLeftTab = useCallback((tab: 'pages' | 'files' | 'project' | 'assets') => {
     setLeftTabState(tab);
@@ -1047,6 +1051,37 @@ export function HuandengEditor() {
     },
     [client, page, run, selectedElements, selectedIds],
   );
+
+  const reviewLocalFigure = async (file: File) => {
+    if (!page || !snapshot || readonly || busy || importingImages) return;
+    const pageId = page.pageId;
+    await run(async () => {
+      setImportingImages(true);
+      try {
+        if (file.size > MAX_FIGURE_BYTES) throw new Error('Choose a local figure no larger than 8 MiB.');
+        const saved = /\.cell\.json$/i.test(file.name);
+        const raw = saved ? await file.text() : (await backend.recognizeLocalFigure(file)).raw;
+        if (currentPageIdRef.current === pageId)
+          setFigureCandidate({ ...readLocalFigure(raw,snapshot.size), pageId, source: saved ? undefined : file });
+      } finally {
+        setImportingImages(false);
+      }
+    });
+  };
+
+  const acceptLocalFigure = () => {
+    const candidate = figureCandidate;
+    if (!candidate?.elements.length || candidate.pageId !== page?.pageId || readonly || busy) return;
+    setFigureCandidate(null);
+    setInsertionTool(null);
+    void run(async () => {
+      await client.apply(candidate.elements.map((element) => ({op:'element.add',pageId:candidate.pageId,element})));
+      if (currentPageIdRef.current === candidate.pageId) {
+        setSelectedIds(candidate.elements.map((element) => element.elementId));
+        requestAnimationFrame(() => focusEditorCanvas());
+      }
+    });
+  };
 
   const importImages = useCallback(
     async (files: File[]) => {
@@ -2806,6 +2841,16 @@ export function HuandengEditor() {
                   {importingImages ? <Loader2 className="animate-spin" /> : <Upload />}
                   {t('Image')}
                 </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={readonly || busy || !page || importingImages}
+                  data-hd-import-local-figure
+                  onClick={() => figureInputRef.current?.click()}
+                >
+                  <Upload />
+                  {locale === 'zh-CN' ? '可编辑图形' : 'Editable figure'}
+                </Button>
                 <ShapeInsertMenu
                   disabled={readonly || busy || !page}
                   active={insertionTool?.kind === 'shape'}
@@ -3727,6 +3772,23 @@ export function HuandengEditor() {
           )}
         </DialogContent>
       </Dialog>
+      {figureCandidate && page && snapshot && figureCandidate.pageId === page.pageId && (
+        <LocalFigureDialog candidate={figureCandidate} page={page}
+          close={() => setFigureCandidate(null)} insert={acceptLocalFigure}
+          useOriginal={() => {
+            const source = figureCandidate.source;
+            setFigureCandidate(null);
+            if (source) void importImages([source]);
+          }}
+        />
+      )}
+      <input ref={figureInputRef} type="file" accept=".cell.json,image/png,image/jpeg,image/webp"
+        className="hidden" data-hd-local-figure-file onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (file) void reviewLocalFigure(file);
+        }}
+      />
       <input
         ref={imageInputRef}
         type="file"

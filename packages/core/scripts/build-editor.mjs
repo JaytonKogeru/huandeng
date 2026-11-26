@@ -39,4 +39,14 @@ await build({
   },
 });
 await fs.access(path.join(output, 'huandeng.html'));
+// Keep the converter beside the built service, not beside the user's deck or in a sibling checkout.
+const figureSource = path.resolve(core, '../../tools/cell-offline');
+const figureRuntime = path.join(core, 'dist', 'cell-offline');
+await fs.mkdir(figureRuntime, { recursive: true });
+for (const file of ['LICENSE', 'README.md', 'THIRD_PARTY.md', 'pyproject.toml', 'cell_offline']) {
+  await fs.cp(path.join(figureSource, file), path.join(figureRuntime, file), {
+    recursive: true,
+    filter: (entry) => !entry.split(path.sep).includes('__pycache__'),
+  });
+}
 process.stdout.write(`HUANDENG production editor: ${output}\n`);

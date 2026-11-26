@@ -1,0 +1,97 @@
+{
+  "iris-confusion.png": {
+    "critical_labels": [
+      "Iris classifier results",
+      "Predicted class",
+      "True class",
+      "Setosa",
+      "Versicolor",
+      "Virginica",
+      "Setosa",
+      "Versicolor",
+      "Virginica",
+      "15",
+      "0",
+      "0",
+      "0",
+      "12",
+      "3",
+      "0",
+      "5",
+      "10"
+    ],
+    "source": [
+      "https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_iris.html",
+      "https://scikit-learn.org/stable/auto_examples/model_selection/plot_confusion_matrix.html"
+    ],
+    "features": [
+      "colored touching cells",
+      "dark text on pale background",
+      "white text on dark background",
+      "rotated axis label"
+    ],
+    "expected": "review"
+  },
+  "iris-workflow.png": {
+    "critical_labels": [
+      "Reproducible classification workflow",
+      "150 iris specimens, stratified 70/30 split",
+      "Iris data",
+      "Split data",
+      "Train model",
+      "Test model",
+      "45 held-out samples"
+    ],
+    "source": [
+      "https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_iris.html",
+      "https://scikit-learn.org/stable/auto_examples/model_selection/plot_confusion_matrix.html"
+    ],
+    "features": [
+      "four arrowheads with directed links",
+      "multiple independent outlined rounded boxes",
+      "dark editable labels over background fill"
+    ],
+    "expected": "ready"
+  },
+  "iris-scatter.png": {
+    "critical_labels": [
+      "Petal measurements by species",
+      "Petal length (cm)",
+      "Petal width (cm)",
+      "Setosa",
+      "Versicolor",
+      "Virginica"
+    ],
+    "source": [
+      "https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_iris.html"
+    ],
+    "features": [
+      "data-dense geometry",
+      "thin axes and closely spaced markers",
+      "rotated axis label"
+    ],
+    "expected": "review"
+  },
+  "iris-workflow-degraded.jpg": {
+    "critical_labels": [
+      "Reproducible classification workflow",
+      "150 iris specimens, stratified 70/30 split",
+      "Iris data",
+      "Split data",
+      "Train model",
+      "Test model",
+      "45 held-out samples"
+    ],
+    "source": [
+      "https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_iris.html",
+      "https://scikit-learn.org/stable/auto_examples/model_selection/plot_confusion_matrix.html"
+    ],
+    "features": [
+      "four arrowheads with directed links",
+      "multiple independent outlined rounded boxes",
+      "dark editable labels over background fill"
+    ],
+    "expected": "review",
+    "degrade": "485px wide; Lanczos, Gaussian blur 0.75px, JPEG quality 48"
+  }
+}
