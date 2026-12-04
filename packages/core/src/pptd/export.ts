@@ -1,4 +1,3 @@
-import { customShapeGeometry } from './custom-shape-ooxml';
 import { createHash } from 'node:crypto';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 import type { Rgba } from '../app/lib/pptx/css';
@@ -13,6 +12,7 @@ import type {
   ShapeNode,
   SlideScene,
 } from '../app/lib/pptx/scene';
+import { customShapeGeometry } from './custom-shape-ooxml';
 import { buildNativeChart, type NativeChart } from './export-chart';
 import { type NativeGroupPlan, planNativeGroups, wrapNativeGroups } from './export-groups';
 import {
@@ -604,8 +604,9 @@ function finishPptxXml(
             /<a:prstGeom prst="rect">[\s\S]*?<\/a:prstGeom>/,
             `<a:prstGeom prst="${preset}"><a:avLst/></a:prstGeom>`,
           );
-        if (decoration.customGeometry) {
-          result = result.replace(/<a:prstGeom\b[\s\S]*?<\/a:prstGeom>/, () => decoration.customGeometry!);
+        const customGeometry = decoration.customGeometry;
+        if (customGeometry) {
+          result = result.replace(/<a:prstGeom\b[\s\S]*?<\/a:prstGeom>/, () => customGeometry);
         }
         if (decoration.line) {
           result = result.replace(
@@ -993,8 +994,10 @@ export async function buildPptdPptx(
           );
         } else if (element.elementType === 'shape') {
           const alpha = opacity(element);
-          const customGeometry = element.shapeName === 'custom'
-            ? customShapeGeometry(element.path, element.viewBox) : undefined;
+          const customGeometry =
+            element.shapeName === 'custom'
+              ? customShapeGeometry(element.path, element.viewBox)
+              : undefined;
           slide.nodes.push({
             ...baseNode(element, name),
             kind: 'shape',

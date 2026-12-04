@@ -114,12 +114,12 @@ export function auditEditorialPatterns(
           'An irrelevant defensive disclaimer may be misplaced in a subtitle/footer; keep only qualifications that matter to the audience.',
           element.elementId,
         );
-      if ((text.match(/[·•]/g) ?? []).length >= 2 && text.length < 180)
+      if (/[\p{L}\p{N}]\s+[·•]\s+[\p{L}\p{N}]/u.test(text) && !/equation|formula/i.test(role))
         add(
           page,
           'DOT-07',
           'EDITORIAL_MIDDOT_CHAIN',
-          'Repeated middle-dot separators; consider natural language or semantic grouping.',
+          'Inline decorative dot separator; use wording or semantic grouping instead.',
           element.elementId,
           'info',
         );

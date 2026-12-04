@@ -96,8 +96,8 @@ export function LocalFigureDialog({
           <div role="status" className="rounded-lg border border-amber-600/40 p-3 text-sm">
             <strong>{zh ? '识别结果需要核对' : 'Recognition needs review'}</strong>
             <ul className="list-inside list-disc">
-              {candidate.warnings.map((warning, i) => (
-                <li key={warning + i}>{warning}</li>
+              {[...new Set(candidate.warnings)].map((warning) => (
+                <li key={warning}>{warning}</li>
               ))}
             </ul>
           </div>

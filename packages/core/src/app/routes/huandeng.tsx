@@ -44,10 +44,12 @@ import { DesignQualityDialog } from '@/components/pptd/design-quality-dialog';
 import { ExportDialog } from '@/components/pptd/export-dialog';
 import { ProjectFilePreviewPanel } from '@/components/pptd/file-preview-panel';
 import { PptdInspector } from '@/components/pptd/inspector';
-import { LocalFigureDialog, type LocalFigureCandidate } from '@/components/pptd/local-figure-dialog';
-import { MAX_FIGURE_BYTES, readLocalFigure } from '@/lib/pptd-local-figure';
 import { KeyboardHelpDialog } from '@/components/pptd/keyboard-help-dialog';
 import { HuandengLanguageMenu } from '@/components/pptd/language-menu';
+import {
+  type LocalFigureCandidate,
+  LocalFigureDialog,
+} from '@/components/pptd/local-figure-dialog';
 import { NotesPageView } from '@/components/pptd/notes-page-view';
 import { NotesPanel } from '@/components/pptd/notes-panel';
 import { OperationReviewDialog } from '@/components/pptd/operation-review-dialog';
@@ -112,6 +114,7 @@ import {
   selectionRootIds,
   topLevelElementIds,
 } from '@/lib/pptd-keyboard';
+import { MAX_FIGURE_BYTES, readLocalFigure } from '@/lib/pptd-local-figure';
 import {
   type LayerDirection,
   reorderElementIds,
@@ -1058,11 +1061,16 @@ export function HuandengEditor() {
     await run(async () => {
       setImportingImages(true);
       try {
-        if (file.size > MAX_FIGURE_BYTES) throw new Error('Choose a local figure no larger than 8 MiB.');
+        if (file.size > MAX_FIGURE_BYTES)
+          throw new Error('Choose a local figure no larger than 8 MiB.');
         const saved = /\.cell\.json$/i.test(file.name);
         const raw = saved ? await file.text() : (await backend.recognizeLocalFigure(file)).raw;
         if (currentPageIdRef.current === pageId)
-          setFigureCandidate({ ...readLocalFigure(raw,snapshot.size), pageId, source: saved ? undefined : file });
+          setFigureCandidate({
+            ...readLocalFigure(raw, snapshot.size),
+            pageId,
+            source: saved ? undefined : file,
+          });
       } finally {
         setImportingImages(false);
       }
@@ -1071,11 +1079,18 @@ export function HuandengEditor() {
 
   const acceptLocalFigure = () => {
     const candidate = figureCandidate;
-    if (!candidate?.elements.length || candidate.pageId !== page?.pageId || readonly || busy) return;
+    if (!candidate?.elements.length || candidate.pageId !== page?.pageId || readonly || busy)
+      return;
     setFigureCandidate(null);
     setInsertionTool(null);
     void run(async () => {
-      await client.apply(candidate.elements.map((element) => ({op:'element.add',pageId:candidate.pageId,element})));
+      await client.apply(
+        candidate.elements.map((element) => ({
+          op: 'element.add',
+          pageId: candidate.pageId,
+          element,
+        })),
+      );
       if (currentPageIdRef.current === candidate.pageId) {
         setSelectedIds(candidate.elements.map((element) => element.elementId));
         requestAnimationFrame(() => focusEditorCanvas());
@@ -3773,8 +3788,11 @@ export function HuandengEditor() {
         </DialogContent>
       </Dialog>
       {figureCandidate && page && snapshot && figureCandidate.pageId === page.pageId && (
-        <LocalFigureDialog candidate={figureCandidate} page={page}
-          close={() => setFigureCandidate(null)} insert={acceptLocalFigure}
+        <LocalFigureDialog
+          candidate={figureCandidate}
+          page={page}
+          close={() => setFigureCandidate(null)}
+          insert={acceptLocalFigure}
           useOriginal={() => {
             const source = figureCandidate.source;
             setFigureCandidate(null);
@@ -3782,8 +3800,13 @@ export function HuandengEditor() {
           }}
         />
       )}
-      <input ref={figureInputRef} type="file" accept=".cell.json,image/png,image/jpeg,image/webp"
-        className="hidden" data-hd-local-figure-file onChange={(event) => {
+      <input
+        ref={figureInputRef}
+        type="file"
+        accept=".cell.json,image/png,image/jpeg,image/webp"
+        className="hidden"
+        data-hd-local-figure-file
+        onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = '';
           if (file) void reviewLocalFigure(file);

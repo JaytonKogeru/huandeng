@@ -59,12 +59,34 @@ describe('canonical editorial pattern checks', () => {
       expect(requirements.some((item) => item.includes('Editor'))).toBe(true);
     }
   });
+  it('exposes eight ordered editorial sections and preserves every detail ID exactly once', () => {
+    const sections = editorialStandard.sections;
+    expect(sections).toHaveLength(8);
+    expect(sections.flatMap((section) => section.ruleIds).sort()).toEqual(
+      editorialStandard.rules.map((rule) => rule.id).sort(),
+    );
+    const text = generatedEditorialGuide.text;
+    expect(text.match(/^[1-8]\. \*\*/gm)).toHaveLength(8);
+    expect(text.indexOf('## Execution workflow')).toBeGreaterThan(text.indexOf('8. **'));
+    expect(text.indexOf('## Reference details (as needed)')).toBeGreaterThan(
+      text.indexOf('### Release'),
+    );
+    expect(editorialStandard.workflowScope).toContain('小改动');
+    expect(text).toContain('CITE-22');
+    expect(text).toContain('Times New Roman');
+    const validate = editorialStandard.stages.find((stage) => stage.id === 'validate');
+    const release = editorialStandard.stages.find((stage) => stage.id === 'release');
+    expect(validate?.requires[0]).toContain('actual target HUANDENG Editor canvas');
+    expect(validate?.requires[1]).toContain('Editor playback');
+    expect(release?.requires[0]).toContain('only as secondary artifact verification');
+  });
+
   it('detects repeated three-card template across real page identities without changing a deck', () => {
     const deck = insightFixture();
     deck.pages = threeCardPages();
     const before = JSON.stringify(deck);
     const report = auditSlideDesign(deck);
-    expect(report.editorialStandard.version).toBe('2026-11-13-v2');
+    expect(report.editorialStandard.version).toBe(editorialStandard.version);
     expect(report.editorialStandard.automatedSignals).toBe(3);
     expect(report.findings.filter((f) => f.code === 'EDITORIAL_REPEATED_EQUAL_CARDS')).toHaveLength(
       3,
@@ -100,6 +122,20 @@ describe('canonical editorial pattern checks', () => {
     expect(codes).toContain('EDITORIAL_DISCLAIMER_FURNITURE');
     expect(codes).toContain('EDITORIAL_TEXT_ARROW_CHAIN');
     expect(codes).toContain('EDITORIAL_MIDDOT_CHAIN');
+  });
+
+  it('flags one inline decorative dot without treating ordinary punctuation as a separator', () => {
+    const page = structuredClone(insightFixture().pages[1]);
+    page.data.elements = [
+      { elementId: 'caption', content: { text: 'Experimental structure · PDB 1UBQ' } },
+      { elementId: 'sentence', content: { text: 'Sequence.' } },
+      { elementId: 'term', content: { text: 'NaCl·2H₂O; A·B' } },
+      { elementId: 'native-list', content: { text: '• First item' } },
+      { elementId: 'formula', role: 'formula', content: { text: 'A · B' } },
+    ].map((element) => ({ ...element, elementType: 'text', bounds: [40, 180, 700, 60] }));
+    expect(auditEditorialPatterns([page], [960, 540])).toEqual([
+      expect.objectContaining({ code: 'EDITORIAL_MIDDOT_CHAIN', elementId: 'caption' }),
+    ]);
   });
 
   it('does not forbid necessary science caveats, individual 3-panel comparisons, or narrative titles', () => {

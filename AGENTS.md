@@ -13,7 +13,7 @@ See docs/RELEASE-POLICY.md and docs/STORY.md.
 
 ## Slide and example authoring
 
-Before starting slide or example work, read the [HUANDENG Editorial Standard](EDITORIAL-STANDARD.md) and follow the full guide it links to. The same standard applies in the Editor and plugin.
+Before starting slide or example work, read the [HUANDENG Editorial Standard](EDITORIAL-STANDARD.md) and follow the canonical generated guide. The same standard applies in the Editor and plugin.
 
 All agents changing HUANDENG slides follow Audit, Spec, Implement, Validate, Release in that order. Audit the user's original story, historical feedback, current project rules and actual reference images before making a page. Write the narrative and visual intent before implementation. Validate actual rendered pages and the teaching relationship, then export the reviewed source.
 
