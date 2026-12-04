@@ -5,7 +5,6 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { ProjectActivity } from '../../pptd/activity.ts';
 import { importImage } from '../../pptd/asset-import.ts';
-import { recognizeLocalFigure } from '../../pptd/local-figure-tool.ts';
 import { type AssetLibraryOptions, readAssetLibrary } from '../../pptd/asset-library.ts';
 import { AssetPreviewManager } from '../../pptd/asset-preview.ts';
 import { discoveryPath, runtimeRoot, type SessionDiscovery } from '../../pptd/client.ts';
@@ -19,6 +18,7 @@ import {
   registerCheckpointRoot,
 } from '../../pptd/git.ts';
 import { json, readBody } from '../../pptd/http.ts';
+import { recognizeLocalFigure } from '../../pptd/local-figure-tool.ts';
 import { presentationSnapshot } from '../../pptd/presentation-snapshot.ts';
 import { readProjectFileImage, readProjectFilePreview } from '../../pptd/project-file-preview.ts';
 import { readStoryBriefing } from '../../pptd/project-insights.ts';

@@ -285,7 +285,7 @@ export class PptdBackend implements PptdTransport {
     return this.request(`/pages/${encodeURIComponent(request.pageId)}/checkpoints`, request);
   }
 
-  async recognizeLocalFigure(file: File): Promise<{raw: string}> {
+  async recognizeLocalFigure(file: File): Promise<{ raw: string }> {
     if (file.size > 8 * 1024 * 1024) throw new Error('Select an image no larger than 8 MiB.');
     const base64 = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -293,7 +293,7 @@ export class PptdBackend implements PptdTransport {
       reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
       reader.readAsDataURL(file);
     });
-    return this.request('/assets/recognize-local-figure', {name: file.name, base64});
+    return this.request('/assets/recognize-local-figure', { name: file.name, base64 });
   }
 
   async importImage(

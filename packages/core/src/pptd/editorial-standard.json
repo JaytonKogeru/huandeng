@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "version": "2026-11-13-v2",
+  "version": "2026-12-04-v8",
   "canonical": "packages/core/src/pptd/editorial-standard.json",
-  "principle": "Quality comes from content-specific reasoning and rendered evidence, not an AI-feel score or a universal ban on colors, arrows, cards and minimal slides.",
+  "principle": "用内容决定形式，用实际画面验收。不强套模板，不给审美打分。",
   "stages": [
     {
       "id": "audit",
@@ -16,13 +16,13 @@
       "id": "spec",
       "requires": [
         "Map audience questions to content and evidence",
-        "Plan Page purposes and 2–3 different representative compositions"
+        "For a new or substantially revised multi-slide deck, plan two or three representative compositions as needed."
       ]
     },
     {
       "id": "prototype",
       "requires": [
-        "Render and inspect representative evidence, process and comparison pages in the same open HUANDENG Editor workspace",
+        "For new or substantially revised multi-slide work only: begin in the actual target HUANDENG Editor canvas and inspect representative pages.",
         "Revise until their layout principle is justified"
       ]
     },
@@ -37,17 +37,70 @@
     {
       "id": "validate",
       "requires": [
-        "Confirm the correct Project stays open in the HUANDENG Editor and inspect actual live page updates, not just background file writes",
-        "Run huandeng_design_audit and CLI quality gate",
-        "Review the contact sheet and each page at display size; correct and rerun"
+        "Start visual acceptance in the actual target HUANDENG Editor canvas; verify the project and inspect each affected page at display size before using any PNG, PDF or contact sheet.",
+        "Check animation and interaction in Editor playback. Fix and recheck in the same Editor.",
+        "Run the live huandeng_design_audit or the quality CLI. Use huandeng_authoring_gate or CLI quality --gate when supported, fix actionable findings, and rerun.",
+        "For substantial teaching or research decks, obtain a separate target-audience-perspective review of the actual pages; record concrete misunderstandings and revisions, and distinguish simulated review from actual audience testing."
       ]
     },
     {
       "id": "release",
       "requires": [
-        "Check source and versions, no missing images, notes and citations",
-        "Report quality gate result and separately declare whether visual review was actually performed"
+        "After Editor acceptance, check exported PNG, PDF or contact sheets only as secondary artifact verification. Check source and versions, no missing images, notes and citations.",
+        "Report quality gate result and separately declare whether visual review was actually performed",
+        "List the exact Page IDs reviewed and state which renders were actually inspected. Keep delivery diagnostics and self-assessment out of audience-facing slides.",
+        "For converted scientific figures, verify critical source labels, values and topology and, where editable PPTX is promised, inspect the saved/reopened native objects. Any unresolved critical mismatch blocks acceptance of that conversion."
       ]
+    }
+  ],
+  "sections": [
+    {
+      "title": "叙事层级：目的、主张和原作者意图",
+      "english": "Narrative Hierarchy",
+      "acceptance": "一页讲清观众需要了解的一件事，保留原作者的关键主张和指定内容。",
+      "ruleIds": ["AUTHOR-03", "VOICE-05", "GENERIC-10", "STORY-18", "CONTENT-23"]
+    },
+    {
+      "title": "证据与溯源：真实、相关、可读、可比",
+      "english": "Evidence and Provenance",
+      "acceptance": "证据须真实、相关、可读、可追溯；比较用同一基准。",
+      "ruleIds": ["EVIDENCE-01", "UI-REAL-02", "COMPARE-14", "PLOT-16", "ASSET-19"]
+    },
+    {
+      "title": "语义版式：按信息关系选原生结构",
+      "english": "Semantic Layout",
+      "acceptance": "表格用原生表格，段落用富文本，流程图要画清交接。",
+      "ruleIds": ["TABLE-04", "FRAG-13"]
+    },
+    {
+      "title": "视觉语法：标点、箭头和连线只表达实际含义",
+      "english": "Visual Syntax",
+      "acceptance": "不用装饰中点、字符箭头和随意连线；少用分隔斜杠。",
+      "ruleIds": ["ARROW-06", "DOT-07", "ORNAMENT-09", "SLASH-21"]
+    },
+    {
+      "title": "视觉统筹：构图和层级由内容决定",
+      "english": "Art Direction and Visual Hierarchy",
+      "acceptance": "构图按内容安排。可用不对称、疏密和节奏变化，保持阅读顺序清楚。",
+      "ruleIds": ["CARDS-08", "CHROMA-11", "TEXT-12", "REFERENCE-15"]
+    },
+    {
+      "title": "引文排印与图源标注",
+      "english": "Citation Typography",
+      "acceptance": "短引文在页内，图源和图号靠近图；完整出处另记。",
+      "ruleIds": ["CITE-22"]
+    },
+    {
+      "title": "实时编辑：打开目标工程，用同一个编辑器操作",
+      "english": "In-editor Authoring",
+      "acceptance": "打开并核对目标工程，在同一个 Editor 内编辑。",
+      "ruleIds": ["EDITOR-20"]
+    },
+    {
+      "title": "放映尺寸验收：看过、改过、复验",
+      "english": "Display-size QA",
+      "acceptance": "先看实际 Editor 画布，交互在 Editor 放映；导出只做补充检查。",
+      "ruleIds": ["RENDER-17"]
     }
   ],
   "rules": [
@@ -95,16 +148,16 @@
       "id": "ARROW-06",
       "level": "advisory",
       "title": "符号箭头与线段",
-      "avoid": "不要用 A→B→C 字符链和无定义的细线箭头冒充流程、因果或关系图。",
-      "prefer": "使用有明确对象、方向和意义的图形连接；对数据或结构关系按事实绘制。",
+      "avoid": "不要用字符箭头画流程或关系，也不要用无定义的细线、直线随手串联标签。",
+      "prefer": "真正的步骤交接、因果和依赖可用清晰、有明确起点和终点的图形箭头。保留有科学含义的数据线、坐标轴、标注及原图中的符号。",
       "domain": "visual"
     },
     {
       "id": "DOT-07",
       "level": "advisory",
-      "title": "中点符号滥用",
-      "avoid": "不要在普通标题、页脚和分组中反复使用 Research · Design · Impact 一类分隔。",
-      "prefer": "通过自然语言、字体层级、间距、真实分组或列表表达语义。",
+      "title": "装饰性分隔圆点",
+      "avoid": "普通幻灯正文、标题、图注、页脚及分组中不用圆点或中点作行内装饰分隔。",
+      "prefer": "用自然语言、标点、间距和层级表达关系。保留正常句号、原生列表标记、科学符号和原图中的符号。",
       "domain": "copy"
     },
     {
@@ -120,7 +173,7 @@
       "level": "advisory",
       "title": "装饰线与无意义组件",
       "avoid": "不要给每个标题加短横线，也不要到处添加竖线、彩条、发光描边和标签芯片。",
-      "prefer": "线、框、箭头、标记必须有分组、定位、比较或科学语义，否则移除。",
+      "prefer": "仅保留能分组、定位、说明真实交接或呈现科学关系的线、框和标记；移除只串接标签的简单连线和无意义的装饰。",
       "domain": "visual"
     },
     {
@@ -128,15 +181,15 @@
       "level": "advisory",
       "title": "空泛发布会词句",
       "avoid": "避免赋能、重塑未来、无限可能、Unlocking the Future 等无证据的科技口号。",
-      "prefer": "标题直接写观众的问题、具体主张、真实发现或可执行操作。",
+      "prefer": "标题直接写观众的问题、具体主张、真实发现或可执行操作。短语说得清时，优先用具体短语；只有完整句子能更准确传达主张时才用句子。副标题默认不加，只在必须补充标题没有给出的关键信息时使用。",
       "domain": "copy"
     },
     {
       "id": "CHROMA-11",
       "level": "visual",
       "title": "ChatGPT 模板配色",
-      "avoid": "不要默认使用青绿+蓝紫渐变+橙黄强调或固定的科技仪表盘风格。",
-      "prefer": "从真实素材、学科表达、用户已有页面推导色彩体系；不同页面有统一节奏而非一模一样。",
+      "avoid": "不要默认使用固定科技风，也不要为了整齐统一而把每页做成相同的构图、尺度和疏密。不要刻意做旧、造错、牺牲可读性或为了变化而随机变化。",
+      "prefer": "统一的是设计语言，不是每页长相。根据内容与真实素材判断，允许有意留白、不对称、疏密变化和合适的图像尺度，形成阅读节奏；保证观众知道先看什么、内容看得清。并列科学结果需要比较时，保留同尺度与一致布局。 Vary composition, density, scale and pacing when the content warrants it; keep reading order clear and comparisons aligned.",
       "domain": "visual"
     },
     {
@@ -176,31 +229,39 @@
       "level": "hard",
       "title": "专业科研绘图",
       "avoid": "不得用幻灯片形状拼装假测量曲线、误差线或统计轴。",
-      "prefer": "用专业工具从真实数据生成可追溯、标单位与来源的绘图；原生数据图表经过数据核对可例外。",
+      "prefer": "用专业工具从真实数据生成可追溯、标单位与来源的绘图；原生数据图表经过数据核对可例外。 已有原始数据时优先重绘，而不是从位图反推数据；坐标轴、单位、误差定义、统计量和必要的条件必须与数据一致。",
       "domain": "evidence"
     },
     {
       "id": "RENDER-17",
       "level": "visual",
       "title": "真实渲染审查",
-      "avoid": "不要仅因 PPTD 结构合法或 Design Audit 零警告就宣称设计完成。",
-      "prefer": "先检验2–3张代表页，再用contact sheet加全尺寸逐页审阅、修正、复验。",
+      "avoid": "不先看导出的 PNG、PDF 或缩略图，也不用这些文件、PPTD 结构检查或 Design Audit 代替实际 Editor 的视觉验收。",
+      "prefer": "先打开目标工程，从 HUANDENG Editor 实际画布逐页验收；动画和交互在 Editor 放映中检查。修正后先在同一 Editor 复验，再用 PNG、PDF 或缩略图做交付文件的补充核验。",
       "domain": "process"
+    },
+    {
+      "id": "CONTENT-23",
+      "level": "advisory",
+      "title": "从证据推理 / Evidence-led reasoning",
+      "avoid": "不要用空泛文字、重复结论或无证据的推断填满页面；不得省略会改变科学结论的限定和替代机制。",
+      "prefer": "先明确问题，从证据和必要前提出发推理。删去既不提供信息、也不表明必要关系的元素。解释异常时先查数据、条件和流程中的常见原因。",
+      "domain": "content"
     },
     {
       "id": "STORY-18",
       "level": "visual",
       "title": "内容用途与教学",
       "avoid": "不要把用户的故事变成空洞发布会，也不要把产品介绍变成生硬功能列表。",
-      "prefer": "保留故事因果主线，把操作教学嵌入真实使用场景并检查观众能否照做。",
+      "prefer": "保留故事因果主线，把操作教学嵌入真实使用场景并检查观众能否照做。 对新做或实质重写的教学和科研汇报，安排独立的目标受众视角复核（可用独立 Agent）；记录具体理解障碍和修改，不得把模拟评审冒充真实受众测试。",
       "domain": "content"
     },
     {
       "id": "ASSET-19",
       "level": "visual",
       "title": "主动素材获取",
-      "avoid": "不要等文字写完才随便配图库照片，或把截图当装饰。",
-      "prefer": "先列素材清单，主动获取真实照片、官方画面、科学结构、真实UI、图表、截图并记录来源与授权。",
+      "avoid": "不要用仅与主题沾边、却解释不了本页问题的配图，也不要让原图的关键内容或图注小到看不清。",
+      "prefer": "先从本页的问题出发选真实且有出处的素材，让观众看清论点所需的内容，并记录来源和使用权限。讲流程时，优先选能看清步骤交接的真实流程图或示意图。 普通图和 GIF 按可独立复用的单元分别放置，一份素材对应一个可单独选择、移动和替换的幻灯片对象。不要把独立素材与页标题、图注或页级说明合成一张大图；这些文字使用原生可编辑文本。科研图自身的坐标轴、数据标记和内在标签可以保留在图内。并列比较的两段动画分别放置、分别保留原文件。 图形识别或矢量化前保留原图；逐项核对科学标签（含上下标、希腊字母、序列和方向）、箭头拓扑、关键数值和实际可编辑对象。存在关键语义错误、遗漏或未核实结果时，不得标为已验收；保留原图或明确标为待复核。导出可编辑 PPTX 时检查保存、重开后的关键对象。",
       "domain": "evidence"
     },
     {
@@ -210,6 +271,23 @@
       "avoid": "禁止在未打开目标 PPTD 的 HUANDENG Editor 时仅通过后台脚本或文件改动完成幻灯片制作，也不得把只在文件系统落盘等同于用户能看到编辑进展。",
       "prefer": "开始前在实际安装的 HUANDENG Desktop Editor 中打开准确的目标 Project，切换到该项目并核对标题与 Page；整个制作期间保持 Editor 打开，使用同一个共享 writer 进行编辑，确认用户可以从编辑界面和 Agent Activity 看到当前页面与变更。不能连接或不能保持可视时先报告阻碍，不要静默改稿；已有用户页面与未保存内容应优先保护。",
       "domain": "process"
+    },
+    {
+      "id": "SLASH-21",
+      "level": "advisory",
+      "title": "斜杠与反斜杠分隔",
+      "avoid": "少用斜杠和反斜杠作为排版分隔，尤其不要用它们串联标题或多个标签。",
+      "prefer": "用自然措辞、标点、换行或版面层级分组。文件路径、公式、规范写法、术语和引用的原始素材按原样保留。",
+      "domain": "copy"
+    },
+    {
+      "id": "CITE-22",
+      "level": "advisory",
+      "title": "引文与文献排印",
+      "avoid": "不要用截图代替可编辑的参考文献，也不要只堆 DOI、只放整篇论文题目或把论文出处藏到看不见的地方。",
+      "prefer": "本项目未指定其他规范时，参考文献用可编辑的 Times New Roman：作者常规体、期刊名斜体、卷号粗体、页码和年份常规体。页内用简短引文；标题或 DOI 放参考文献页或讲者备注。引用的图附近标来源与原图图号。保留完整题录和原图，不改原图上的标注或拼写。",
+      "domain": "copy"
     }
-  ]
+  ],
+  "workflowScope": "小改动：先核对目的和证据，改完直接在目标 Editor 复验。新做或大改多页时，才先做代表页原型。"
 }

@@ -62,9 +62,7 @@
       "Versicolor",
       "Virginica"
     ],
-    "source": [
-      "https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_iris.html"
-    ],
+    "source": ["https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_iris.html"],
     "features": [
       "data-dense geometry",
       "thin axes and closely spaced markers",
