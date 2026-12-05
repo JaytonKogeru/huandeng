@@ -698,6 +698,25 @@
   width: 18rem;
 }
 
+/* Desktop chrome is not document text; portals share the same policy. */
+body:has(.hd-editor) {
+  user-select: none;
+}
+body:has(.hd-editor)
+  :where(
+    input,
+    textarea,
+    [contenteditable="true"],
+    [contenteditable=""],
+    [contenteditable="plaintext-only"],
+    pre,
+    code,
+    [role="alert"],
+    .select-text
+  ) {
+  user-select: text;
+}
+
 .hd-editor-toolbar {
   gap: 0.125rem;
   overflow-x: auto;
@@ -934,24 +953,28 @@ body:has(.hd-editor)
   outline: none;
 }
 .hd-panel-resizer-x {
-  width: 5px;
+  width: 9px;
+  padding-inline: 3px;
+  background-clip: content-box;
   height: auto;
   align-self: stretch;
   cursor: col-resize;
 }
 .hd-panel-resizer-y {
-  height: 5px;
+  height: 9px;
+  padding-block: 3px;
+  background-clip: content-box;
   cursor: row-resize;
 }
 .hd-navigation > .hd-panel-resizer-x {
   position: absolute;
-  right: -3px;
+  right: -5px;
   top: 0;
   bottom: 0;
 }
 .hd-inspector-container > .hd-panel-resizer-x {
   position: absolute;
-  left: -3px;
+  left: -5px;
   top: 0;
   bottom: 0;
 }

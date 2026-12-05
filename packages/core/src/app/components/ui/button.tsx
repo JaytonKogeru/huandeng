@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Button as ButtonPrimitive } from '@base-ui/react/button';
+import { Toolbar } from '@base-ui/react/toolbar';
 
 import { cn } from '@/lib/utils';
 
@@ -90,4 +91,18 @@ function Button({
   );
 }
 
-export { Button, buttonVariants };
+function ToolbarButton({
+  variant,
+  size,
+  ...props
+}: React.ComponentProps<typeof Toolbar.Button> & VariantProps<typeof buttonVariants>) {
+  return (
+    <Toolbar.Button
+      render={<Button variant={variant} size={size} />}
+      focusableWhenDisabled={false}
+      {...props}
+    />
+  );
+}
+
+export { Button, buttonVariants, ToolbarButton };

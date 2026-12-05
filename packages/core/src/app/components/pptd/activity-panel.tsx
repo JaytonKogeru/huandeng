@@ -155,7 +155,7 @@ export function PptdActivityPanel({
                 <span>{activityLabel(event, t)}</span>
                 {event.epoch !== snapshot?.epoch && <span>{t('Previous session')}</span>}
               </div>
-              <p className="mt-0.5 break-words whitespace-pre-wrap text-xs leading-relaxed">
+              <p className="mt-0.5 break-words whitespace-pre-wrap text-xs leading-relaxed select-text">
                 {event.source === 'writer' ? changeSummary(event.summary, t) : event.summary}
               </p>
               <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -190,7 +190,7 @@ export function PptdActivityPanel({
               {event.source === 'client' && (
                 <details className="text-muted-foreground mt-1 text-[11px]">
                   <summary className="cursor-pointer">{t('Report details')}</summary>
-                  <p className="break-all font-mono">
+                  <p className="break-all font-mono select-text">
                     {event.sessionId} / {event.taskId}
                   </p>
                   {receiptIds(event).length > 0 && (

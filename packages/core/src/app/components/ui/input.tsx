@@ -2,7 +2,23 @@ import * as React from 'react';
 
 import { cn } from '@/lib/utils';
 
-function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+// Native number inputs step on an ordinary wheel gesture while focused.
+// Keep the edit/focus intact and scroll the containing panel instead.
+function scrollNumberField(event: WheelEvent) {
+  if (event.ctrlKey || event.metaKey || !event.deltaY) return;
+  event.preventDefault();
+  const field = event.currentTarget as HTMLInputElement;
+  for (let parent = field.parentElement; parent; parent = parent.parentElement) {
+    if (!['auto', 'scroll'].includes(getComputedStyle(parent).overflowY)) continue;
+    const max = parent.scrollHeight - parent.clientHeight;
+    if (max <= 0 || (event.deltaY < 0 ? parent.scrollTop <= 0 : parent.scrollTop >= max)) continue;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? parent.clientHeight : 1;
+    parent.scrollTop += event.deltaY * unit;
+    break;
+  }
+}
+
+function Input({ className, type, onFocus, onBlur, ...props }: React.ComponentProps<'input'>) {
   return (
     <input
       type={type}
@@ -18,6 +34,16 @@ function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
         className,
       )}
       {...props}
+      onFocus={(event) => {
+        if (event.currentTarget.type === 'number') {
+          event.currentTarget.addEventListener('wheel', scrollNumberField, { passive: false });
+        }
+        onFocus?.(event);
+      }}
+      onBlur={(event) => {
+        event.currentTarget.removeEventListener('wheel', scrollNumberField);
+        onBlur?.(event);
+      }}
     />
   );
 }

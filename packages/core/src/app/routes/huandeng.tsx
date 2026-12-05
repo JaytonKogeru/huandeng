@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import {
   AlertCircle,
   Bot,
@@ -75,7 +76,7 @@ import { PptdThumbnailRail } from '@/components/pptd/thumbnail-rail';
 import { WorkspaceDocumentTabs } from '@/components/pptd/workspace-document-tabs';
 import { WorkspaceSettings } from '@/components/pptd/workspace-settings';
 import { type WorkspaceView, WorkspaceViewSwitcher } from '@/components/pptd/workspace-views';
-import { Button } from '@/components/ui/button';
+import { Button, ToolbarButton } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -2814,12 +2815,12 @@ export function HuandengEditor() {
               </Button>
             </div>
             {editingWorkspace && (
-              <div
+              <Toolbar.Root
                 className="hd-editor-toolbar flex h-11 shrink-0 items-center gap-1 border-b border-border bg-background px-3"
                 data-hd-focus-region="tools"
-                tabIndex={-1}
+                aria-label={locale === 'zh-CN' ? '幻灯片工具栏' : 'Slide tools'}
               >
-                <Button
+                <ToolbarButton
                   variant={insertionTool ? 'ghost' : 'secondary'}
                   size="icon-sm"
                   aria-label={t('选择工具')}
@@ -2828,9 +2829,9 @@ export function HuandengEditor() {
                   onClick={() => chooseTool(null)}
                 >
                   <MousePointer2 />
-                </Button>
+                </ToolbarButton>
                 <span className="mx-1 h-4 w-px bg-border" />
-                <Button
+                <ToolbarButton
                   variant="ghost"
                   size="sm"
                   aria-label={t('添加文本')}
@@ -2843,8 +2844,8 @@ export function HuandengEditor() {
                 >
                   <Type />
                   {t('文字')}
-                </Button>
-                <Button
+                </ToolbarButton>
+                <ToolbarButton
                   variant="ghost"
                   size="sm"
                   aria-label={t('从设备导入并放置图片')}
@@ -2855,8 +2856,8 @@ export function HuandengEditor() {
                 >
                   {importingImages ? <Loader2 className="animate-spin" /> : <Upload />}
                   {t('Image')}
-                </Button>
-                <Button
+                </ToolbarButton>
+                <ToolbarButton
                   variant="ghost"
                   size="sm"
                   disabled={readonly || busy || !page || importingImages}
@@ -2865,13 +2866,13 @@ export function HuandengEditor() {
                 >
                   <Upload />
                   {locale === 'zh-CN' ? '可编辑图形' : 'Editable figure'}
-                </Button>
+                </ToolbarButton>
                 <ShapeInsertMenu
                   disabled={readonly || busy || !page}
                   active={insertionTool?.kind === 'shape'}
                   onChoose={chooseTool}
                 />
-                <Button
+                <ToolbarButton
                   variant="ghost"
                   size="sm"
                   aria-label={t('添加线条')}
@@ -2888,8 +2889,8 @@ export function HuandengEditor() {
                 >
                   <Minus />
                   {t('线条')}
-                </Button>
-                <Button
+                </ToolbarButton>
+                <ToolbarButton
                   variant="ghost"
                   size="sm"
                   aria-label={t('添加曲线')}
@@ -2906,7 +2907,7 @@ export function HuandengEditor() {
                 >
                   <Spline />
                   {t('曲线')}
-                </Button>
+                </ToolbarButton>
                 <ScienceInsertMenu
                   size={snapshot.size}
                   disabled={readonly || busy || !page}
@@ -2919,7 +2920,7 @@ export function HuandengEditor() {
                   }}
                 />
                 <span className="mx-1 h-4 w-px bg-border" />
-                <Button
+                <ToolbarButton
                   variant="ghost"
                   size="icon-sm"
                   aria-label={t('组合对象')}
@@ -2928,8 +2929,8 @@ export function HuandengEditor() {
                   onClick={() => groupSelection()}
                 >
                   <Group />
-                </Button>
-                <Button
+                </ToolbarButton>
+                <ToolbarButton
                   variant="ghost"
                   size="icon-sm"
                   aria-label={t('取消组合')}
@@ -2942,9 +2943,9 @@ export function HuandengEditor() {
                   onClick={() => groupSelection(true)}
                 >
                   <Ungroup />
-                </Button>
+                </ToolbarButton>
                 <span className="min-w-1 flex-1" />
-                <Button
+                <ToolbarButton
                   variant={timelineOpen ? 'secondary' : 'ghost'}
                   size="sm"
                   aria-expanded={timelineOpen}
@@ -2967,8 +2968,8 @@ export function HuandengEditor() {
                 >
                   <Clapperboard />
                   {t('动画')}
-                </Button>
-                <Button
+                </ToolbarButton>
+                <ToolbarButton
                   variant={notesOpen ? 'secondary' : 'ghost'}
                   size="sm"
                   aria-expanded={notesOpen}
@@ -2976,8 +2977,8 @@ export function HuandengEditor() {
                 >
                   <NotebookPen />
                   {t('Notes')}
-                </Button>
-              </div>
+                </ToolbarButton>
+              </Toolbar.Root>
             )}
             {page && (
               <PageScopeBar

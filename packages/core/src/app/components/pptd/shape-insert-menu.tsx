@@ -2,7 +2,7 @@ import { ChevronDown, Shapes } from 'lucide-react';
 import { uiText as t, useHuandengLocale } from '@/lib/huandeng-locale';
 import type { InsertionTool } from '@/lib/pptd-insertion';
 import { presetShapePath, SHAPE_PRESETS } from '../../../pptd/shape-presets';
-import { Button } from '../ui/button';
+import { ToolbarButton } from '../ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,7 +24,7 @@ export function ShapeInsertMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button
+          <ToolbarButton
             size="sm"
             variant={active ? 'secondary' : 'ghost'}
             disabled={disabled}

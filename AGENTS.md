@@ -9,7 +9,7 @@ HUANDENG is an AI-native desktop slide editor built on the OpenSlide codebase. P
 - Keep checks focused on affected features.
 - The inherited OpenSlide guide below is only reference. Its npm release instructions do not apply to the HUANDENG product.
 
-See docs/RELEASE-POLICY.md and docs/STORY.md.
+See docs/RELEASE-POLICY.md and docs/STORY.md. For product UI work, follow [Desktop Interaction Standard](docs/DESKTOP-INTERACTION.md); reuse native and existing shared primitives.
 
 ## Slide and example authoring
 

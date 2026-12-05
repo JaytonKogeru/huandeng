@@ -23,6 +23,7 @@
 }
 body {
   margin: 0;
+  user-select: none;
 }
 button {
   font: inherit;
@@ -453,4 +454,9 @@ body[data-locale-ready="false"] .workspace {
 }
 .status[data-state="error"] {
   white-space: pre-line;
+}
+
+/* Editable fields and explicit diagnostic/path output remain copyable. */
+:where(input, textarea, output, [role="alert"], .select-text) {
+  user-select: text;
 }
