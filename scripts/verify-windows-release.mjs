@@ -244,6 +244,131 @@ try {
   checks.push(
     'Packaged CLI preview/apply is idempotent; formula, chart, PNG and scientific file/data SVG with clips, masks, filters and an embedded font render.',
   );
+  // Real desktop gestures: do not regress into browser text selection or wheel stepping.
+  const chrome = page.locator('.hd-editor h1').first();
+  const labelBounds = await chrome.boundingBox();
+  assert.ok(labelBounds);
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  await page.mouse.move(labelBounds.x + 2, labelBounds.y + labelBounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    labelBounds.x + labelBounds.width - 2,
+    labelBounds.y + labelBounds.height / 2,
+    { steps: 8 },
+  );
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => window.getSelection()?.toString()), '');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).userSelect), 'none');
+  const home = application
+    .context()
+    .pages()
+    .find((view) => view.url().endsWith('welcome.html'));
+  assert.ok(home);
+  assert.equal(await home.evaluate(() => getComputedStyle(document.body).userSelect), 'none');
+  const searchField = page.locator('input[type=text]:visible').first();
+  await searchField.fill('Scientific');
+  await searchField.selectText();
+  assert.equal(
+    await searchField.evaluate((field) => field.selectionEnd - field.selectionStart),
+    10,
+  );
+  await searchField.fill('');
+  checks.push('Desktop chrome cannot be text-selected; editable input text remains selectable.');
+
+  const toolbar = page.getByRole('toolbar');
+  const tools = toolbar.locator('button:visible:enabled');
+  await tools.first().focus();
+  assert.equal(
+    await tools.evaluateAll((buttons) => buttons.filter((button) => button.tabIndex === 0).length),
+    1,
+  );
+  const firstTool = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  await page.keyboard.press('ArrowRight');
+  assert.notEqual(
+    await page.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+    firstTool,
+  );
+  assert.ok(await toolbar.evaluate((element) => element.contains(document.activeElement)));
+  await page.keyboard.press('Tab');
+  assert.equal(
+    await toolbar.evaluate((element) => element.contains(document.activeElement)),
+    false,
+  );
+  const menuButton = toolbar.locator('button[aria-haspopup=menu]:enabled').first();
+  await menuButton.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menu').first().waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').first().waitFor({ state: 'hidden' });
+  assert.ok(await menuButton.evaluate((element) => document.activeElement === element));
+  checks.push('Toolbar has one Tab stop, arrows move focus, and menu close restores it.');
+
+  const canvas = page.locator('[data-hd-editor-canvas]');
+  await canvas.focus();
+  await page.keyboard.press('Escape');
+  // Escape clears the previous selection; a pointer click on the first object starts traversal.
+  const titleObject = canvas.locator('[data-hd-element-id=smoke-title]');
+  await titleObject.click();
+  for (let index = 0; index < elements.length; index++) await page.keyboard.press('Tab');
+  assert.equal(await canvas.evaluate((element) => element.contains(document.activeElement)), false);
+  await titleObject.dblclick();
+  const inlineEditor = page.locator('[data-hd-inline-editor]');
+  await inlineEditor.waitFor({ state: 'visible' });
+  assert.equal(
+    await inlineEditor.evaluate((element) => getComputedStyle(element).userSelect),
+    'text',
+  );
+  await page.keyboard.press('Escape');
+  await titleObject.click();
+  const number = page.locator('input[type=number]:visible:enabled').first();
+  await number.focus();
+  const initialNumber = await number.inputValue();
+  const fieldBounds = await number.boundingBox();
+  assert.ok(fieldBounds);
+  await page.mouse.move(
+    fieldBounds.x + fieldBounds.width / 2,
+    fieldBounds.y + fieldBounds.height / 2,
+  );
+  await page.mouse.wheel(0, -120);
+  await delay(150);
+  assert.equal(await number.inputValue(), initialNumber);
+  assert.ok(await number.evaluate((element) => document.activeElement === element));
+  await page.keyboard.press('ArrowUp');
+  assert.notEqual(await number.inputValue(), initialNumber);
+  await page.keyboard.press('Escape');
+  checks.push(
+    'Canvas traversal exits; inline editing and deliberate number stepping work without wheel mutation.',
+  );
+
+  const separator = page.locator('[data-hd-panel-resizer=x]').first();
+  const separatorBounds = await separator.boundingBox();
+  assert.ok(separatorBounds && separatorBounds.width >= 9);
+  const initialWidth = await separator.getAttribute('aria-valuenow');
+  await page.mouse.move(separatorBounds.x + separatorBounds.width / 2, separatorBounds.y + 120);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(
+      separatorBounds.x + separatorBounds.width / 2 + 25,
+      separatorBounds.y + 120,
+      { steps: 5 },
+    );
+    await page.waitForFunction(
+      (width) =>
+        document.querySelector('[data-hd-panel-resizer=x]')?.getAttribute('aria-valuenow') !==
+        width,
+      initialWidth,
+    );
+    await page.keyboard.press('Escape');
+  } finally {
+    await page.mouse.up();
+  }
+  await page.waitForFunction(
+    (width) =>
+      document.querySelector('[data-hd-panel-resizer=x]')?.getAttribute('aria-valuenow') === width,
+    initialWidth,
+  );
+  checks.push('Panel separator has a wider hit target and Escape cancels a real drag.');
+
   const shape = page.locator('[data-hd-editor-canvas] [data-hd-element-id="smoke-shape"]');
   await shape.click();
   // The CI runner owns an isolated Windows desktop/clipboard. Never touch an

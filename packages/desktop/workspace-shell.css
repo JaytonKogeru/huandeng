@@ -23,6 +23,7 @@
 }
 body {
   margin: 0;
+  user-select: none;
   overflow: hidden;
 }
 .project-strip {
@@ -275,4 +276,9 @@ body[data-collapsed="true"] .project-tab {
 }
 body[data-collapsed="true"] #workspace-tab-collapse svg {
   transform: rotate(180deg);
+}
+
+/* Editable fields and explicit diagnostic/path output remain copyable. */
+:where(input, textarea, output, [role="alert"], .select-text) {
+  user-select: text;
 }

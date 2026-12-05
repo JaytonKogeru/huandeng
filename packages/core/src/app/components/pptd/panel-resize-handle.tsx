@@ -25,6 +25,11 @@ export function PanelResizeHandle({
     null,
   );
   const bounded = (next: number) => Math.round(Math.max(min, Math.min(max, next)));
+  const cancelDrag = () => {
+    const current = drag.current;
+    drag.current = null;
+    if (current) onChange(current.value);
+  };
   return (
     <hr
       tabIndex={0}
@@ -38,6 +43,7 @@ export function PanelResizeHandle({
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.preventDefault();
+        event.currentTarget.focus({ preventScroll: true });
         drag.current = {
           pointer: event.pointerId,
           origin: axis === 'x' ? event.clientX : event.clientY,
@@ -62,11 +68,19 @@ export function PanelResizeHandle({
         event.currentTarget.releasePointerCapture(event.pointerId);
         onCommit?.(current.current);
       }}
-      onPointerCancel={() => {
-        if (drag.current) onChange(drag.current.value);
-        drag.current = null;
-      }}
+      onPointerCancel={cancelDrag}
+      onLostPointerCapture={cancelDrag}
+      onBlur={cancelDrag}
       onKeyDown={(event) => {
+        if (event.key === 'Escape' && drag.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          const pointer = drag.current.pointer;
+          cancelDrag();
+          if (event.currentTarget.hasPointerCapture(pointer))
+            event.currentTarget.releasePointerCapture(pointer);
+          return;
+        }
         const previous = axis === 'x' ? 'ArrowLeft' : 'ArrowUp';
         const next = axis === 'x' ? 'ArrowRight' : 'ArrowDown';
         if (![previous, next, 'Home', 'End'].includes(event.key)) return;

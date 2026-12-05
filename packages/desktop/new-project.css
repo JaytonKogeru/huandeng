@@ -9,6 +9,7 @@
 }
 body {
   margin: 0;
+  user-select: none;
   background: light-dark(#f8f9fb, #171a20);
   color: light-dark(#202731, #e9edf2);
 }
@@ -113,4 +114,9 @@ button.primary {
 button:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* Editable fields and explicit diagnostic/path output remain copyable. */
+:where(input, textarea, output, [role="alert"], .select-text) {
+  user-select: text;
 }

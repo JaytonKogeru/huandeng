@@ -502,8 +502,9 @@ export function PptdEditorCanvas({
             const currentId = focusedId
               ? (owningGroupId(page.data.elements, focusedId) ?? focusedId)
               : tabStopId;
-            const next = cycleItemId(topLevelIds, currentId, event.shiftKey ? -1 : 1);
-            if (!next) return;
+            if (event.shiftKey && event.target === event.currentTarget) return;
+            const next = cycleItemId(topLevelIds, currentId, event.shiftKey ? -1 : 1, false);
+            if (!next || next === currentId) return;
             event.preventDefault();
             event.stopPropagation();
             onSelect([next]);
@@ -512,7 +513,7 @@ export function PptdEditorCanvas({
         >
           <p id="hd-canvas-keyboard-hint" className="sr-only">
             {t(
-              'Tab 切换对象，方向键移动，Enter 编辑文字。Esc 清除选区后 Tab 离开画布，F6 切换面板。',
+              'Tab 切换对象，到达边界后离开画布。方向键移动，Enter 编辑文字，Esc 清除选区，F6 切换面板。',
             )}
           </p>
           <SlideCanvas width={size[0]} height={size[1]} scale={scale} onScaleChange={scaleChanged}>

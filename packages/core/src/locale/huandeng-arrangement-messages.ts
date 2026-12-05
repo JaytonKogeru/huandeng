@@ -1,7 +1,7 @@
 export const arrangementEnglish = {
   幻灯片画布: 'Slide canvas',
-  'Tab 切换对象，方向键移动，Enter 编辑文字。Esc 清除选区后 Tab 离开画布，F6 切换面板。':
-    'Tab selects objects, arrow keys move them, and Enter edits text. Press Esc to clear the selection, then Tab to leave the canvas. F6 switches panels.',
+  'Tab 切换对象，到达边界后离开画布。方向键移动，Enter 编辑文字，Esc 清除选区，F6 切换面板。':
+    'Tab selects objects and leaves the canvas at either end. Arrow keys move them, Enter edits text, Esc clears selection, and F6 switches panels.',
   加粗: 'Bold',
   斜体: 'Italic',
   下划线: 'Underline',

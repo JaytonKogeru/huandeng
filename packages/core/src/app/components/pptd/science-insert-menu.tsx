@@ -7,7 +7,7 @@ import {
   type ScienceObject,
 } from '../../../pptd/science-model';
 import type { PageSize, PptdElement } from '../../../pptd/types';
-import { Button } from '../ui/button';
+import { ToolbarButton } from '../ui/button';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,7 +34,9 @@ export function ScienceInsertMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button size="sm" variant="ghost" disabled={disabled} aria-label={t('插入数据')} />}
+        render={
+          <ToolbarButton size="sm" variant="ghost" disabled={disabled} aria-label={t('插入数据')} />
+        }
       >
         <ChartNoAxesCombined />
         {t('数据')}
