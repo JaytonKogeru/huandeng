@@ -265,7 +265,9 @@ try {
     .find((view) => view.url().endsWith('welcome.html'));
   assert.ok(home);
   assert.equal(await home.evaluate(() => getComputedStyle(document.body).userSelect), 'none');
-  const searchField = page.locator('input[type=text]:visible').first();
+  const searchField = page
+    .locator('input:not([type]):visible, input[type=text]:visible, input[type=search]:visible')
+    .first();
   await searchField.fill('Scientific');
   await searchField.selectText();
   assert.equal(
