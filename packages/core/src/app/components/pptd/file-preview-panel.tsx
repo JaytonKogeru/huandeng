@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { desktopHost } from '@/lib/huandeng-desktop';
 import { uiText as t, useHuandengLocale } from '@/lib/huandeng-locale';
 import { type PptdBackend, pptdProjectFileImageUrl } from '@/lib/pptd-backend';
+import { usePptdResourceRefresh } from '@/lib/use-pptd-resource-refresh';
 import type { ProjectFilePreview } from '../../../pptd/project-file-preview';
 import { Button } from '../ui/button';
 
@@ -35,12 +36,15 @@ export function ProjectFilePreviewPanel({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [imageError, setImageError] = useState(false);
+  const resourceRefresh = usePptdResourceRefresh();
+  const [imageError, setImageError] = useState<string | null>(null);
+  const imageKey = `${path}:${resourceRefresh}`;
   const [imageScale, setImageScale] = useState<'fit' | 'actual'>('fit');
   const preview = loadedPreview?.path === path.replaceAll('\\', '/') ? loadedPreview : null;
 
   useEffect(() => {
-    if (path && active) panel.current?.focus({ preventScroll: true });
+    if (path && active && !document.activeElement?.closest('[data-hd-document-tabs] [role=tab]'))
+      panel.current?.focus({ preventScroll: true });
   }, [path, active]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Explicit refreshes reload the selected file.
@@ -49,7 +53,7 @@ export function ProjectFilePreviewPanel({
     setLoading(true);
     setPreview(null);
     setError(null);
-    setImageError(false);
+    setImageError(null);
     setImageScale('fit');
     void backend
       .filePreview(path, abort.signal)
@@ -196,7 +200,7 @@ export function ProjectFilePreviewPanel({
                 {t('Actual size')}
               </Button>
             </div>
-            {imageError ? (
+            {imageError === imageKey ? (
               <p role="alert" className="text-xs text-destructive">
                 {t('The image could not be displayed. Refresh the preview or reveal the file.')}
               </p>
@@ -212,7 +216,7 @@ export function ProjectFilePreviewPanel({
                     ? 'mx-auto block h-auto max-h-[70dvh] max-w-full object-contain'
                     : 'block max-w-none'
                 }
-                onError={() => setImageError(true)}
+                onError={() => setImageError(imageKey)}
                 data-hd-file-image
               />
             )}

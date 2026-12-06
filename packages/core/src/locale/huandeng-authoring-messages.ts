@@ -3,6 +3,15 @@ export const authoringEnglish = {
 } as const;
 
 export const authoringChinese = {
+  'Full project ZIP preserves editable project files and assets.':
+    '完整项目 ZIP 保留可编辑的项目文件和素材。',
+  'Save or discard the pending drafts before closing this project.':
+    '请先保存或放弃待处理草稿，再关闭项目。',
+  'Finish text composition before switching views.': '请先完成当前输入，再切换视图。',
+  'The editing target changed. The imported asset is retained in the library; select the target again.':
+    '编辑目标已改变。导入的素材已保留在素材库，请重新选择目标。',
+  'Offline recognition did not produce an editable figure. Check the local OCR setup or insert the original image.':
+    '离线识别未生成可编辑图形。请检查本地 OCR 设置，或直接插入原图。',
   'Project rules': '项目规则',
   'Refresh Project rules': '刷新项目规则',
   'Source: AGENTS.md at the Project root': '来源：项目根目录的 AGENTS.md',

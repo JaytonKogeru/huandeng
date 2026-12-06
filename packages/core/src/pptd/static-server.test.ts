@@ -1,14 +1,21 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { get } from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readSessionDiscovery } from './client';
+import { canvasHandoffPrompt } from '../app/components/pptd/canvas-handoff';
+import { bindMcpClient, connectClient, readSessionDiscovery } from './client';
 import { hashBytes } from './persistence';
 import { projectTestDirectory } from './project-directory.test-utils';
+import { discoveryPath } from './session-files.cjs';
 import { createPptdStaticServer } from './static-server';
 import { openPptdStore } from './store';
-import type { DeckSnapshot, DocumentEvent, TransactionRequest } from './types';
+import type { DeckSnapshot, DocumentEvent, PptdElement, TransactionRequest } from './types';
 
 const temporary: string[] = [];
 const servers: Awaited<ReturnType<typeof createPptdStaticServer>>[] = [];
@@ -37,7 +44,7 @@ afterEach(async () => {
   );
 });
 
-async function fixture() {
+async function fixture(pageSource = originalPage) {
   const directory = await projectTestDirectory('huandeng-static-server-');
   temporary.push(directory);
   const project = path.join(directory, 'project');
@@ -45,7 +52,7 @@ async function fixture() {
   await fs.mkdir(path.join(project, 'pages'), { recursive: true });
   await fs.mkdir(path.join(project, 'media'));
   await fs.mkdir(path.join(clientRoot, 'assets'), { recursive: true });
-  await fs.writeFile(path.join(project, 'pages/a.page'), originalPage);
+  await fs.writeFile(path.join(project, 'pages/a.page'), pageSource);
   await fs.writeFile(path.join(project, 'pages/b.page'), originalPage);
   await fs.writeFile(path.join(project, 'media/figure.svg'), '<svg>before</svg>');
   const entryPath = path.join(project, 'deck.pptd');
@@ -93,6 +100,278 @@ function eventReader(reader: ReadableStreamDefaultReader<Uint8Array>) {
 }
 
 describe('HUANDENG production document server', () => {
+  it('keeps the writer discoverable while separate read-only sessions open and close', async () => {
+    const { clientRoot, entryPath, server: writer, session } = await fixture();
+    const writerFile = discoveryPath(await fs.realpath(entryPath));
+    const writerBytes = await fs.readFile(writerFile);
+    vi.stubEnv('HUANDENG_READ_ONLY', '1');
+    const first = await createPptdStaticServer({ clientRoot, port: 0 });
+    servers.push(first);
+    const second = await createPptdStaticServer({ clientRoot, port: 0 });
+    servers.push(second);
+    await readSessionDiscovery({ entry: entryPath, url: first.url });
+    await readSessionDiscovery({ entry: entryPath, url: second.url });
+    expect((await connectClient({ entry: entryPath })).url).toBe(writer.url);
+    expect(await (await connectClient({ url: first.url })).session()).toMatchObject({
+      writable: false,
+    });
+    const reader = await connectClient({ entry: entryPath, url: second.url });
+    expect(await reader.session()).toMatchObject({ writable: false });
+    expect(await fs.readFile(writerFile)).toEqual(writerBytes);
+
+    await first.close();
+    expect((await connectClient({ entry: entryPath })).url).toBe(writer.url);
+    expect((await connectClient({ entry: entryPath, url: second.url })).url).toBe(second.url);
+    const writerClient = await connectClient({ entry: entryPath });
+    await writerClient.request('/activity', {
+      deckId: session.deckId,
+      requestId: randomUUID(),
+      taskId: 'test-task',
+      sessionId: 'test-session',
+      actor: 'tester',
+      status: 'running',
+      summary: 'Synthetic writer activity',
+    });
+    await expect(reader.request('/activity', {})).rejects.toMatchObject({ code: 'READ_ONLY' });
+    await expect(reader.request('/proposals', {})).rejects.toMatchObject({ code: 'READ_ONLY' });
+    await expect(writerClient.request('/activity')).resolves.toMatchObject({
+      events: [expect.objectContaining({ summary: 'Synthetic writer activity' })],
+    });
+
+    await writer.close();
+    await expect(fs.stat(writerFile)).rejects.toMatchObject({ code: 'ENOENT' });
+    // A restarted client may find a stale writer record after an unclean exit.
+    await fs.writeFile(writerFile, writerBytes, { mode: 0o600 });
+    expect((await connectClient({ entry: entryPath })).url).toBe(second.url);
+    await second.close();
+    await expect(connectClient({ entry: entryPath })).rejects.toThrow(
+      /No authenticated local session/,
+    );
+  });
+
+  it.runIf(process.env.HUANDENG_MCP_REOPEN === '1')(
+    'keeps the same Agent bridge pinned while its Project writer closes and reopens',
+    async () => {
+      const { clientRoot, entryPath, project, server, session } = await fixture();
+      const cli =
+        process.env.HUANDENG_MCP_REOPEN_CLI ??
+        fileURLToPath(new URL('../../huandeng.js', import.meta.url));
+      const launcher = fileURLToPath(
+        new URL('../../../../plugins/huandeng/scripts/launch-mcp.mjs', import.meta.url),
+      );
+      const bridge = new Client({ name: 'editor-reopen-check', version: '1.0.0' });
+      const fixedAddress = await bindMcpClient({ entry: entryPath, url: server.url });
+      const env = {
+        HUANDENG_ENTRY: entryPath,
+        HUANDENG_RUNTIME_DIR: process.env.HUANDENG_RUNTIME_DIR ?? '',
+        HUANDENG_CLI: cli,
+        HUANDENG_URL: '',
+      };
+      await bridge.connect(
+        new StdioClientTransport({ command: process.execPath, args: [launcher], env }),
+      );
+      const context = () => bridge.callTool({ name: 'huandeng_context', arguments: {} });
+      const resultData = (result: Awaited<ReturnType<typeof context>>) =>
+        JSON.parse((result.content as { text: string }[])[0].text);
+      try {
+        const original = await context();
+        expect(original.isError, JSON.stringify(original.content)).not.toBe(true);
+        expect(resultData(original)).toMatchObject({ deckId: session.deckId, writable: true });
+
+        vi.stubEnv('HUANDENG_READ_ONLY', '1');
+        const reader = await createPptdStaticServer({ clientRoot, port: 0 });
+        servers.push(reader);
+        await server.close();
+        const offline = await context();
+        expect(offline.isError).toBe(true);
+
+        vi.stubEnv('HUANDENG_READ_ONLY', '0');
+        const reopened = await createPptdStaticServer({ clientRoot, port: 0 });
+        servers.push(reopened);
+        expect(reopened.url).not.toBe(server.url);
+        expect((await fixedAddress()).url).toBe(server.url);
+        const afterRestart = await context();
+        expect(afterRestart.isError, JSON.stringify(afterRestart.content)).not.toBe(true);
+        expect(resultData(afterRestart)).toMatchObject({ deckId: session.deckId, writable: true });
+        const before = await fs.readFile(path.join(project, 'pages/a.page'), 'utf8');
+        expect(before).toContain('Original notes');
+
+        const page = (await (await connectClient({ entry: entryPath })).session()).pages[0];
+        const applied = await bridge.callTool({
+          name: 'huandeng_apply',
+          arguments: {
+            transaction: {
+              requestId: randomUUID(),
+              actor: 'agent',
+              deckId: session.deckId,
+              expected: { pages: { [page.pageId]: page.pageRevision } },
+              operations: [{ op: 'page.notes.set', pageId: page.pageId, text: 'After reopen' }],
+            },
+          },
+        });
+        expect(applied.isError, JSON.stringify(applied.content)).not.toBe(true);
+        const saved = await fs.readFile(path.join(project, 'pages/a.page'), 'utf8');
+        expect(saved).toContain('After reopen');
+
+        await reopened.close();
+        const identity = path.join(project, '.huandeng/project.json');
+        const meta = JSON.parse(await fs.readFile(identity, 'utf8'));
+        await fs.writeFile(identity, JSON.stringify({ ...meta, deckId: randomUUID() }));
+        const unrelated = await createPptdStaticServer({ clientRoot, port: 0 });
+        servers.push(unrelated);
+        const replacement = await context();
+        expect(replacement.isError).toBe(true);
+        expect(resultData(replacement).message).toMatch(/identity changed/i);
+        expect(await fs.readFile(path.join(project, 'pages/a.page'), 'utf8')).toBe(saved);
+      } finally {
+        await bridge.close();
+      }
+    },
+  );
+
+  it.runIf(process.env.HUANDENG_CANVAS_CLI_PROOF === '1')(
+    'routes a scoped Canvas handoff through local CLI, UI-capability review, native ink, and undo',
+    async () => {
+      const blank = 'elements: []\nnotes: ""\n';
+      const { directory, project, entryPath, server, session } = await fixture(blank);
+      const cli = fileURLToPath(new URL('../../huandeng.js', import.meta.url));
+      const exec = promisify(execFile);
+      const command = async (...args: string[]) => {
+        const result = await exec(process.execPath, [cli, '--entry', entryPath, ...args], {
+          env: process.env,
+          windowsHide: true,
+          maxBuffer: 4 * 1024 * 1024,
+        });
+        return JSON.parse(result.stdout);
+      };
+      const observed = (await command('inspect')) as DeckSnapshot;
+      const [target, sibling] = observed.pages;
+      const brief =
+        'Draw a small teal leaf silhouette and a warm ochre vein, as two editable ink objects.';
+      const handoff = canvasHandoffPrompt(
+        {
+          deckId: observed.deckId,
+          pageId: target.pageId,
+          pageRevision: target.pageRevision,
+          renderRevision: target.renderRevision,
+        },
+        brief,
+      );
+      expect(handoff).toContain(target.pageRevision);
+      expect(handoff).toContain(target.renderRevision);
+      expect(handoff).toContain('huandeng propose');
+      expect(handoff).not.toContain(sibling.pageId);
+      expect(observed.deckId).toBe(session.deckId);
+      // Native ink geometry produced by a delegated internal agent from this synthetic brief.
+      const ink = [
+        {
+          elementId: 'ink-leaf',
+          elementType: 'line',
+          bounds: [366, 205, 198, 118],
+          viewBox: [198, 118],
+          points: '0,98 28,79 67,58 112,40 154,20 198,0',
+          inkStroke: true,
+          inkPreset: 'pen',
+          inkOutline:
+            '0,98 14,72 36,45 61,25 88,11 120,3 158,1 198,0 185,29 169,54 151,76 126,95 100,110 74,118 47,117 21,111 0,98',
+          border: {
+            color: '#148678',
+            width: 3,
+          },
+          opacity: 1,
+        },
+        {
+          elementId: 'ink-leaf-vein',
+          elementType: 'line',
+          bounds: [378, 220, 169, 78],
+          viewBox: [169, 78],
+          points: '2,76 33,60 64,45 96,30 129,15 169,0',
+          inkStroke: true,
+          inkPreset: 'pen',
+          inkOutline: '0,74 32,57 63,42 95,27 128,13 169,0 131,17 98,33 66,49 35,65 4,78 0,74',
+          border: {
+            color: '#E3AC55',
+            width: 4,
+          },
+          opacity: 1,
+        },
+      ] as PptdElement[];
+      const agent = {
+        'content-type': 'application/json',
+        'x-huandeng-token': session.sessionToken,
+      };
+      const discovery = await readSessionDiscovery({ entry: entryPath });
+      const ui = await (
+        await nativeFetch(server.url + '/__pptd/auth/ui', {
+          method: 'POST',
+          headers: { 'x-huandeng-launcher': discovery.launcherToken },
+        })
+      ).json();
+      const reviewer = { 'content-type': 'application/json', 'x-huandeng-token': ui.token };
+      const post = (route: string, body: unknown, headers = reviewer) =>
+        nativeFetch(server.url + '/__pptd' + route, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        });
+      const propose = async (title: string) => {
+        const tx: TransactionRequest = {
+          requestId: randomUUID(),
+          deckId: observed.deckId,
+          actor: 'internal-canvas-agent',
+          expected: { pages: { [target.pageId]: target.pageRevision } },
+          operations: ink.map((element) => ({ op: 'element.add', pageId: target.pageId, element })),
+        };
+        const txFile = path.join(directory, 'canvas-transaction.json');
+        await fs.writeFile(txFile, JSON.stringify(tx));
+        return (await command('propose', txFile, '--title', title)).proposal;
+      };
+      const decide = async (id: string, decision: 'accept' | 'reject') => {
+        const route = '/proposals/' + id;
+        const visible = await (
+          await nativeFetch(server.url + '/__pptd' + route, { headers: agent })
+        ).json();
+        expect(visible.approvalNonce).toBeUndefined();
+        const detail = await (
+          await nativeFetch(server.url + '/__pptd' + route, { headers: reviewer })
+        ).json();
+        const request = {
+          decision,
+          previewHash: detail.previewHash,
+          epoch: detail.epoch,
+          approvalNonce: detail.approvalNonce,
+        };
+        expect((await post(route + '/decision', request, agent)).status).toBe(403);
+        const response = await post(route + '/decision', request);
+        if (response.status !== 200) throw new Error(await response.text());
+        return response.json();
+      };
+      const pagePath = path.join(project, 'pages/a.page');
+      const siblingPath = path.join(project, 'pages/b.page');
+      const readTarget = () => fs.readFile(pagePath, 'utf8');
+      const readSibling = () => fs.readFile(siblingPath, 'utf8');
+      const original = await readTarget();
+      const originalSibling = await readSibling();
+      const declined = await propose('Decline draft');
+      expect(await readTarget()).toBe(original);
+      expect((await decide(declined.id, 'reject')).status).toBe('rejected');
+      expect(await readTarget()).toBe(original);
+      const pending = await propose('Teal leaf with ochre vein');
+      expect(await readTarget()).toBe(original);
+      expect((await command('proposals', pending.id)).id).toBe(pending.id);
+      const applied = await decide(pending.id, 'accept');
+      expect(applied.status).toBe('accepted');
+      const actual = (await command('inspect')) as DeckSnapshot;
+      expect(actual.pages[0].data.elements).toEqual(ink);
+      expect(await readSibling()).toBe(originalSibling);
+      const undo = await post('/undo', { operationId: applied.receipt.operationId });
+      if (undo.status !== 200) throw new Error(await undo.text());
+      expect(await readTarget()).toBe(original);
+      expect(await readSibling()).toBe(originalSibling);
+      expect(((await command('inspect')) as DeckSnapshot).pages[0].data.elements).toEqual([]);
+    },
+    30000,
+  );
   it('requires authenticated private reads and issues UI credentials only to the local launcher', async () => {
     const { server, entryPath, session } = await fixture();
     const uiDocument = await nativeFetch(`${server.url}/huandeng`);
@@ -486,6 +765,40 @@ describe('HUANDENG production document server', () => {
     const stale = await post({ ...transaction, requestId: randomUUID() });
     expect(stale.status).toBe(409);
     expect(await stale.json()).toMatchObject({ code: 'REVISION_CONFLICT' });
+  });
+
+  it('records project checkpoints through the production writer and lists them in Page History', async () => {
+    const { server, session } = await fixture();
+    const request = {
+      requestId: randomUUID(),
+      deckId: session.deckId,
+      epoch: session.epoch,
+      label: 'HTTP project milestone',
+      expected: {
+        manifest: session.manifestRevision,
+        metadata: session.metadataRevision,
+        pages: Object.fromEntries(session.pages.map((page) => [page.pageId, page.renderRevision])),
+      },
+    };
+    const post = (body: typeof request) =>
+      fetch(`${server.url}/__pptd/checkpoints`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-huandeng-token': session.sessionToken },
+        body: JSON.stringify(body),
+      });
+    const recorded = await post(request);
+    expect(recorded.status).toBe(200);
+    expect(await recorded.json()).toMatchObject({ baselines: 2, unchanged: 0, failed: [] });
+    const versions = await fetch(
+      `${server.url}/__pptd/pages/${session.pages[0].pageId}/versions?view=checkpoints`,
+    );
+    expect(await versions.json()).toMatchObject([{ kind: 'checkpoint', summary: request.label }]);
+    expect(await (await post({ ...request, requestId: randomUUID() })).json()).toEqual({
+      saved: [],
+      baselines: 0,
+      unchanged: 2,
+      failed: [],
+    });
   });
 
   it('previews without saving and binds authenticated proposal application to the exact payload', async () => {

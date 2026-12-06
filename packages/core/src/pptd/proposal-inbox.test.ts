@@ -91,6 +91,117 @@ describe('optional proposal review', () => {
     expect(await fs.readFile(path.join(root, 'pages/one.page'), 'utf8')).toBe(before);
     expect(await new ProposalInbox(store, path.join(root, 'proposals')).list()).toHaveLength(1);
   });
+  it('keeps a Canvas handoff editable, review-only, and undoable on its scoped page', async () => {
+    const snapshot = store.getSnapshot();
+    const { pageId, pageRevision } = snapshot.pages[0];
+    const element = {
+      elementId: 'canvas-handoff-ink',
+      elementType: 'line',
+      bounds: [20, 20, 60, 30] as [number, number, number, number],
+      viewBox: [60, 30],
+      points: '0,15 30,7 60,15',
+      inkStroke: true,
+      inkPreset: 'pen',
+      inkOutline: '0,12 30,4 60,12 60,18 30,10 0,18',
+      border: { color: '#168277', width: 5 },
+    };
+    const brief = (): TransactionRequest => ({
+      requestId: randomUUID(),
+      deckId: snapshot.deckId,
+      actor: 'canvas-agent-test',
+      expected: { pages: { [pageId]: pageRevision } },
+      operations: [{ op: 'element.add', pageId, element }],
+    });
+    const file = path.join(root, 'pages/one.page');
+    const original = await fs.readFile(file, 'utf8');
+    const reject = brief();
+    const cancelled = await inbox.submit({
+      transaction: reject,
+      previewHash: proposalHash(reject),
+      title: 'Cancelled drawing',
+    });
+    await inbox.decide(cancelled.id, await decision(cancelled.id, 'reject'), true);
+    expect(await fs.readFile(file, 'utf8')).toBe(original);
+    const transaction = brief();
+    const proposed = await inbox.submit({
+      transaction,
+      previewHash: proposalHash(transaction),
+      title: 'Editable drawing',
+    });
+    expect((await inbox.detail(proposed.id, false)).after.pages[0].data.elements).toEqual([
+      expect.objectContaining(element),
+    ]);
+    expect(await fs.readFile(file, 'utf8')).toBe(original);
+    await inbox.decide(proposed.id, await decision(proposed.id), true);
+    expect(store.getSnapshot().pages[0].data.elements[0]).toMatchObject(element);
+    const applied = await inbox.detail(proposed.id, true);
+    expect(applied.receipt?.operationId).toBeTruthy();
+    await store.undo(applied.receipt!.operationId);
+    expect(store.getSnapshot().pages[0].data.elements).toEqual([]);
+  });
+  it('keeps the first ink object stable through a human recolor and another author continuing the page', async () => {
+    const page = store.getSnapshot().pages[0];
+    const authored = {
+      elementId: 'first-author',
+      elementType: 'line',
+      bounds: [80, 30, 100, 80] as [number, number, number, number],
+      viewBox: [100, 80],
+      inkStroke: true,
+      inkPreset: 'pen',
+      points: '0,2 46,30 98,77',
+      inkOutline: '0,0 48,29 100,76 97,80 44,32 0,4',
+      border: { color: '#168277', width: 5 },
+    };
+    const tx = (
+      actor: string,
+      operations: TransactionRequest['operations'],
+    ): TransactionRequest => ({
+      requestId: randomUUID(),
+      deckId: store.getSnapshot().deckId,
+      actor,
+      expected: { pages: { [page.pageId]: store.getSnapshot().pages[0].pageRevision } },
+      operations,
+    });
+    await store.commit(
+      tx('agent', [{ op: 'element.add', pageId: page.pageId, element: authored }]),
+    );
+    const saved = store.getSnapshot().pages[0];
+    const recolored = await store.commit(
+      tx('human', [
+        {
+          op: 'element.patch',
+          pageId: page.pageId,
+          elementId: authored.elementId,
+          set: { 'border.color': '#245bca' },
+        },
+      ]),
+    );
+    const seen = store.getSnapshot().pages[0];
+    expect(seen.pageRevision).not.toBe(saved.pageRevision);
+    expect(seen.renderRevision).not.toBe(saved.renderRevision);
+    const expectedStroke = { ...authored, border: { ...authored.border, color: '#245bca' } };
+    expect(seen.data.elements).toEqual([expectedStroke]);
+    const followOn = {
+      ...authored,
+      elementId: 'follow-on',
+      bounds: [150, 105, 100, 80] as [number, number, number, number],
+      border: { ...authored.border, color: '#e4b524' },
+    };
+    const later = await store.commit(
+      tx('agent-follow-on', [
+        {
+          op: 'element.add',
+          pageId: page.pageId,
+          element: followOn,
+        },
+      ]),
+    );
+    expect(store.getSnapshot().pages[0].data.elements).toEqual([expectedStroke, followOn]);
+    await store.undo(later.operationId);
+    expect(store.getSnapshot().pages[0].data.elements).toEqual([expectedStroke]);
+    await store.undo(recolored.operationId);
+    expect(store.getSnapshot().pages[0].data.elements).toEqual([authored]);
+  });
   it('requires UI authority even when a valid nonce is copied', async () => {
     const item = await submit();
     const accepted = await decision(item.id);

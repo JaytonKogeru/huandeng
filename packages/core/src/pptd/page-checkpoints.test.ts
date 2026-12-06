@@ -4,7 +4,11 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { projectTestDirectory } from './project-directory.test-utils';
 import { openPptdStore, type PptdStore } from './store';
-import type { CreatePageCheckpointRequest, PptdOperation } from './types';
+import type {
+  CreatePageCheckpointRequest,
+  CreateProjectCheckpointsRequest,
+  PptdOperation,
+} from './types';
 
 const temporary: string[] = [];
 const stores: PptdStore[] = [];
@@ -62,6 +66,128 @@ function checkpoint(store: PptdStore, label = 'Evidence complete'): CreatePageCh
     actor: 'human',
   };
 }
+
+function projectCheckpoint(store: PptdStore): CreateProjectCheckpointsRequest {
+  const snapshot = store.getSnapshot();
+  return {
+    requestId: randomUUID(),
+    deckId: snapshot.deckId,
+    epoch: snapshot.epoch,
+    label: 'Research checkpoint',
+    expected: {
+      manifest: snapshot.manifestRevision,
+      metadata: snapshot.metadataRevision,
+      pages: Object.fromEntries(snapshot.pages.map((page) => [page.pageId, page.renderRevision])),
+    },
+  };
+}
+
+describe('one-click Project checkpoints', () => {
+  it('establishes a first baseline, then takes checkpoints only for changed Main Slides', async () => {
+    const { store } = await fixture();
+    const [first, second] = store.getSnapshot().pages;
+    const original = await store.createProjectCheckpoints(projectCheckpoint(store));
+    expect(original.saved.map((version) => version.pageId)).toEqual([first.pageId, second.pageId]);
+    expect(original).toMatchObject({ baselines: 2, unchanged: 0, failed: [] });
+
+    const snapshotBefore = store.getSnapshot();
+    expect(await store.createProjectCheckpoints(projectCheckpoint(store))).toEqual({
+      saved: [],
+      baselines: 0,
+      unchanged: 2,
+      failed: [],
+    });
+    expect(store.getSnapshot()).toEqual(snapshotBefore);
+
+    await edit(store, [{ op: 'page.notes.set', pageId: first.pageId, text: 'A new result' }]);
+    const next = await store.createProjectCheckpoints(projectCheckpoint(store));
+    expect(next.saved.map((version) => version.pageId)).toEqual([first.pageId]);
+    expect(next).toMatchObject({ baselines: 0, unchanged: 1, failed: [] });
+    expect(
+      (await store.readPageVersion(first.pageId, next.saved[0].versionId)).page.data.notes,
+    ).toBe('A new result');
+    expect(await store.pageCheckpoints(second.pageId)).toHaveLength(1);
+  });
+
+  it('compares the most recent checkpoint, not any matching older version', async () => {
+    const { store } = await fixture();
+    const first = store.getSnapshot().pages[0];
+    const original = await store.createPageCheckpoint(checkpoint(store));
+    await edit(store, [{ op: 'page.notes.set', pageId: first.pageId, text: 'Second version' }]);
+    await store.createPageCheckpoint(checkpoint(store, 'Second version'));
+    await store.restorePageVersion({
+      pageId: first.pageId,
+      versionId: original.versionId,
+      requestId: randomUUID(),
+      expectedPageRevision: store.readPage(first.pageId).pageRevision,
+      expectedMetadataRevision: store.getSnapshot().metadataRevision,
+    });
+    const result = await store.createProjectCheckpoints(projectCheckpoint(store));
+    const saved = result.saved.find((version) => version.pageId === first.pageId);
+    expect(saved).toBeDefined();
+    expect((await store.readPageVersion(first.pageId, saved!.versionId)).page.data.notes).toBe(
+      'Original',
+    );
+    expect(await store.pageCheckpoints(first.pageId)).toHaveLength(3);
+    expect(await store.createProjectCheckpoints(projectCheckpoint(store))).toMatchObject({
+      saved: [],
+      unchanged: 2,
+    });
+  });
+
+  it('skips reordering but captures new bytes at the same asset path', async () => {
+    const { store, root } = await fixture();
+    const [first, second] = store.getSnapshot().pages;
+    const baseline = await store.createProjectCheckpoints(projectCheckpoint(store));
+    await edit(store, [{ op: 'page.move', pageId: first.pageId, afterPageId: second.pageId }]);
+    expect(await store.createProjectCheckpoints(projectCheckpoint(store))).toMatchObject({
+      saved: [],
+      unchanged: 2,
+    });
+
+    const stale = projectCheckpoint(store);
+    await fs.writeFile(path.join(root, 'media/figure.png'), 'new science figure bytes');
+    await expect(store.createProjectCheckpoints(stale)).rejects.toMatchObject({
+      code: 'REVISION_CONFLICT',
+    });
+    expect(await store.pageCheckpoints(first.pageId)).toHaveLength(1);
+    expect(await store.pageCheckpoints(second.pageId)).toHaveLength(1);
+    await store.refreshExternal();
+    const result = await store.createProjectCheckpoints(projectCheckpoint(store));
+    expect(result.saved.map((version) => version.pageId)).toEqual([second.pageId, first.pageId]);
+    expect(result.baselines).toBe(0);
+    const old = baseline.saved.find((version) => version.pageId === first.pageId)!;
+    const oldVersion = await store.readPageVersion(first.pageId, old.versionId);
+    const figure = oldVersion.page.data.elements[0];
+    expect(
+      typeof figure.src === 'string' && (await fs.readFile(path.join(root, figure.src), 'utf8')),
+    ).toBe('original image bytes');
+  });
+
+  it('reports a failed page without claiming it was captured or overwriting another page', async () => {
+    const { store } = await fixture();
+    const [first, second] = store.getSnapshot().pages;
+    await store.createProjectCheckpoints(projectCheckpoint(store));
+    await edit(store, [
+      {
+        op: 'element.patch',
+        pageId: first.pageId,
+        elementId: 'figure',
+        set: { src: 'media/missing.png' },
+      },
+      {
+        op: 'page.notes.set',
+        pageId: second.pageId,
+        text: 'Saved despite the missing figure elsewhere',
+      },
+    ]);
+    const result = await store.createProjectCheckpoints(projectCheckpoint(store));
+    expect(result.saved.map((version) => version.pageId)).toEqual([second.pageId]);
+    expect(result.failed).toMatchObject([{ pageId: first.pageId }]);
+    expect(result.unchanged).toBe(0);
+    expect(await store.pageCheckpoints(first.pageId)).toHaveLength(1);
+  });
+});
 
 describe('named portable page versions', () => {
   it('requires local image bytes while preserving external scientific citations', async () => {

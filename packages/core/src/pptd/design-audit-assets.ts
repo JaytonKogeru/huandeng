@@ -10,7 +10,7 @@ import {
 import { imageDimensions, imageFormat } from './export-images';
 import type { DeckSnapshot } from './types';
 
-const MAX_ASSETS = 128;
+const MAX_ASSETS = 1024;
 const MAX_HEADER_BYTES = 512 * 1024;
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
 

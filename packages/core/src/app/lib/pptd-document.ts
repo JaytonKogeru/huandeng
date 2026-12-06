@@ -52,6 +52,7 @@ export type PptdClientState = {
 type RefreshKind = 'committed' | 'authoritative';
 
 type PendingWrite = {
+  owner?: string;
   request: TransactionRequest;
   pageId?: string;
   sent?: PageDraft;
@@ -786,6 +787,27 @@ export class PptdDocumentClient {
     return this.submitPending();
   }
 
+  pendingFor(owner: string): boolean {
+    return this.pending?.owner === owner;
+  }
+
+  isSavingPage(): boolean {
+    return this.state.saving && !this.state.recovering && !!this.pending?.pageId;
+  }
+
+  async waitForPageSave(): Promise<void> {
+    if (!this.isSavingPage()) return;
+    await new Promise<void>((resolve, reject) => {
+      const stop = this.subscribe(() => {
+        if (this.isSavingPage()) return;
+        stop();
+        if (this.state.error || this.state.canRetry || this.state.recoveryRequired)
+          reject(this.state.error ?? recoveryNeeded());
+        else resolve();
+      });
+    });
+  }
+
   async flushAll() {
     if (this.state.recoveryRequired) throw recoveryNeeded();
     if (this.state.saving) throw new PptdClientError('SAVE_IN_PROGRESS', '正在保存，请稍候。');
@@ -797,7 +819,19 @@ export class PptdDocumentClient {
     for (const pageId of Object.keys(this.state.drafts)) await this.flushPage(pageId);
   }
 
-  async apply(operations: PptdOperation[], expected?: ExpectedRevisions) {
+  async checkpointSnapshot(): Promise<PptdSession> {
+    await this.flushAll();
+    if (this.pending || this.state.saving || Object.values(this.state.drafts).some(draftHasChanges))
+      throw new PptdClientError(
+        'EDIT_IN_PROGRESS',
+        'Some slide edits are still pending. Wait and save the checkpoint again.',
+      );
+    if (!this.state.snapshot?.writable)
+      throw new PptdClientError('READ_ONLY', '当前项目以只读模式打开。');
+    return this.state.snapshot;
+  }
+
+  async apply(operations: PptdOperation[], expected?: ExpectedRevisions, owner?: string) {
     await this.flushAll();
     if (this.pending) throw new PptdClientError('PENDING_REQUEST', '请先重试尚未确认的保存。');
     const snapshot = this.state.snapshot;
@@ -812,9 +846,21 @@ export class PptdDocumentClient {
     };
     this.pending = {
       request,
+      owner,
       previews: previewElements(snapshot, request.operations),
     };
     return this.submitPending();
+  }
+
+  async recordExternalCommit(result: TransactionResult) {
+    if (!result.noOp && !this.state.undoStack.includes(result.operationId)) {
+      this.publish({
+        undoStack: [...this.state.undoStack, result.operationId],
+        redoStack: [],
+        lastSaved: Date.now(),
+      });
+    }
+    await this.refresh();
   }
 
   retryPending() {
@@ -995,7 +1041,13 @@ export class PptdDocumentClient {
         recovering: false,
         recoveryRequired: !recoveryCompleted || requiresRecovery(failure),
         drafts,
-        error: failure,
+        error:
+          definitive &&
+          pending.owner &&
+          pending.request.operations[0]?.op === 'cut.replace' &&
+          failure.code === 'REVISION_CONFLICT'
+            ? null
+            : failure,
         canRetry: !definitive,
       });
       if (definitive) await this.refresh();
@@ -1005,12 +1057,13 @@ export class PptdDocumentClient {
     }
   }
 
-  async history(kind: 'undo' | 'redo') {
+  async history(kind: 'undo' | 'redo', expectedOperationId?: string) {
     await this.flushAll();
     if (this.pending) throw new PptdClientError('PENDING_REQUEST', '请先确认尚未完成的保存。');
     const stack = kind === 'undo' ? this.state.undoStack : this.state.redoStack;
     const operationId = stack[stack.length - 1];
-    if (!operationId) return;
+    if (!operationId || (expectedOperationId !== undefined && expectedOperationId !== operationId))
+      return;
     const snapshot = this.state.snapshot;
     if (!snapshot) return;
     this.pending = {

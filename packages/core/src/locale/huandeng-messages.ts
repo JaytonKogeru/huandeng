@@ -1,4 +1,35 @@
 export const editorEnglish = {
+  重命名项目: 'Rename Project',
+  项目标题: 'Project title',
+  '修改编辑器与导出文件显示的项目标题。项目文件夹位置保持不变。':
+    'Change the Project title shown in the editor and exports. The project folder stays in place.',
+  视频: 'Video',
+  视频预览: 'Video preview',
+  预览视频: 'Preview video',
+  默认静音: 'Muted by default',
+  循环播放: 'Loop playback',
+  视频适配: 'Video fit',
+  从设备导入视频: 'Import video from device',
+  '导入 H.264 MP4 并生成封面': 'Import H.264 MP4 and create a poster',
+  '使用播放器控制播放与声音。默认静音，静态导出使用视频封面。':
+    'Use the player to control playback and sound. Muted by default; static exports use the poster.',
+  '视频无法播放。请检查素材或刷新视图。':
+    'Video could not play. Check the asset or refresh the view.',
+  '静态导出与页面动画 MP4 导出使用封面；原始视频保留在项目中。':
+    'Static and page-animation MP4 exports use the poster; the original video stays in the Project.',
+  '视频对象使用封面导出；要保留可播放的视频，请选择完整项目 ZIP。':
+    'Video objects export as posters. Choose a complete Project ZIP to retain playable media.',
+  '请选择小于 64 MiB 的 H.264 MP4 视频。': 'Choose an H.264 MP4 smaller than 64 MiB.',
+  '读取视频超时，请检查视频文件。': 'Reading video timed out. Check the video file.',
+  '无法解码视频。请使用 H.264 MP4。': 'Video could not be decoded. Use H.264 MP4.',
+  '视频尺寸或时长无效。': 'Video dimensions or duration are invalid.',
+  '无法读取视频封面。': 'Could not read the video poster.',
+  '无法生成视频封面。': 'Could not create the video poster.',
+  '无法读取视频文件。': 'Could not read the video file.',
+  刷新视图: 'Refresh view',
+  '刷新视图 Ctrl+R；重新读取图片并保留未保存的编辑':
+    'Refresh view Ctrl+R; reload images and keep unsaved edits',
+  '刷新视图与图片，保留未保存的编辑': 'Refresh the view and images while keeping unsaved edits',
   '\n旧编号：{value0}': '\nPrevious label: {value0}',
   ' · 初始记录': ' · Initial record',
   ' · 固定': ' · Pinned',
@@ -1041,6 +1072,8 @@ export const editorEnglish = {
 } as const;
 
 export const editorChinese = {
+  'Rename Project': '重命名项目',
+  'Project title must be a single line of 1–240 characters.': '项目标题须为 1–240 字的单行文字。',
   History: '历史',
   'Main Slide history · This pinned occurrence stays read-only.':
     '主幻灯片历史 · 当前固定版本引用保持只读。',

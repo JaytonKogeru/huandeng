@@ -2,7 +2,7 @@ import { Check, Copy, Loader2, RefreshCw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { desktopHost } from '@/lib/huandeng-desktop';
 import { useHuandengLocale } from '@/lib/huandeng-locale';
-import type { PptdBackend } from '@/lib/pptd-backend';
+import type { ProjectActivityState } from '@/lib/use-project-activity';
 import { agentFamilies } from '../../../pptd/agent-identity';
 import { Button } from '../ui/button';
 import {
@@ -24,6 +24,9 @@ import {
   agentSetupClient,
 } from './agent-connection-steps';
 import { AgentReportEvidence } from './agent-report-evidence';
+
+import type { CanvasHandoffScope } from './canvas-handoff';
+import { CanvasHandoffSection } from './canvas-handoff-section';
 
 export function AgentSetupInstructions({
   client,
@@ -139,18 +142,28 @@ export function AgentSetupInstructions({
 export function AgentConnectionDialog({
   open,
   onOpenChange,
-  backend,
+  activity,
   deckId,
   projectTitle,
+  canvasScope,
+  startWithCanvas,
+  onMarkup,
+  markupOpen,
+  onOpenPaint,
   pageLabels,
   onReview,
   onOpenActivity,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  backend?: PptdBackend;
+  activity?: ProjectActivityState;
   deckId?: string;
   projectTitle?: string;
+  canvasScope?: CanvasHandoffScope;
+  startWithCanvas?: boolean;
+  onMarkup?: () => void;
+  markupOpen?: boolean;
+  onOpenPaint?: (target: CanvasHandoffScope) => void;
   pageLabels?: Record<string, string>;
   onReview?: (operationId: string) => void;
   onOpenActivity?: () => void;
@@ -289,9 +302,18 @@ export function AgentConnectionDialog({
             }}
           />
         )}
-        {open && backend && deckId && (
+        {open && (canvasScope || deckId) && (
+          <CanvasHandoffSection
+            scope={canvasScope}
+            onOpenPaint={onOpenPaint}
+            onMarkup={onMarkup}
+            markupOpen={markupOpen}
+            initiallyOpen={startWithCanvas}
+          />
+        )}
+        {open && activity && deckId && (
           <AgentReportEvidence
-            backend={backend}
+            activity={activity}
             deckId={deckId}
             pageLabels={pageLabels}
             onReview={

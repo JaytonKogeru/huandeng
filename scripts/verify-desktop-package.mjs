@@ -68,8 +68,38 @@ for (const name of [
 }
 const core = path.join(application, 'node_modules', '@open-slide', 'core');
 const corePackage = JSON.parse(await fs.readFile(path.join(core, 'package.json'), 'utf8'));
+if (desktopPackage.dependencies?.['@open-slide/core'] !== corePackage.version)
+  throw new Error('The desktop manifest still refers to a build-time dependency path.');
+for (const relative of [
+  'pnpm-lock.yaml',
+  'node_modules/.modules.yaml',
+  'node_modules/.pnpm-workspace-state-v1.json',
+  'node_modules/.pnpm/lock.yaml',
+]) {
+  const exists = await fs.lstat(path.join(application, relative)).then(
+    () => true,
+    (error) => {
+      if (error.code !== 'ENOENT') throw error;
+      return false;
+    },
+  );
+  if (exists) throw new Error('A pnpm staging file remains in the portable Editor: ' + relative);
+}
 await fs.access(path.join(core, 'dist', 'editor', 'huandeng.html'));
-await fs.access(path.join(core, 'src', 'pptd', 'project-initialize.cjs'));
+for (const file of ['project-entry.cjs', 'project-initialize.cjs', 'session-files.cjs'])
+  await fs.access(path.join(core, 'src', 'pptd', file));
+for (const file of ['dist/huandeng/dev.js', 'dist/vite/index.js', 'dist/cli/bin.js', 'bin.js']) {
+  const present = await fs.stat(path.join(core, file)).then(
+    () => true,
+    (error) => {
+      if (error.code !== 'ENOENT') throw error;
+      return false;
+    },
+  );
+  if (present) throw new Error('Desktop package contains a development entry: ' + file);
+}
+if (corePackage.dependencies?.vite)
+  throw new Error('Desktop package still declares the development Vite runtime.');
 const plugin = path.join(application, 'plugins', 'huandeng');
 for (const file of [
   'skills/huandeng-story/SKILL.md',

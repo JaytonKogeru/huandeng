@@ -20,6 +20,26 @@ void desktop
     if (!themeBroadcast) applyDesktopTheme(value);
   })
   .catch(() => {});
+const applyDesktopAppearance = (value) => {
+  const mode = value === 'classic' ? 'classic' : 'glass';
+  document.documentElement.dataset.hdAppearance = mode;
+  const optical =
+    document.getElementById('hd-atelier-shell-style') ??
+    document.querySelector('link[href$="atelier-shell.css"]');
+  if (optical instanceof HTMLLinkElement) optical.disabled = mode === 'classic';
+};
+let appearanceBroadcast = false;
+desktop.onAppearanceChanged?.((value) => {
+  appearanceBroadcast = true;
+  applyDesktopAppearance(value);
+});
+applyDesktopAppearance(null);
+void desktop
+  .getAppearance?.()
+  .then((value) => {
+    if (!appearanceBroadcast) applyDesktopAppearance(value);
+  })
+  .catch(() => {});
 const tabs = document.getElementById('project-tabs');
 const menu = document.getElementById('workspace-menu');
 const home = document.getElementById('workspace-home');
@@ -225,7 +245,8 @@ function render(state) {
         : label('Collapse vertical tabs', '折叠垂直标签'),
     ],
   ]) {
-    button.title = text;
+    button.title =
+      button === open ? text + (desktop.platform === 'darwin' ? ' (Cmd+O)' : ' (Ctrl+O)') : text;
     button.setAttribute('aria-label', text);
   }
   collapseButton.hidden = layout.orientation !== 'vertical';

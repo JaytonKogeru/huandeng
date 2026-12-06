@@ -87,6 +87,8 @@ export function SectionBrowser({
       data-hd-section-browser
       aria-label={t(display === 'outline' ? 'Outline' : 'Browse')}
       data-hd-browser-display={display}
+      data-hd-focus-region={display === 'outline' ? 'outline' : 'browse'}
+      tabIndex={-1}
     >
       <div className="hd-browser-controls">
         <Input

@@ -28,6 +28,16 @@ export function NumberField({
   const [draft, setDraft] = useState(String(Math.round(value * 100) / 100));
   const focused = useRef(false);
   const skip = useRef(false);
+  const end = useRef<(() => void) | undefined>(undefined);
+  useEffect(
+    () => () => {
+      if (focused.current) {
+        focused.current = false;
+        end.current?.();
+      }
+    },
+    [],
+  );
   useEffect(() => {
     if (!focused.current) setDraft(String(Math.round(value * 100) / 100));
   }, [value]);
@@ -45,18 +55,22 @@ export function NumberField({
         disabled={disabled}
         className="h-7 text-right font-mono text-xs"
         onFocus={() => {
+          if (focused.current) return;
           focused.current = true;
+          end.current = onEnd;
           onBegin?.();
         }}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => {
+          if (!focused.current) return;
           focused.current = false;
           const next = Number(draft);
           if (!skip.current && draft.trim() && Number.isFinite(next))
             onCommit(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, next)));
           else setDraft(String(value));
           skip.current = false;
-          onEnd?.();
+          end.current?.();
+          end.current = undefined;
         }}
         onKeyDown={(event) => {
           event.stopPropagation();
@@ -93,6 +107,16 @@ export function StringField({
   const [draft, setDraft] = useState(value);
   const focused = useRef(false);
   const skip = useRef(false);
+  const end = useRef<(() => void) | undefined>(undefined);
+  useEffect(
+    () => () => {
+      if (focused.current) {
+        focused.current = false;
+        end.current?.();
+      }
+    },
+    [],
+  );
   useEffect(() => {
     if (!focused.current) setDraft(value);
   }, [value]);
@@ -105,16 +129,20 @@ export function StringField({
         value={draft}
         disabled={disabled}
         onFocus={() => {
+          if (focused.current) return;
           focused.current = true;
+          end.current = onEnd;
           onBegin();
         }}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => {
+          if (!focused.current) return;
           focused.current = false;
           if (!skip.current) onCommit(draft);
           else setDraft(value);
           skip.current = false;
-          onEnd();
+          end.current?.();
+          end.current = undefined;
         }}
         onKeyDown={(event) => {
           event.stopPropagation();

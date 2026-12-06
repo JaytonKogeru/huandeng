@@ -4,12 +4,16 @@ import { lineCurvePatch } from './pptd-line-curve';
 
 export type InsertionTool =
   | { kind: 'text' }
+  | { kind: 'ink' }
+  | { kind: 'ink-eraser' }
   | { kind: 'shape'; shapeName: string }
   | { kind: 'line'; arrow?: boolean; curve?: 'smooth' };
 
 export type CanvasPoint = { x: number; y: number };
 
 export function insertionLabel(tool: InsertionTool): string {
+  if (tool.kind === 'ink-eraser') return t('笔迹橡皮擦');
+  if (tool.kind === 'ink') return t('自由笔');
   return t(tool.kind === 'text' ? '文字' : tool.kind === 'line' ? '线条' : '形状');
 }
 
@@ -20,6 +24,8 @@ export function createPlacedElement(
   size: PageSize,
   options: { dragged: boolean; constrain?: boolean; elementId: string },
 ): PptdElement {
+  if (tool.kind === 'ink' || tool.kind === 'ink-eraser')
+    throw new Error('Only placement tools place elements');
   const clamp = (point: CanvasPoint): CanvasPoint => ({
     x: Math.max(0, Math.min(size[0], point.x)),
     y: Math.max(0, Math.min(size[1], point.y)),

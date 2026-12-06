@@ -9,6 +9,7 @@ import {
   type PageVersionSummary,
   PptdError,
 } from './types';
+import type { importVideo } from './video-import';
 
 interface ImportedAsset {
   path: string;
@@ -64,6 +65,17 @@ export async function acquireImage(client: HuandengClient, input: Record<string,
   };
 }
 
+export async function acquireVideo(client: HuandengClient, input: Record<string, unknown>) {
+  await boundSnapshot(client, input.deckId);
+  if (Object.keys(input).some((key) => !['deckId', 'name', 'base64', 'poster'].includes(key)))
+    throw new PptdError('INVALID_REQUEST', 'Unsupported video acquisition option.');
+  const asset = await client.request<Awaited<ReturnType<typeof importVideo>>>(
+    '/assets/import-video',
+    { name: input.name, base64: input.base64, poster: input.poster },
+  );
+  return { ...asset, acquiredAt: new Date().toISOString(), source: { type: 'supplied-bytes' } };
+}
+
 function sameDocument(before: DeckSnapshot, after: DeckSnapshot) {
   return (
     before.deckId === after.deckId &&
@@ -81,7 +93,38 @@ function sameDocument(before: DeckSnapshot, after: DeckSnapshot) {
   );
 }
 
+/** Ephemeral markup image: never import the brief/marks into project media. */
+export async function acquireEditorMarkupCapture(
+  client: HuandengClient,
+  input: Record<string, unknown>,
+) {
+  if (input.markup !== true)
+    throw new PptdError('INVALID_REQUEST', 'Markup capture must be explicit.');
+  const snapshot = await client.session();
+  editorCaptureOptions(input, snapshot);
+  if (captures.has(client))
+    throw new PptdError('INVALID_REQUEST', 'An Editor capture is already running.');
+  captures.add(client);
+  try {
+    const captured = await captureEditor(client.url, input, snapshot);
+    const current = await client.session();
+    if (snapshot.epoch !== current.epoch || !sameDocument(snapshot, current))
+      throw new PptdError(
+        'REVISION_CONFLICT',
+        'The Project or saved markup changed during capture.',
+      );
+    return captured;
+  } finally {
+    captures.delete(client);
+  }
+}
+
 export async function acquireEditorCapture(client: HuandengClient, input: Record<string, unknown>) {
+  if (input.markup === true)
+    throw new PptdError(
+      'INVALID_REQUEST',
+      'Markup capture is visual context only and cannot be imported.',
+    );
   const snapshot = await boundSnapshot(client, input.deckId);
   if (captures.has(client))
     throw new PptdError('INVALID_REQUEST', 'An Editor capture is already running.');

@@ -317,7 +317,7 @@ export function PresentationView({
             'PageUp',
             'PageDown',
           ].includes(event.key) &&
-          !(event.target instanceof Element && event.target.closest('input,textarea,select'))
+          !(event.target instanceof Element && event.target.closest('input,textarea,select,video'))
         ) {
           event.preventDefault();
           event.stopPropagation();
@@ -335,10 +335,23 @@ export function PresentationView({
           data-hd-presenter-occurrence={page.occurrenceId}
           className={`h-full w-full select-none outline-none ${!showControls ? 'cursor-none' : ''}`}
           onClick={(event) => {
-            if (event.button === 0) step(1);
+            if (
+              event.button === 0 &&
+              !(
+                event.target instanceof Element &&
+                event.target.closest('video,[data-osd-interactive]')
+              )
+            )
+              step(1);
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
+            if (
+              (event.key === 'Enter' || event.key === ' ') &&
+              !(
+                event.target instanceof Element &&
+                event.target.closest('video,[data-osd-interactive]')
+              )
+            ) {
               event.preventDefault();
               event.stopPropagation();
               if (!event.repeat) step(1);
@@ -350,7 +363,10 @@ export function PresentationView({
               page={page}
               size={size}
               theme={theme}
+              key={`${page.pageId}:${page.occurrenceId ?? ''}:${page.versionId ?? ''}`}
               previewTimeMs={playback.timeMs}
+              mediaMode="playback"
+              mediaActive={!blackout}
             />
           </SlideCanvas>
         </div>

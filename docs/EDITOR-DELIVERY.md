@@ -1,0 +1,22 @@
+# Editor product delivery
+
+The deliverable is a self-contained Windows Editor and a separately buildable OpenSlide developer workspace. The Editor, `huandeng` CLI and Agent plugin must work on one editable PPTD Project without competing writers. Keep the same acceptance target across fixes: a green row does not pass the product.
+
+| Surface | Evidence required from the candidate |
+| --- | --- |
+| Desktop and workspace | Open the Windows package in an empty profile. See the first-project action in both languages, cancel without creating anything, create a guided or blank Project, return through isolated Recents (no operating-system registration), and reopen the session. Check Normal, Browse, Outline, Sections, Notes and History. Use F6/Shift+F6 to enter and leave these views, including actual controls within nested panels. In a supporting file, F1 opens help and destructive shortcuts leave the underlying Project and file alone. |
+| Authoring and Story | Exercise real edits, Undo/Redo, draft recovery, Section and Presentation flows, version restore and Presenter. Repeated occurrences use distinct notes; editing one neither mutates the Main slide source nor opens the wrong draft field. Pinned occurrences stay read-only, and opening a live Section’s notes does not silently split it. |
+| Appearance and rendering | Inspect actual rendered windows in English and Simplified Chinese, including normal and minimum desktop widths, dark mode, and a slide with both docks. In Classic the optional Glass renderer drops rim maps even on resize; switching back restores the maps. Open Export and its output, and check Agent review, capture, asset preview and retained PSD layers on generated fixtures. |
+| Backend and interoperability | Run the [backend ledger](BACKEND-DELIVERY.md), including user-data preservation and writer/reader safety; use the bundled CLI and MCP launcher against the actual Windows executable. Keep old aliases and on-disk formats when their consumers still work. Use generated data for recovery and format checks. |
+| Published interfaces and local outputs | Inspect actual native PNG, independently editable PPTX, PDF, Project ZIP and the opt-in local MP4/Publisher results. Keep local publisher separate from deployment or cloud sync. The Story plugin and its generated [Editorial Standard](../plugins/huandeng/skills/huandeng-story/references/editorial-standard.md) stay in sync with authoring actions. |
+| OpenSlide developer entrypoints | Build the [docs site](../apps/web/README.md) and [demo](../apps/demo/README.md) independently from a frozen lockfile. Open the production docs home, search, a docs page, changelog and a share-card image in a browser; run the demo through multiple slides and exercise a fresh Windows CLI scaffold. These are developer surfaces, not a web edition of the native Editor. |
+| Distribution and source | Build the exact clean revision twice. Compare portable outputs and verify upgrades on a synthetic install. Record the package source revision, clean status, actual output digests, relevant source-only tests and any deferred environments. Only compare supported entrypoints; identify and separate historical checks, optional lanes and compatibility contracts instead of shipping extra copies. |
+
+Use the exact output directory and source checkout as recorded in the release evidence:
+
+- `pnpm check`, core and CLI typechecks, Vitest unit and browser projects, `pnpm test:native`, and `pnpm check:release`.
+- `node scripts/verify-windows-release.mjs "<exe>"` and `node scripts/verify-upgrade-workflows.mjs "<exe>"` against the packaged executable. Enable the opt-in backend fixtures described in the backend ledger when their dependencies are available.
+- Build with `scripts/Package-Huandeng.ps1` from distinct clean checkouts and compare with `scripts/verify-replaceable-build.mjs`. The package’s `huandeng-build.json` identifies its source; the checked-out tree or installed shortcut is not a substitute.
+- In `apps/web`, run a production build and start the built output locally. In `apps/demo`, use both the dev entry and the built preview. Neither goes into the Desktop package.
+
+Product acceptance is separate from installing on a user machine, publishing, pushing or deploying. Windows is the shipped package target. Android pairing, remote sync, physical pen pressure and remote latency are paused and have their own future gate. Keep production and authored Projects outside all acceptance runs.

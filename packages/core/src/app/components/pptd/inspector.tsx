@@ -7,13 +7,15 @@ import {
   ArrowUp,
   ArrowUpToLine,
   Bold,
+  ChevronRight,
+  Group,
   Italic,
   Layers2,
   PanelRightClose,
   Trash2,
   Underline,
 } from 'lucide-react';
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { uiText as t, useHuandengLocale } from '@/lib/huandeng-locale';
 import type { Alignment } from '@/lib/inspector/geometry';
 import { elementLabel as layerTitle } from '@/lib/pptd-element-label';
@@ -24,12 +26,16 @@ import type { LayerDirection } from '@/lib/pptd-object-actions';
 import { cn } from '@/lib/utils';
 import { groupChildren } from '../../../pptd/grouping';
 import { isMainPositionField, mainPositionText } from '../../../pptd/position-field';
+import { isRasterPaintLayer } from '../../../pptd/raster-paint-layer';
 import { SHAPE_PRESETS } from '../../../pptd/shape-presets';
 import type { PageSnapshot } from '../../../pptd/types';
+import { videoPlayback } from '../../../pptd/video-element';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
 import { ArrangementControls } from './arrangement-controls';
 import { FontPresetSelect } from './font-library';
+import { InkSwatches } from './ink-swatches';
+import { visibleLayerRows } from './inspector-layer-tree';
 import { NumberField, StringField } from './property-fields';
 import {
   numberValue,
@@ -45,11 +51,12 @@ import {
   IconProperties,
   TableProperties,
 } from './science-inspector';
+import { VideoPreview } from './video-player';
 
 export { elementLabel as layerTitle } from '@/lib/pptd-element-label';
 export { NumberField } from './property-fields';
 
-export type InspectorTab = 'properties' | 'layout' | 'layers' | 'story' | 'checks';
+export type InspectorTab = 'properties' | 'animation' | 'layers' | 'story' | 'checks';
 
 type Props = {
   page: PageSnapshot;
@@ -71,9 +78,8 @@ type Props = {
   onTabChange?: (tab: InspectorTab) => void;
   onCollapse?: () => void;
   storyContent?: ReactNode;
+  animationContent?: ReactNode;
   checksContent?: ReactNode;
-  onGroup?: () => void;
-  onUngroup?: () => void;
   chartDrafts?: Record<string, ChartDataDraft>;
   onChartDraftChange?: (pageId: string, elementId: string, draft: ChartDataDraft | null) => void;
   children?: ReactNode;
@@ -109,20 +115,27 @@ export function PptdInspector({
   onTabChange,
   onCollapse,
   storyContent,
+  animationContent,
   checksContent,
-  onGroup,
-  onUngroup,
   chartDrafts,
   onChartDraftChange,
   children,
 }: Props) {
-  useHuandengLocale();
+  const { locale } = useHuandengLocale();
   const [localTab, setLocalTab] = useState<InspectorTab>('properties');
+  const [expandedLayers, setExpandedLayers] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleLayer = (id: string) =>
+    setExpandedLayers((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const activeTab = tab ?? localTab;
   const prefix = useId();
   const tabs: { id: InspectorTab; label: string }[] = [
     { id: 'properties', label: 'Properties' },
-    { id: 'layout', label: 'Layout' },
+    { id: 'animation', label: 'Animation' },
     { id: 'layers', label: 'Layers' },
     { id: 'story', label: 'Story' },
     { id: 'checks', label: 'Checks' },
@@ -138,9 +151,30 @@ export function PptdInspector({
       ? (page.metadata.themeOverride as PptdTheme)
       : inheritedTheme;
   const selected = page.data.elements.filter((element) => selectedIds.includes(element.elementId));
-  const layers = [...page.data.elements].reverse();
+  const layerRows = visibleLayerRows(page.data.elements, expandedLayers);
+  const layers = layerRows.map((row) => row.element);
   const layerTabStop = layers.find((item) => selectedIds.includes(item.elementId)) ?? layers[0];
-  const element = selected.length === 1 ? selected[0] : undefined;
+  const element =
+    selected.length === 1 && !isRasterPaintLayer(selected[0]) ? selected[0] : undefined;
+  const composing = useRef(false);
+  const compositionScope = element?.elementId;
+  const compositionEnd = useRef(onComposition);
+  compositionEnd.current = onComposition;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clean up on a change of the owning page, selected object or Inspector tab.
+  useEffect(() => {
+    const finish = compositionEnd.current;
+    return () => {
+      if (composing.current) {
+        composing.current = false;
+        finish(false);
+      }
+    };
+  }, [page.pageId, compositionScope, activeTab]);
+  const onTextComposition = (active: boolean) => {
+    if (composing.current === active) return;
+    composing.current = active;
+    onComposition(active);
+  };
   const content = element ? textContent(element, theme) : {};
   const positionField = element ? isMainPositionField(element) : false;
   const bounds = element?.bounds ?? [0, 0, 120, 50];
@@ -214,7 +248,7 @@ export function PptdInspector({
       <div
         role="tablist"
         aria-label={t('Inspector views')}
-        className="grid shrink-0 grid-cols-5 gap-0.5 border-b border-border p-1.5"
+        className="flex shrink-0 flex-nowrap gap-1 overflow-x-auto border-b border-border px-1.5 py-1 [scrollbar-width:thin]"
       >
         {tabs.map((item, index) => (
           <button
@@ -227,7 +261,7 @@ export function PptdInspector({
             tabIndex={activeTab === item.id ? 0 : -1}
             data-hd-inspector-tab={item.id}
             className={cn(
-              'rounded px-1 py-2 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'flex-[1_0_auto] whitespace-nowrap rounded px-1.5 py-2 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring',
               activeTab === item.id
                 ? 'bg-muted font-medium text-foreground'
                 : 'text-muted-foreground hover:bg-muted/60',
@@ -442,9 +476,9 @@ export function PptdInspector({
                     disabled={disabled || positionField}
                     className="min-h-28 text-xs"
                     onChange={(event) => patch({ 'content.text': event.target.value })}
-                    onCompositionStart={() => onComposition(true)}
-                    onCompositionEnd={() => onComposition(false)}
-                    onBlur={() => onComposition(false)}
+                    onCompositionStart={() => onTextComposition(true)}
+                    onCompositionEnd={() => onTextComposition(false)}
+                    onBlur={() => onTextComposition(false)}
                   />
                 </label>
                 {!positionField && (
@@ -525,6 +559,48 @@ export function PptdInspector({
                 ))}
               </Section>
             )}
+            {element.elementType === 'video' && (
+              <Section title={t('视频')}>
+                <p className="break-all text-xs text-muted-foreground">
+                  {String(element.sourceName ?? element.src ?? '')}
+                </p>
+                <VideoPreview key={element.elementId} element={element} page={page} />
+                <label className="flex items-center justify-between gap-2 text-xs">
+                  {t('默认静音')}
+                  <input
+                    type="checkbox"
+                    checked={videoPlayback(element).muted}
+                    disabled={disabled}
+                    onChange={(event) => patch({ 'playback.muted': event.target.checked })}
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 text-xs">
+                  {t('循环播放')}
+                  <input
+                    type="checkbox"
+                    checked={videoPlayback(element).loop}
+                    disabled={disabled}
+                    onChange={(event) => patch({ 'playback.loop': event.target.checked })}
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 text-xs">
+                  {t('适配')}
+                  <select
+                    aria-label={t('视频适配')}
+                    disabled={disabled}
+                    value={textValue(record(element.fit).mode, 'contain')}
+                    onChange={(event) => patch({ 'fit.mode': event.target.value })}
+                  >
+                    <option value="contain">{t('完整显示')}</option>
+                    <option value="cover">{t('填满并裁切')}</option>
+                    <option value="fill">{t('拉伸填满')}</option>
+                  </select>
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  {t('静态导出与页面动画 MP4 导出使用封面；原始视频保留在项目中。')}
+                </p>
+              </Section>
+            )}
             {element.elementType === 'image' && (
               <Section title={t('图片与裁切')}>
                 {string(t('图片路径或 URL'), textValue(element.src), 'src')}
@@ -600,7 +676,29 @@ export function PptdInspector({
                 </label>
               </Section>
             )}
-            {(element.elementType === 'shape' || element.elementType === 'line') && (
+            {element.inkStroke === true && typeof element.inkOutline === 'string' && (
+              <Section title={layerTitle(element)}>
+                <InkSwatches
+                  color={hexColor(resolveColor(record(element.border).color, theme))}
+                  disabled={disabled}
+                  onColor={(color) => patch({ 'border.color': color })}
+                />
+                <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  {t('画笔颜色')}
+                  <input
+                    type="color"
+                    aria-label={t('画笔颜色')}
+                    className="h-7 w-12 rounded border"
+                    disabled={disabled}
+                    value={hexColor(resolveColor(record(element.border).color, theme))}
+                    onChange={(event) => patch({ 'border.color': event.target.value })}
+                  />
+                </label>
+              </Section>
+            )}
+            {(element.elementType === 'shape' ||
+              (element.elementType === 'line' &&
+                !(element.inkStroke === true && typeof element.inkOutline === 'string'))) && (
               <Section title={t('边线')}>
                 <div className="grid grid-cols-2 gap-3">
                   {number(
@@ -634,41 +732,47 @@ export function PptdInspector({
                     <option value="dot">{t('点线')}</option>
                   </select>
                 </label>
-                {element.elementType === 'line' && (
-                  <>
-                    <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                      {t('线条形态')}
-                      <select
-                        aria-label={t('线条形态')}
-                        className="h-7 rounded border bg-background px-2 text-foreground"
-                        disabled={disabled}
-                        value={element.curve === 'smooth' ? 'smooth' : 'sharp'}
-                        onChange={(event) =>
-                          patch(
-                            lineCurvePatch(
-                              element,
-                              event.target.value as 'sharp' | 'smooth',
-                              lineBendPercent(element),
-                            ),
-                          )
-                        }
-                      >
-                        <option value="sharp">{t('直线')}</option>
-                        <option value="smooth">{t('曲线')}</option>
-                      </select>
-                    </label>
-                    {element.curve === 'smooth' && (
-                      <div>
-                        {number(
-                          t('弯曲程度 (%)'),
-                          lineBendPercent(element),
-                          (value) => lineCurvePatch(element, 'smooth', value),
-                          { min: -100, max: 100 },
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
+                {element.elementType === 'line' &&
+                  element.inkStroke !== true &&
+                  element.path === undefined &&
+                  typeof element.points === 'string' &&
+                  (element.points.trim().split(/\s+/).length === 2 ||
+                    (element.curve === 'smooth' &&
+                      element.points.trim().split(/\s+/).length === 3)) && (
+                    <>
+                      <label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                        {t('线条形态')}
+                        <select
+                          aria-label={t('线条形态')}
+                          className="h-7 rounded border bg-background px-2 text-foreground"
+                          disabled={disabled}
+                          value={element.curve === 'smooth' ? 'smooth' : 'sharp'}
+                          onChange={(event) =>
+                            patch(
+                              lineCurvePatch(
+                                element,
+                                event.target.value as 'sharp' | 'smooth',
+                                lineBendPercent(element),
+                              ),
+                            )
+                          }
+                        >
+                          <option value="sharp">{t('直线')}</option>
+                          <option value="smooth">{t('曲线')}</option>
+                        </select>
+                      </label>
+                      {element.curve === 'smooth' && (
+                        <div>
+                          {number(
+                            t('弯曲程度 (%)'),
+                            lineBendPercent(element),
+                            (value) => lineCurvePatch(element, 'smooth', value),
+                            { min: -100, max: 100 },
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
                 {element.elementType === 'line' &&
                   (['起点箭头', '终点箭头'] as const).map((label, index) => (
                     <label
@@ -705,28 +809,6 @@ export function PptdInspector({
         )}
         {selected.length > 0 && (
           <Section title={t('排列')}>
-            <div className="flex gap-2">
-              {onGroup && (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={disabled || selected.length < 2}
-                  onClick={onGroup}
-                >
-                  {t('组合')}
-                </Button>
-              )}
-              {onUngroup && (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={disabled || !selected.some((item) => item.elementType === 'group')}
-                  onClick={onUngroup}
-                >
-                  {t('取消组合')}
-                </Button>
-              )}
-            </div>
             <ArrangementControls
               selectedCount={rootSelectedElements(page.data.elements, selectedIds).length}
               disabled={disabled}
@@ -748,15 +830,16 @@ export function PptdInspector({
             </div>
           </Section>
         )}
+        {children}
       </div>
       <div
         role="tabpanel"
-        id={`${prefix}-layout-panel`}
-        aria-labelledby={`${prefix}-layout-tab`}
-        hidden={activeTab !== 'layout'}
-        className={activeTab === 'layout' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}
+        id={`${prefix}-animation-panel`}
+        aria-labelledby={`${prefix}-animation-tab`}
+        hidden={activeTab !== 'animation'}
+        className={activeTab === 'animation' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}
       >
-        {children}
+        {animationContent}
       </div>
       <div
         role="tabpanel"
@@ -792,75 +875,126 @@ export function PptdInspector({
         hidden={activeTab !== 'layers'}
         className={activeTab === 'layers' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}
       >
-        <div className="border-b border-border px-3 py-3">
+        <div className="space-y-2 border-b border-border px-3 py-3">
           <LayerOrderControls disabled={disabled || !selected.length} onLayer={onLayer} />
         </div>
         <Section title={t('图层 · 上方先显示')}>
-          <div className="space-y-0.5">
-            {layers.map((item) => (
-              <button
-                type="button"
-                key={item.elementId}
-                data-hd-layer={item.elementId}
-                tabIndex={item.elementId === layerTabStop?.elementId ? 0 : -1}
-                title={t('对象 ID：{value0}', { value0: item.elementId })}
-                aria-pressed={selectedIds.includes(item.elementId)}
-                className={cn(
-                  'flex w-full items-center gap-2 rounded px-2 py-2 text-left text-xs outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand/60',
-                  selectedIds.includes(item.elementId) && 'bg-brand-soft text-brand',
-                )}
-                onClick={(event) => {
-                  const ids = event.shiftKey
-                    ? selectedIds.includes(item.elementId)
-                      ? selectedIds.filter((id) => id !== item.elementId)
-                      : [...selectedIds, item.elementId]
-                    : [item.elementId];
-                  onSelect(ids);
-                  onActivate?.(ids[0]);
-                }}
-                onKeyDown={(event) => {
-                  if (
-                    event.nativeEvent.isComposing ||
-                    event.keyCode === 229 ||
-                    event.ctrlKey ||
-                    event.metaKey ||
-                    event.altKey
-                  )
-                    return;
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    onSelect([item.elementId]);
-                    onActivate?.(item.elementId);
-                    return;
-                  }
-                  const ids = layers.map((layer) => layer.elementId);
-                  const next =
-                    event.key === 'Home'
-                      ? ids[0]
-                      : event.key === 'End'
-                        ? ids[ids.length - 1]
-                        : event.key === 'ArrowUp' || event.key === 'ArrowDown'
-                          ? cycleItemId(
-                              ids,
-                              item.elementId,
-                              event.key === 'ArrowUp' ? -1 : 1,
-                              false,
-                            )
-                          : null;
-                  if (!next) return;
-                  event.preventDefault();
-                  onSelect([next]);
-                  const target = event.currentTarget.parentElement?.querySelector<HTMLElement>(
-                    `[data-hd-layer="${CSS.escape(next)}"]`,
-                  );
-                  target?.focus({ preventScroll: true });
-                  target?.scrollIntoView({ block: 'nearest' });
-                }}
-              >
-                <Layers2 className="size-3.5 shrink-0" />
-                <span className="truncate">{layerTitle(item)}</span>
-              </button>
-            ))}
+          <div className="space-y-0.5" data-hd-layer-list>
+            {layerRows.map(({ element: item, depth, parentId, expandable }) => {
+              const id = item.elementId;
+              const expanded = expandedLayers.has(id);
+              const isGroup = item.elementType === 'group';
+
+              return (
+                <div
+                  key={id}
+                  data-hd-layer-depth={depth}
+                  className="flex min-w-0 items-center"
+                  style={{ paddingInlineStart: Math.min(depth, 8) * 12 }}
+                >
+                  {expandable ? (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-hd-layer-disclosure={id}
+                      aria-expanded={expanded}
+                      aria-label={`${t(expanded ? '\u6536\u8d77' : '\u5c55\u5f00')} ${layerTitle(item)}`}
+                      className="grid size-6 shrink-0 place-items-center rounded hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand/60"
+                      onClick={() => toggleLayer(id)}
+                    >
+                      <ChevronRight className={cn('size-3.5', expanded && 'rotate-90')} />
+                    </button>
+                  ) : (
+                    <span className="w-6 shrink-0" aria-hidden />
+                  )}
+                  <button
+                    type="button"
+                    data-hd-layer={id}
+                    tabIndex={id === layerTabStop?.elementId ? 0 : -1}
+                    title={t('对象 ID：{value0}', { value0: id })}
+                    aria-pressed={selectedIds.includes(id)}
+                    className={cn(
+                      'flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-2 text-left text-xs outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-brand/60',
+                      selectedIds.includes(id) && 'bg-brand-soft text-brand',
+                    )}
+                    onClick={(event) => {
+                      const ids = event.shiftKey
+                        ? selectedIds.includes(id)
+                          ? selectedIds.filter((selectedId) => selectedId !== id)
+                          : [...selectedIds, id]
+                        : [id];
+                      onSelect(ids);
+                      onActivate?.(ids[0]);
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        event.nativeEvent.isComposing ||
+                        event.keyCode === 229 ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.altKey
+                      )
+                        return;
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        onSelect([id]);
+                        onActivate?.(id);
+                        return;
+                      }
+                      if (
+                        (event.key === 'ArrowRight' && expandable && !expanded) ||
+                        (event.key === 'ArrowLeft' && expandable && expanded)
+                      ) {
+                        event.preventDefault();
+                        toggleLayer(id);
+                        return;
+                      }
+                      const ids = layers.map((layer) => layer.elementId);
+                      const next =
+                        event.key === 'Home'
+                          ? ids[0]
+                          : event.key === 'End'
+                            ? ids[ids.length - 1]
+                            : event.key === 'ArrowUp' || event.key === 'ArrowDown'
+                              ? cycleItemId(ids, id, event.key === 'ArrowUp' ? -1 : 1, false)
+                              : event.key === 'ArrowLeft'
+                                ? parentId
+                                : event.key === 'ArrowRight' && expanded
+                                  ? layerRows.find((row) => row.parentId === id)?.element.elementId
+                                  : null;
+                      if (!next) return;
+                      event.preventDefault();
+                      onSelect([next]);
+                      const target = event.currentTarget
+                        .closest('[data-hd-layer-list]')
+                        ?.querySelector<HTMLElement>(`[data-hd-layer="${CSS.escape(next)}"]`);
+                      target?.focus({ preventScroll: true });
+                      target?.scrollIntoView({ block: 'nearest' });
+                    }}
+                  >
+                    {isGroup ? (
+                      <Group className="size-3.5 shrink-0" />
+                    ) : (
+                      <Layers2 className="size-3.5 shrink-0" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate">{layerTitle(item)}</span>
+                    {item.inkStroke === true &&
+                      (item.inkAuthor === 'human' || item.inkAuthor === 'agent') && (
+                        <span
+                          className="shrink-0 text-[10px] text-muted-foreground"
+                          data-hd-ink-author={item.inkAuthor}
+                        >
+                          {item.inkAuthor === 'agent'
+                            ? 'AI'
+                            : locale.startsWith('zh')
+                              ? '我'
+                              : 'You'}
+                        </span>
+                      )}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </Section>
       </div>

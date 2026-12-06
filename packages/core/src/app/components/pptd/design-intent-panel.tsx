@@ -153,7 +153,7 @@ export function DesignIntentPanel({
             />
           </label>
           {dirty && base !== metadataRevision && (
-            <p className="text-xs text-amber-700">
+            <p className="text-xs text-warning">
               {t('页面意图已在别处更新。你的更正已保留，保存时会检查版本。')}
             </p>
           )}

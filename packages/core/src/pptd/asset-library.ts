@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { cutGroupSources } from './cut-sheet';
 import { pageLabel } from './project-insights';
 import { type DeckSnapshot, PptdError, type Revision } from './types';
 
@@ -20,12 +21,13 @@ export interface AssetLibraryItem {
   path: string;
   name: string;
   displayName: string;
-  kind: 'image' | 'font' | 'document' | 'other';
+  kind: 'image' | 'video' | 'font' | 'document' | 'other';
   status: 'available' | 'missing' | 'unavailable';
   previewable: boolean;
   previewRevision: string | null;
   bytes: number | null;
   usage: AssetUsage[];
+  cutUsage?: { groupId: string; sequenceId: string | null; track: string; sequence: string }[];
 }
 
 export interface AssetLibraryOptions {
@@ -67,6 +69,7 @@ function canonicalPath(source: string): string | null {
 function kindOf(source: string): AssetLibraryItem['kind'] {
   const extension = path.posix.extname(source).toLowerCase();
   if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'].includes(extension)) return 'image';
+  if (extension === '.mp4') return 'video';
   if (['.woff', '.woff2', '.ttf', '.otf'].includes(extension)) return 'font';
   if (['.pdf', '.pptx', '.json', '.csv', '.txt'].includes(extension)) return 'document';
   return 'other';
@@ -209,6 +212,31 @@ export async function readAssetLibrary(
         add(source, '', { scope: 'page' });
     }
   }
+  for (const sheet of snapshot.metadata.cutSheets ?? []) {
+    const sequence =
+      sheet.sequenceId === null
+        ? snapshot.title
+        : (snapshot.metadata.project?.presentations.find((entry) => entry.id === sheet.sequenceId)
+            ?.title ?? snapshot.title);
+    for (const group of sheet.groups) {
+      for (const source of cutGroupSources(group)) {
+        const asset = ensure(source);
+        asset.cutUsage ??= [];
+        asset.cutUsage.push({
+          groupId: group.id,
+          sequenceId: sheet.sequenceId,
+          track: group.title,
+          sequence,
+        });
+        const revision = snapshot.cutAssetRevisions?.[source];
+        if (revision) {
+          const known = revisions.get(asset.path) ?? new Set<Revision>();
+          known.add(revision);
+          revisions.set(asset.path, known);
+        }
+      }
+    }
+  }
   const walk = async (relative: string, depth: number): Promise<void> => {
     let handle: Awaited<ReturnType<typeof fs.opendir>>;
     try {
@@ -264,15 +292,16 @@ export async function readAssetLibrary(
     await Promise.all(entries.slice(start, start + 32).map(inspect));
   }
   const scoped = kind === 'image' ? entries.filter((asset) => asset.kind === 'image') : entries;
+  const used = (asset: AssetLibraryItem) => !!(asset.usage.length || asset.cutUsage?.length);
   const counts = {
     all: scoped.length,
-    used: scoped.filter((asset) => asset.usage.length > 0).length,
-    unused: scoped.filter((asset) => asset.usage.length === 0).length,
+    used: scoped.filter(used).length,
+    unused: scoped.filter((asset) => !used(asset)).length,
     missing: scoped.filter((asset) => asset.status !== 'available').length,
   };
   const filtered = scoped.filter((asset) => {
-    if (filter === 'used' && !asset.usage.length) return false;
-    if (filter === 'unused' && asset.usage.length) return false;
+    if (filter === 'used' && !used(asset)) return false;
+    if (filter === 'unused' && used(asset)) return false;
     if (filter === 'missing' && asset.status === 'available') return false;
     if (pageId && !asset.usage.some((usage) => usage.pageId === pageId)) return false;
     return (
@@ -286,6 +315,7 @@ export async function readAssetLibrary(
           usage.legacyLabel ?? '',
           usage.sourceName ?? '',
         ]),
+        ...(asset.cutUsage ?? []).flatMap((usage) => [usage.track, usage.sequence]),
       ].some((value) => value.toLowerCase().includes(query))
     );
   });

@@ -13,13 +13,18 @@ const require = createRequire(path.join(root, 'packages/core/package.json'));
 const { _electron: electron } = require('playwright');
 const execute = promisify(execFile);
 const executable = path.resolve(process.argv[2] ?? '');
-const build = JSON.parse(
-  await fs.readFile(path.join(path.dirname(executable), 'huandeng-build.json'), 'utf8'),
-);
-const cliFile = path.join(
-  path.dirname(executable),
-  'resources/app/node_modules/@open-slide/core/huandeng.js',
-);
+const sourceProbe = process.argv.includes('--source');
+const build = sourceProbe
+  ? {
+      productVersion: 'source development',
+      sourceRevision: (await execute('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout.trim(),
+    }
+  : JSON.parse(
+      await fs.readFile(path.join(path.dirname(executable), 'huandeng-build.json'), 'utf8'),
+    );
+const cliFile = sourceProbe
+  ? path.join(root, 'packages/core/huandeng.js')
+  : path.join(path.dirname(executable), 'resources/app/node_modules/@open-slide/core/huandeng.js');
 const evidence = path.join(root, '.verification', `upgrade-workflows-${randomUUID()}`);
 const profile = path.join(evidence, 'profile');
 const projects = path.join(evidence, '中文 Projects');
@@ -48,6 +53,7 @@ const report = {
   passed: false,
   productVersion: build.productVersion,
   sourceRevision: build.sourceRevision,
+  sourceProbe,
   checks,
   errors,
 };
@@ -129,7 +135,7 @@ async function check(name, action) {
 async function start() {
   application = await electron.launch({
     executablePath: executable,
-    args: [],
+    args: sourceProbe ? [path.join(root, 'packages/desktop')] : [],
     cwd: evidence,
     env: environment,
     timeout: 45000,
@@ -142,6 +148,9 @@ async function start() {
   home = await view('/welcome.html');
   await application.evaluate(({ app, BrowserWindow }, directory) => {
     app.setPath('documents', directory);
+    app.addRecentDocument = () => {
+      throw new Error('An isolated Editor must not write to the operating system Recents.');
+    };
     BrowserWindow.getAllWindows()[0].setContentSize(1520, 960);
   }, projects);
   await shell.locator('#workspace-home').click();
@@ -180,9 +189,32 @@ async function activate(page) {
   const project = workspace.projects.find((item) => item.entryPath === context.entryPath);
   await shell.locator(`[data-project-id="${project.id}"]`).click();
 }
+async function openPageTools(page, view) {
+  await page.locator('[data-hd-page-tools]').click();
+  await page.locator(`[data-hd-workspace-view="${view}"]`).click();
+}
+async function revealDock(page, dock, control) {
+  if (!(await page.locator(control).isVisible()))
+    await page.locator(`[data-hd-show-dock="${dock}"]`).click();
+}
+async function selectInspector(page, tab) {
+  const control = `[data-hd-inspector-tab="${tab}"]`;
+  await revealDock(page, 'inspector', control);
+  await page.locator(control).click();
+}
+async function selectThumbnail(page, id) {
+  const control = `[data-hd-thumbnail="${id}"]`;
+  await revealDock(page, 'navigation', control);
+  await page.locator(control).click();
+}
+const notesEditor = (page) => page.locator('[data-hd-notes-editor]');
+async function showNotes(page) {
+  if (!(await notesEditor(page).isVisible())) await selectInspector(page, 'story');
+  await notesEditor(page).waitFor({ state: 'visible' });
+}
+
 async function conflict(local, remote, remoteTitle) {
-  if (!(await editor.locator('[data-hd-notes-editor]').isVisible()))
-    await editor.getByRole('button', { name: 'Notes', exact: true }).click();
+  await showNotes(editor);
   let release;
   let caught;
   const incoming = new Promise((resolve) => {
@@ -233,8 +265,445 @@ async function conflict(local, remote, remoteTitle) {
     await editor.unroute('**/__pptd/transactions', handler);
   }
 }
+async function verifyHomeEntry() {
+  await home.locator('body[data-locale-ready="true"]').waitFor({ state: 'visible' });
+  const heading = home.getByRole('heading', { level: 1 });
+  const primary = home.locator('.actions button.primary');
+  assert.equal(await heading.innerText(), 'Start a project');
+  assert.equal(await primary.getAttribute('id'), 'new-project');
+  assert.equal(await home.locator('.actions button').first().getAttribute('id'), 'new-project');
+  assert.equal(await home.locator('#recent-last-opened').isVisible(), false);
+  await screenshot('home-first-use', home);
+  await home.locator('#ui-locale').selectOption('zh-CN');
+  await until(
+    async () => (await heading.innerText()) === '开始一个项目',
+    'Home did not translate the first-project guidance.',
+  );
+  await screenshot('home-first-use-zh', home);
+  await home.locator('#ui-locale').selectOption('en');
+  await until(
+    async () => (await heading.innerText()) === 'Start a project',
+    'Home did not restore English.',
+  );
+}
+
+async function verifyReturningHome() {
+  await shell.locator('#workspace-home').click();
+  await home
+    .locator('#recent-projects .project:not(:disabled)')
+    .first()
+    .waitFor({ state: 'visible' });
+  assert.equal(await home.getByRole('heading', { level: 1 }).innerText(), 'Continue a project');
+  assert.equal(await home.locator('.actions button.primary').getAttribute('id'), 'open-project');
+  assert.equal(await home.locator('#recent-last-opened').isVisible(), true);
+  await screenshot('home-returning', home);
+  await home.locator('#recent-projects .project:not(:disabled)').first().click();
+  await editor.locator('[data-hd-editor-canvas]').waitFor({ state: 'visible' });
+}
+
+async function setViewport(width, height) {
+  await application.evaluate(
+    ({ BrowserWindow }, [width, height]) => {
+      BrowserWindow.getAllWindows()[0].setContentSize(width, height);
+    },
+    [width, height],
+  );
+  await until(
+    async () => (await editor.evaluate(() => innerWidth)) === width,
+    `The native content width did not reach ${width} pixels.`,
+  );
+}
+
+async function verifyProjectCheckpoints() {
+  const button = editor.getByRole('button', { name: 'Save Project checkpoint', exact: true });
+  const result = editor.locator('[data-hd-checkpoint-result]');
+  const expectResult = (text) =>
+    until(async () => (await result.innerText()) === text && (await result.isVisible()), text);
+  const [first, second, untouched] = (await cli('inspect')).pages;
+  const initialNote = first.data.notes;
+  await setViewport(1040, 680);
+  await button.waitFor({ state: 'visible', timeout: 4500 });
+  await button.click();
+  await expectResult('Checkpoint: 3 saved, 0 unchanged (3 first checkpoints)');
+  const initial = await cli('history', first.pageId);
+  assert.equal(initial.length, 1);
+
+  const siblingNote = 'A different saved page changed';
+  assert.equal(
+    (await apply([{ op: 'page.notes.set', pageId: second.pageId, text: siblingNote }])).ok,
+    true,
+  );
+  await selectThumbnail(editor, second.pageId);
+  await showNotes(editor);
+  await until(
+    async () => (await notesEditor(editor).inputValue()) === siblingNote,
+    'The other page change did not arrive.',
+  );
+  await selectThumbnail(editor, first.pageId);
+  await showNotes(editor);
+  await until(
+    async () => (await notesEditor(editor).inputValue()) === initialNote,
+    'The first page did not open.',
+  );
+
+  const draft = 'Typed and checkpointed in the same click';
+  const requests = [];
+  const observe = (request) => {
+    if (request.url().endsWith('/__pptd/transactions') && request.postData()?.includes(draft))
+      requests.push('save draft');
+    if (request.url().endsWith('/__pptd/checkpoints')) requests.push('record checkpoints');
+  };
+  editor.on('request', observe);
+  try {
+    // Start on a real canvas Notes field; do not give the autosave timer a head start.
+    await editor.evaluate((text) => {
+      const field = document.querySelector('[data-hd-notes-editor]');
+      const checkpoint = document.querySelector('[data-hd-project-checkpoint]');
+      field.focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, text);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      if (checkpoint.disabled)
+        throw new Error('Checkpoint is unavailable for an ordinary slide draft.');
+      checkpoint.click();
+    }, draft);
+    await expectResult('Checkpoint: 2 saved, 1 unchanged');
+    assert.deepEqual(requests, ['save draft', 'record checkpoints']);
+    await screenshot('checkpoint-real-draft-minimum');
+  } finally {
+    editor.off('request', observe);
+  }
+
+  const [history, sibling, stable] = await Promise.all(
+    [first, second, untouched].map(({ pageId }) => cli('history', pageId)),
+  );
+  assert.deepEqual([history.length, sibling.length, stable.length], [2, 2, 1]);
+  assert.equal((await cli('history', first.pageId, history[0].versionId)).page.data.notes, draft);
+  assert.equal(
+    (await cli('history', second.pageId, sibling[0].versionId)).page.data.notes,
+    siblingNote,
+  );
+
+  await openPageTools(editor, 'history');
+  const view = editor.locator('[data-hd-page-history]');
+  await view.locator(`[data-hd-version="${history[0].versionId}"]`).waitFor({ state: 'visible' });
+  await button.click();
+  await expectResult('Checkpoint: 0 saved, 3 unchanged');
+  assert.deepEqual(await cli('history', first.pageId), history);
+  await screenshot('checkpoint-page-history-minimum');
+
+  await view.locator(`[data-hd-version="${initial[0].versionId}"]`).click();
+  await view.locator('[data-hd-restore-version]').click();
+  await until(async () => {
+    const current = await cli('inspect');
+    return (
+      current.pages[0].data.notes === initialNote && current.pages[1].data.notes === siblingNote
+    );
+  }, 'Restoring the first page did not preserve its sibling.');
+  await openPageTools(editor, 'edit');
+  await selectInspector(editor, 'properties');
+  await setViewport(1520, 960);
+}
+
+async function verifyClassicOptics() {
+  const settings = editor.getByRole('button', { name: 'Workspace settings' });
+  const appearance = editor.getByRole('combobox', { name: 'Appearance', exact: true });
+  const mode = () => editor.locator('html').getAttribute('data-hd-appearance');
+  const maps = editor.locator('svg.atelier-optical-definitions feImage[href^="data:image/png"]');
+  // Keep the optical test independent of the OS setting without changing it.
+  const cdp = await application.context().newCDPSession(editor);
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-transparency', value: 'no-preference' }],
+  });
+  try {
+    await settings.click();
+    assert.equal(await appearance.inputValue(), 'glass');
+    await until(async () => (await maps.count()) > 0, 'Liquid Glass did not build rim maps.', 6000);
+    await appearance.selectOption('classic');
+    await until(async () => (await mode()) === 'classic', 'Classic was not applied.');
+    await editor.keyboard.press('Escape');
+    await setViewport(1240, 820);
+    await until(
+      async () => (await maps.count()) === 0,
+      'Classic retained Liquid Glass rim maps.',
+      5000,
+    );
+    await delay(200); // Exceed the Glass resize debounce.
+    assert.equal(await maps.count(), 0);
+    await screenshot('practice-editor-classic');
+    await settings.click();
+    await appearance.selectOption('glass');
+    await until(async () => (await mode()) === 'glass', 'Liquid Glass was not restored.');
+    await editor.keyboard.press('Escape');
+    await until(async () => (await maps.count()) > 0, 'Glass rim maps did not return.', 6000);
+    await screenshot('practice-editor-glass-restored');
+    await setViewport(1520, 960);
+  } finally {
+    await cdp.detach();
+  }
+}
+
+async function verifyWorkspaceKeyboard() {
+  const activeRegion = () =>
+    editor.evaluate(() => {
+      const owner = document.activeElement?.closest(
+        '[data-hd-focus-region], [data-hd-keyboard-region="timeline"]',
+      );
+      return owner?.dataset.hdFocusRegion ?? owner?.dataset.hdKeyboardRegion;
+    });
+  const activeControl = (selector) =>
+    editor.evaluate((value) => !!document.activeElement?.matches(value), selector);
+  const leaveAndReturn = async (region, control) => {
+    assert.equal(await activeRegion(), region);
+    await editor.keyboard.press('F6');
+    const next = await activeRegion();
+    assert.ok(next && next !== region, `F6 is stuck in ${region}`);
+    await editor.keyboard.press('Shift+F6');
+    assert.equal(await activeRegion(), region);
+    if (control)
+      assert.equal(
+        await activeControl(control),
+        true,
+        `F6 did not focus a usable ${region} control`,
+      );
+  };
+  await showNotes(editor);
+  await notesEditor(editor).focus();
+  await leaveAndReturn('notes', '[data-hd-notes-editor]');
+  await selectInspector(editor, 'animation');
+  const timeline = editor.locator('[data-hd-keyboard-region="timeline"]');
+  await timeline.waitFor();
+  await timeline.focus();
+  await leaveAndReturn('timeline', 'button:not(:disabled), input:not(:disabled), [tabindex="0"]');
+
+  const sourceName = 'keyboard-source.txt';
+  const sourceText = 'Synthetic supporting document.\n';
+  const source = path.join(path.dirname(entry), sourceName);
+  await fs.writeFile(source, sourceText);
+  await revealDock(editor, 'navigation', '[data-hd-resource-menu]');
+  await editor.locator('[data-hd-resource-menu]').click();
+  await editor.locator('[data-hd-editor-sidebar="files"]').click();
+  await editor.locator(`[data-hd-project-file="${sourceName}"]`).click();
+  const preview = editor.locator(`[data-hd-file-preview="${sourceName}"]`);
+  await preview.focus();
+  await leaveAndReturn('file-preview');
+  await preview.focus();
+  await editor.keyboard.press('F1');
+  const help = editor.getByRole('dialog').filter({ hasText: /Keyboard shortcuts/i });
+  await help.waitFor();
+  await editor.keyboard.press('Escape');
+  await help.waitFor({ state: 'hidden' });
+  assert.equal(await activeRegion(), 'file-preview');
+  const revisions = async () =>
+    (await cli('inspect')).pages.map((page) => [page.pageId, page.pageRevision]);
+  const before = await revisions();
+  await editor.keyboard.press('Delete');
+  await editor.keyboard.press('Control+z');
+  assert.equal(await fs.readFile(source, 'utf8'), sourceText);
+  assert.deepEqual(await revisions(), before);
+  await editor.keyboard.press('Control+w');
+  await preview.waitFor({ state: 'hidden' });
+
+  for (const mode of ['browse', 'outline', 'sections', 'notes', 'history']) {
+    await openPageTools(editor, mode);
+    await editor.locator(`[data-hd-focus-region="${mode}"]:visible`).waitFor();
+    await editor.locator(`[data-hd-focus-region="${mode}"]:visible`).focus();
+    await leaveAndReturn(mode);
+    assert.equal(
+      await activeControl(
+        'button:not(:disabled):not([aria-disabled="true"]), input, textarea, select, [tabindex="0"]',
+      ),
+      true,
+      `F6 did not focus a usable ${mode} control`,
+    );
+  }
+  await openPageTools(editor, 'edit');
+  await selectInspector(editor, 'properties');
+}
+
+async function verifyOccurrenceNotes() {
+  const snapshot = await cli('inspect');
+  const slide = snapshot.pages[0];
+  const source = path.join(path.dirname(entry), slide.path);
+  const originalBytes = await fs.readFile(source);
+  const versionInput = path.join(evidence, 'occurrence-notes-version.json');
+  await fs.writeFile(
+    versionInput,
+    JSON.stringify({
+      requestId: randomUUID(),
+      label: 'For distinct occurrence notes',
+      expectedPageRevision: slide.pageRevision,
+      expectedMetadataRevision: snapshot.metadataRevision,
+      actor: 'human',
+    }),
+  );
+  const version = await cli('record-version', slide.pageId, versionInput);
+  const story = { purpose: '', audience: '', takeaway: '' };
+  const project = await cli('project');
+  const projectModel = project.project ?? project;
+  const id = 'occurrence-notes-check';
+  const receipt = await apply([
+    {
+      op: 'project.replace',
+      project: {
+        schemaVersion: 1,
+        mainStory: projectModel.mainStory ?? story,
+        sections: [
+          {
+            id: 'notes-live-section',
+            title: 'Live Section',
+            story,
+            pageIds: [slide.pageId],
+          },
+        ],
+        presentations: [
+          ...(projectModel.presentations ?? []),
+          {
+            id,
+            title: 'Practice repetitions',
+            story,
+            items: [
+              { id: 'notes-first', kind: 'page', pageId: slide.pageId, notes: 'First appearance' },
+              {
+                id: 'notes-second',
+                kind: 'page',
+                pageId: slide.pageId,
+                notes: 'Second appearance',
+              },
+              {
+                id: 'notes-pinned',
+                kind: 'page',
+                pageId: slide.pageId,
+                versionId: version.versionId,
+                notes: 'Pinned appearance',
+              },
+              { id: 'notes-in-section', kind: 'section', sectionId: 'notes-live-section' },
+            ],
+          },
+        ],
+      },
+    },
+  ]);
+  assert.equal(receipt.ok, true);
+  const picker = editor.locator('.hd-collection-select');
+  await picker.selectOption(id);
+  await openPageTools(editor, 'notes');
+  const notes = editor.locator('[data-hd-notes-page]');
+  const speaker = notes.locator('[data-hd-notes-editor]');
+  await until(
+    async () => (await speaker.inputValue()) === 'First appearance',
+    'First appearance did not open.',
+  );
+  await notes.locator('[data-hd-notes-next]').click();
+  await until(
+    async () => (await speaker.inputValue()) === 'Second appearance',
+    'Second appearance did not open.',
+  );
+  const link = notes.getByRole('button', { name: 'Edit notes', exact: true });
+
+  await link.click();
+  const organize = editor.locator('[data-hd-project-editor]');
+  const first = organize.locator('[data-hd-presentation-item="notes-first"]');
+  const second = organize.locator('[data-hd-presentation-item="notes-second"]');
+  const secondNotes = second.locator('textarea');
+  await secondNotes.waitFor({ timeout: 5500 });
+  assert.equal(await secondNotes.evaluate((element) => document.activeElement === element), true);
+  assert.equal(await secondNotes.inputValue(), 'Second appearance');
+  assert.equal(await first.locator('details').getAttribute('open'), null);
+
+  await first.locator('summary').click();
+  await first.locator('textarea').fill('Unsaved first draft');
+  await link.click();
+  assert.equal(await secondNotes.evaluate((element) => document.activeElement === element), true);
+  assert.equal(await first.locator('textarea').inputValue(), 'Unsaved first draft');
+  await organize.getByRole('button', { name: 'Discard draft', exact: true }).click();
+  await secondNotes.fill('Revised second appearance');
+
+  const savedNotes = async () =>
+    (await cli('presentation', id)).pages.slice(0, 3).map((page) => page.data.notes);
+  assert.deepEqual(await savedNotes(), [
+    'First appearance',
+    'Second appearance',
+    'Pinned appearance',
+  ]);
+  await organize.getByRole('button', { name: 'Save project', exact: true }).click();
+  await until(
+    async () => (await savedNotes())[1] === 'Revised second appearance',
+    'The second occurrence notes were not saved.',
+  );
+  assert.deepEqual(await savedNotes(), [
+    'First appearance',
+    'Revised second appearance',
+    'Pinned appearance',
+  ]);
+  assert.deepEqual(await fs.readFile(source), originalBytes);
+
+  await notes.locator('[data-hd-notes-next]').click();
+  await until(
+    async () => (await speaker.inputValue()) === 'Pinned appearance',
+    'Pinned notes did not open.',
+  );
+  assert.equal(await speaker.getAttribute('readonly'), '');
+  assert.equal(await link.isDisabled(), true);
+
+  await notes.locator('[data-hd-notes-next]').click();
+  await until(
+    async () => !(await link.isDisabled()),
+    'The repeated Slide from the live Section did not open.',
+  );
+  const beforeSection = await cli('project');
+  await setViewport(1040, 680);
+  await link.click();
+  const sectionEntry = organize.locator('[data-hd-presentation-item="notes-in-section"]');
+  const expand = sectionEntry.getByRole('button', {
+    name: 'Expand into individual slide references',
+  });
+  await until(
+    () => expand.evaluate((element) => document.activeElement === element),
+    'Edit notes did not identify the live Section.',
+  );
+  await sectionEntry
+    .getByText('Expanding this live Section keeps its current slides as fixed entries.', {
+      exact: false,
+    })
+    .waitFor({ timeout: 4000 });
+  assert.equal(
+    await organize.getByRole('button', { name: 'Save project', exact: true }).isDisabled(),
+    true,
+  );
+  assert.deepEqual(await cli('project'), beforeSection);
+  assert.deepEqual(await fs.readFile(source), originalBytes);
+  const labelFits = await expand.evaluate((button) => {
+    const field = button.closest('fieldset').getBoundingClientRect();
+    const dock = button.closest('.hd-navigation').getBoundingClientRect();
+    const text = new Range();
+    text.selectNodeContents(button);
+    const bounds = button.getBoundingClientRect();
+    return (
+      bounds.right <= field.right + 1 &&
+      text.getBoundingClientRect().right <= field.right + 1 &&
+      bounds.top >= dock.top &&
+      bounds.bottom <= dock.bottom + 1
+    );
+  });
+  assert.equal(
+    labelFits,
+    true,
+    'The Expand Section label must fit in the native minimum viewport.',
+  );
+  await screenshot('notes-live-section');
+  await setViewport(1520, 960);
+  await picker.selectOption('');
+  await openPageTools(editor, 'edit');
+  await revealDock(editor, 'navigation', '[data-hd-editor-sidebar="pages"]');
+  await editor.locator('[data-hd-editor-sidebar="pages"]').click();
+}
+
 try {
   await start();
+  await check(
+    'New Home profiles show the first-project action in English and Chinese.',
+    verifyHomeEntry,
+  );
   await check(
     'Home theme is visible, broadcasts to the application and survives new project creation.',
     async () => {
@@ -263,18 +732,37 @@ try {
       await screenshot('practice-editor');
     },
   );
+  await check(
+    'Returning Home uses only isolated Recents and switches to continue guidance.',
+    verifyReturningHome,
+  );
+  await check(
+    'One-click Project checkpoints include a live unsaved edit and leave unchanged slides untouched.',
+    verifyProjectCheckpoints,
+  );
+  await check(
+    'Classic does no Glass rim-map work and switching back restores the genuine optics.',
+    verifyClassicOptics,
+  );
+  await check(
+    'F6 and F1 reach each workspace and leave nested Notes, Timeline and read-only files.',
+    verifyWorkspaceKeyboard,
+  );
+  await check(
+    'The Notes page opens exactly the selected Presentation occurrence without changing neighboring or pinned notes.',
+    verifyOccurrenceNotes,
+  );
   let blank;
   await check(
     'Blank projects stay blank and window layout is shared between two open projects.',
     async () => {
       await activate(editor);
-      await editor.getByRole('button', { name: 'Notes', exact: true }).click();
-      await editor.getByRole('button', { name: 'Dock Notes on right', exact: true }).click();
+      await showNotes(editor);
       await until(
         async () =>
           JSON.parse(await fs.readFile(path.join(profile, 'preferences.json'), 'utf8')).windowLayout
-            ?.notesDock === 'right',
-        'Layout was not persisted.',
+            ?.notesOpen === true,
+        'Opening Story did not persist the shared Notes visibility.',
       );
       blank = await newProject('空白 Project', 'blank');
       const previous = entry;
@@ -283,10 +771,16 @@ try {
       entry = previous;
       assert.equal(snapshot.pages.length, 1);
       assert.equal(snapshot.pages[0].data.elements.length, 0);
-      await blank.page.locator('[data-hd-notes-dock="right"]').waitFor({ state: 'visible' });
-      await blank.page.getByRole('button', { name: 'Dock Notes below', exact: true }).click();
+      await notesEditor(blank.page).waitFor({ state: 'visible' });
+      await selectInspector(blank.page, 'properties');
+      await until(
+        async () =>
+          JSON.parse(await fs.readFile(path.join(profile, 'preferences.json'), 'utf8')).windowLayout
+            ?.notesOpen === false,
+        'Closing Story did not persist the shared Notes visibility.',
+      );
       await activate(editor);
-      await editor.locator('[data-hd-notes-dock="bottom"]').waitFor({ state: 'visible' });
+      await notesEditor(editor).waitFor({ state: 'hidden' });
     },
   );
   await check(
@@ -355,7 +849,11 @@ try {
       assert.equal((await cli('inspect')).pages[0].data.notes, 'Recover this local note');
       const agentDetail = await cli('proposals', submitted.proposal.id);
       assert.equal(agentDetail.approvalNonce, undefined);
-      await editor.locator('[data-hd-open-activity]').click();
+      await editor.locator('[data-hd-agent-entry]').click();
+      await editor
+        .locator('[data-hd-agent-report]')
+        .getByRole('button', { name: 'Open Activity', exact: true })
+        .click();
       await editor.locator('[data-hd-review-proposals]').click();
       const dialog = editor.locator('[data-hd-proposal-inbox]');
       await dialog.getByText('Review only selected slides', { exact: true }).click();
@@ -391,7 +889,7 @@ try {
       assert.equal(await home.locator('#ui-theme').inputValue(), 'dark');
       editor = await projectView(entry);
       await activate(editor);
-      await editor.locator('[data-hd-notes-dock="bottom"]').waitFor({ state: 'visible' });
+      await notesEditor(editor).waitFor({ state: 'visible' });
       assert.equal((await cli('inspect')).pages[0].data.notes, 'Proposed note 1');
       await projectView(blank.entry);
       await screenshot('restarted-editor');

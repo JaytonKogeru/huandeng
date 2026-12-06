@@ -50,7 +50,9 @@ export class ExportWorkspace {
   async begin(snapshot: DeckSnapshot, format: string): Promise<ExportWork> {
     if (this.closed) throw new PptdError('INVALID_REQUEST', '项目正在关闭。');
     if (this.activeId)
-      throw new PptdError('INVALID_REQUEST', '已有导出任务正在进行，请等待或取消后再试。');
+      throw new PptdError('INVALID_REQUEST', '已有导出任务正在进行，请等待或取消后再试。', {
+        reason: 'EXPORT_BUSY',
+      });
     if ([...this.jobs.values()].filter((job) => job.cleanupPending).length >= 8)
       throw new PptdError(
         'INVALID_REQUEST',

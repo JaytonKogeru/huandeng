@@ -126,6 +126,34 @@ async function heldReads(root: string, names: string[]) {
 }
 
 describe('versioned and bounded asset previews', () => {
+  it('serves seekable original byte ranges without losing content identity or conditional requests', async () => {
+    const { root, url } = await setup();
+    const bytes = Buffer.from('0123456789abcdefghijklmnop');
+    await fs.writeFile(path.join(root, 'media/clip.mp4'), bytes);
+    const endpoint = url('media/clip.mp4', undefined, 320, false);
+    const first = await fetch(endpoint, { headers: { range: 'bytes=4-9' } });
+    expect(first.status).toBe(206);
+    expect(first.headers.get('content-type')).toBe('video/mp4');
+    expect(first.headers.get('content-range')).toBe(`bytes 4-9/${bytes.length}`);
+    expect(first.headers.get('accept-ranges')).toBe('bytes');
+    expect(await first.text()).toBe('456789');
+    const suffix = await fetch(endpoint, { headers: { range: 'bytes=-4' } });
+    expect(await suffix.text()).toBe('mnop');
+    const stale = await fetch(endpoint, { headers: { range: 'bytes=4-9', 'if-range': '"stale"' } });
+    expect(stale.status).toBe(200);
+    expect(await stale.text()).toBe(bytes.toString());
+    const bad = await fetch(endpoint, { headers: { range: 'bytes=99-' } });
+    expect(bad.status).toBe(416);
+    expect(bad.headers.get('content-range')).toBe(`bytes */${bytes.length}`);
+    expect(
+      (
+        await fetch(endpoint, {
+          headers: { range: 'bytes=0-1', 'if-none-match': first.headers.get('etag') as string },
+        })
+      ).status,
+    ).toBe(304);
+  });
+
   it('answers stable original conditionals without rereading bytes and rejects a changed version with restored mtime', async () => {
     const { root, bytes, manager, url } = await setup();
     const original = url('media/source.png', undefined, 320, false);

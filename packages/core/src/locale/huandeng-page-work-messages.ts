@@ -54,6 +54,23 @@ export const pageWorkChinese = {
   'Additional clients': '更多客户端',
   'Reserved integration': '预留接入',
   'Reserved identities are not installed connections.': '预留名称不表示已经安装或接通。',
+  'Canvas Agent handoff': '画布 Agent 交接',
+  'Copy a drawing brief to your connected agent. Editor does not launch an agent.':
+    '把绘图任务复制给已连接的 Agent。编辑器不会启动 Agent。',
+  'Drawing brief': '绘图任务',
+  'Describe the drawing or the change to propose': '描述要画什么，或希望怎样改',
+  'Handoff stopped here. This does not cancel an external agent or retract a copied prompt.':
+    '本地交接已停止。已复制的提示仍然有效，外部 Agent 需在原处停止。',
+  'Page or revision changed. Refresh the target before copying.':
+    '页面或版本已变化。请刷新目标后再复制。',
+  'Prompt copied. Paste it into your connected agent.': '提示已复制，粘贴到你已连接的 Agent。',
+  'Clipboard unavailable. The prompt was not copied.': '剪贴板不可用，提示未复制。',
+  'Preview only. Changes remain pending your review.': '只提议改动，等你审阅后才应用。',
+  'Refresh Canvas target': '刷新画布目标',
+  'Copy Canvas prompt': '复制画布提示',
+  'Stop handoff here': '停止本地交接',
+  'Select a page and finish saving to prepare a handoff.':
+    '选择一个页面并完成保存后，即可准备交接。',
   'Page indicators show recent task reports. They do not lock the slide.':
     '页面标记显示最近的任务报告，不会锁住页面。',
   'Reports expire after five minutes without an update. Saved changes remain in Activity.':

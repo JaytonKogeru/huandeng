@@ -266,7 +266,12 @@ function RecipePanelPage(props: RecipePanelProps) {
   const components = Object.entries(page.metadata.components ?? {});
   return (
     <section className="space-y-5 p-3" aria-label={t('Layout')}>
-      <RecipeCreation {...props} />
+      <details data-hd-figure-layouts className="border-t border-border pt-3">
+        <summary className="cursor-pointer text-xs font-medium">{t('Figure layouts')}</summary>
+        <div className="pt-3">
+          <RecipeCreation {...props} />
+        </div>
+      </details>
       <details className="border-t border-border pt-3">
         <summary className="cursor-pointer text-xs font-medium">{t('Match title style')}</summary>
         <div className="pt-3">

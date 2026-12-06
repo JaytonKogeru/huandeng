@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, describe, expect, it } from 'vitest';
+import { type CutSheet, composeCut, cutOccurrenceId } from './cut-sheet';
+import { buildPptdPptx } from './export';
 import { METADATA_PATH } from './identity';
-import { hashBytes } from './persistence';
+import { hashBytes, hashPayload } from './persistence';
 import { projectTestDirectory } from './project-directory.test-utils';
 import { emptyStory, resolveProjectSections } from './project-model';
 import { createRecipe } from './recipes';
@@ -59,6 +62,239 @@ function request(store: PptdStore, operations: PptdOperation[]): TransactionRequ
 }
 
 describe('PPTD document store', () => {
+  it('saves cut layers with the normal revision guard, leaving source pages and their History intact', async () => {
+    const files = await fixture();
+    const sourcePath = path.join(files.root, 'media', 'shared.gif');
+    await fs.mkdir(path.dirname(sourcePath));
+    const contents = Buffer.from(
+      'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+      'base64',
+    );
+    await fs.writeFile(sourcePath, contents);
+    const store = await open(files);
+    const original = store.getSnapshot();
+    const first = original.pages[0];
+    const sheet: CutSheet = {
+      schemaVersion: 1,
+      sequenceId: null,
+      groups: [
+        {
+          id: 'group-one',
+          title: 'Lab mark',
+          scope: { kind: 'all' },
+          layers: [
+            {
+              id: 'layer-one',
+              element: {
+                elementId: 'asset-one',
+                elementType: 'image',
+                bounds: [0.8, 0.1, 0.1, 0.1],
+                src: 'media/shared.gif',
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const archiveBefore = await store.pageCheckpoints(first.pageId);
+    const tx = request(store, [{ op: 'cut.replace', sheet }]);
+    const missing = { ...tx, expected: { metadata: tx.expected.metadata } };
+    await expect(store.commit(missing)).rejects.toMatchObject({ code: 'MISSING_PRECONDITION' });
+    await expect(store.commit(tx)).resolves.toMatchObject({ ok: true, changedPages: [] });
+    const snapshot = store.getSnapshot();
+    expect(snapshot.metadata.cutSheets).toEqual([sheet]);
+    expect(snapshot.cutAssetRevisions).toEqual({ 'media/shared.gif': hashBytes(contents) });
+    expect(snapshot.pages).toEqual(original.pages);
+    expect(await store.pageCheckpoints(first.pageId)).toEqual(archiveBefore);
+    expect(await fs.readFile(path.join(files.root, first.path), 'utf8')).toEqual(pageSource);
+    const preview = composeCut(snapshot, undefined, { revision: hashPayload });
+    expect(preview.pages[0].data.elements.at(-1)).toMatchObject({ src: 'media/shared.gif' });
+    expect(preview.pages[0].pageRevision).toBe(first.pageRevision);
+    expect(preview.pages[0].renderRevision).not.toBe(first.renderRevision);
+    expect(preview.pages[0].assetRevisions?.['media/shared.gif']).toBe(hashBytes(contents));
+    const stale = request(store, [{ op: 'cut.replace', sheet: { ...sheet, groups: [] } }]);
+    stale.expected.metadata = original.metadataRevision;
+    await expect(store.commit(stale)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+    const staleAnchor = structuredClone(sheet);
+    staleAnchor.groups[0].scope = { kind: 'pages', occurrenceIds: ['main:nonexistent'] };
+    await expect(
+      store.commit(request(store, [{ op: 'cut.replace', sheet: staleAnchor }])),
+    ).rejects.toMatchObject({ code: 'TARGET_NOT_FOUND' });
+    await store.close();
+    const reopened = await open(files);
+    expect(reopened.getSnapshot().metadata.cutSheets).toEqual([sheet]);
+    expect(cutOccurrenceId(reopened.getSnapshot().pages[0])).toBe(cutOccurrenceId(first));
+    const reopenSequence = reopened.getSnapshot().sequence;
+    const events: DocumentEvent[] = [];
+    reopened.subscribe((event) => events.push(event));
+    await fs.writeFile(sourcePath, Buffer.concat([contents, Buffer.from('updated')]));
+    await reopened.refreshWatchedPaths([sourcePath]);
+    const updated = reopened.getSnapshot();
+    expect(updated.sequence).toBe(reopenSequence + 1);
+    expect(updated.cutAssetRevisions?.['media/shared.gif']).not.toBe(hashBytes(contents));
+    expect(updated.pages).toEqual(original.pages);
+    expect(
+      composeCut(updated, undefined, { revision: hashPayload }).pages[0].renderRevision,
+    ).not.toBe(preview.pages[0].renderRevision);
+    expect(events).toHaveLength(1);
+  });
+
+  it('keeps slide annotation geometry separate, revision-bound, undoable and out of PPTX', async () => {
+    const files = await fixture();
+    const native =
+      'elements: [{elementId: title, elementType: text, bounds: [10, 20, 200, 60], content: {text: Scientific heading, fontSize: 24}}]\nnotes: Real speaker notes\n';
+    const originalFile = path.join(files.root, 'pages/a.page');
+    await fs.writeFile(originalFile, native);
+    const store = await open(files);
+    const original = store.getSnapshot().pages[0];
+    const mark = {
+      id: 'mark-1',
+      points: [
+        [0.1, 0.1],
+        [0.4, 0.5],
+        [0.1, 0.1],
+      ],
+      note: 'AI-only: replace this label',
+      elementId: 'title',
+      pageRevision: original.pageRevision,
+      renderRevision: original.renderRevision,
+    };
+    const apply = (reviewAnnotations: unknown[]) =>
+      store.commit(
+        request(store, [
+          { op: 'metadata.patch', pageId: original.pageId, set: { reviewAnnotations } },
+        ]),
+      );
+    const result = await apply([mark]);
+    const grouped = {
+      ...mark,
+      id: 'group-1',
+      note: 'AI-only: multiple regions',
+      strokes: [
+        [
+          [0.55, 0.55],
+          [0.65, 0.55],
+          [0.65, 0.65],
+          [0.55, 0.65],
+          [0.55, 0.55],
+        ],
+        [
+          [0.35, 0.4],
+          [0.55, 0.55],
+        ],
+        [
+          [0.55, 0.55],
+          [0.55, 0.5],
+        ],
+      ],
+    };
+    const addGroup = await apply([mark, grouped]);
+    expect(store.getSnapshot().pages[0].metadata.reviewAnnotations).toEqual([mark, grouped]);
+    expect(await fs.readFile(originalFile, 'utf8')).toBe(native);
+    const annotated = store.getSnapshot();
+    expect(annotated.pages[0].metadata.reviewAnnotations).toEqual([mark, grouped]);
+    const reopened = await open({ ...files, readOnly: true });
+    expect(reopened.getSnapshot().pages[0].metadata.reviewAnnotations).toEqual([mark, grouped]);
+    await reopened.close();
+    expect(annotated.pages[0].pageRevision).toBe(original.pageRevision);
+    expect(annotated.pages[0].renderRevision).toBe(original.renderRevision);
+    expect(await fs.readFile(originalFile, 'utf8')).toBe(native);
+    const pptx = await buildPptdPptx(
+      { ...annotated, pages: annotated.pages.slice(0, 1) },
+      {
+        resolveAsset: async () => {
+          throw Error('No assets expected');
+        },
+      },
+    );
+    const archive = unzipSync(pptx.bytes);
+    const strings = Object.values(archive)
+      .map((bytes) => strFromU8(bytes))
+      .join('');
+    expect(strings).toContain('Scientific heading');
+    expect(strings).toContain('Real speaker notes');
+    expect(strings).not.toContain('AI-only: replace this label');
+    expect(strings).not.toContain('AI-only: multiple regions');
+
+    await store.undo(addGroup.operationId);
+    expect(store.getSnapshot().pages[0].metadata.reviewAnnotations).toEqual([mark]);
+    const path256 = Array.from({ length: 256 }, () => [0.02, 0.03]);
+    const path2 = [
+      [0.03, 0.04],
+      [0.05, 0.07],
+    ];
+    for (const strokes of [
+      null,
+      [],
+      [path2, 'not a path'],
+      [
+        [
+          [0, 0],
+          [1, 2],
+        ],
+      ],
+      Array.from({ length: 16 }, () => path2),
+      [path256, path256, path256, path256],
+    ]) {
+      await expect(apply([mark, { ...grouped, strokes }])).rejects.toMatchObject({
+        code: 'INVALID_REQUEST',
+      });
+    }
+
+    await expect(
+      apply([
+        {
+          ...mark,
+          points: [
+            [0, 0],
+            [1.001, 1],
+          ],
+        },
+      ]),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    await expect(
+      apply([{ ...mark, id: 'bad-anchor', elementId: 'missing' }]),
+    ).rejects.toMatchObject({ code: 'TARGET_NOT_FOUND' });
+    await store.commit(
+      request(store, [
+        {
+          op: 'element.patch',
+          pageId: original.pageId,
+          elementId: 'title',
+          set: { 'content.text': 'Revised title' },
+        },
+      ]),
+    );
+    await expect(apply([{ ...mark, note: 'Changed despite stale anchor' }])).rejects.toMatchObject({
+      code: 'REVISION_CONFLICT',
+    });
+    const changed = store.getSnapshot().pages[0];
+    await apply([
+      { ...mark, resolved: true },
+      {
+        ...mark,
+        id: 'mark-2',
+        pageRevision: changed.pageRevision,
+        renderRevision: changed.renderRevision,
+      },
+    ]);
+    expect(store.getSnapshot().pages[0].metadata.reviewAnnotations?.length).toBe(2);
+    const remove = await apply([]);
+    await store.undo(remove.operationId);
+    expect(store.getSnapshot().pages[0].metadata.reviewAnnotations?.[0]?.resolved).toBe(true);
+    await store.commit(request(store, [{ op: 'page.duplicate', pageId: original.pageId }]));
+    const dupe = store
+      .getSnapshot()
+      .pages.find(
+        (page) =>
+          page.pageId !== original.pageId &&
+          page.data.elements.some((e) => e.content?.text === 'Revised title'),
+      );
+    expect(dupe).toBeDefined();
+    expect(dupe?.metadata.reviewAnnotations).toBeUndefined();
+    expect(result.operationId).toBeTruthy();
+  });
+
   it('enforces an explicit preview manifest precondition on a plain title patch', async () => {
     const files = await fixture();
     const store = await open(files);

@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { desktopRuntimeDependencies } from './desktop-runtime-dependencies.mjs';
 import { productManifests, setProductVersion } from './set-product-version.mjs';
-import { verifyReplaceableBuild } from './verify-replaceable-build.mjs';
+import { compareDesktopBuilds, verifyReplaceableBuild } from './verify-replaceable-build.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -54,9 +54,18 @@ test('desktop dependency graph retains scientific export while excluding browser
   );
   for (const name of ['playwright', 'katex', 'fflate', '@modelcontextprotocol/sdk'])
     assert.ok(dependencies[name], name);
-  for (const name of ['echarts', 'lucide-react', 'emoji-picker-react', 'shadcn'])
+  for (const name of [
+    'echarts',
+    'lucide-react',
+    'emoji-picker-react',
+    'shadcn',
+    'vite',
+    '@vitejs/plugin-react',
+    '@tailwindcss/vite',
+  ])
     assert.equal(dependencies[name], undefined, name);
   assert.ok(files.includes('dist/huandeng/bin.js'));
+  assert.ok(!files.includes('dist/huandeng/dev.js'));
 });
 
 test('package replacement rejects personal additions and modified files before deletion', async () => {
@@ -89,6 +98,56 @@ test('package replacement rejects personal additions and modified files before d
     await fs.rm(personal);
     await fs.writeFile(path.join(directory, 'HUANDENG Editor.exe'), 'modified executable');
     await assert.rejects(verifyReplaceableBuild(directory), /Modified application file/);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('two clean desktop builds allow only the build timestamp to differ', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'huandeng-repro-'));
+  const revision = '1'.repeat(40);
+  const fixture = async (name, builtAt, overrides = {}) => {
+    const folder = path.join(directory, name);
+    await fs.mkdir(folder);
+    const files = {};
+    const marker = {
+      product: 'HUANDENG Editor',
+      productVersion: '0.24.0',
+      sourceRevision: revision,
+      sourceDirty: false,
+      builtAt,
+      ...overrides.marker,
+    };
+    for (const [file, content] of [
+      ['HUANDENG Editor.exe', overrides.exe ?? 'synthetic executable'],
+      ['huandeng-build.json', JSON.stringify(marker)],
+      ['huandeng-runtime.json', JSON.stringify({ dependencies: ['synthetic'] })],
+    ]) {
+      await fs.writeFile(path.join(folder, file), content);
+      files[file] = {
+        bytes: Buffer.byteLength(content),
+        sha256: createHash('sha256').update(content).digest('hex'),
+      };
+    }
+    await fs.writeFile(
+      path.join(folder, 'huandeng-content.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        productVersion: marker.productVersion,
+        sourceRevision: marker.sourceRevision,
+        files,
+      }),
+    );
+    return folder;
+  };
+  try {
+    const a = await fixture('a', '2026-01-01T01:00:00.000Z');
+    const b = await fixture('b', '2026-01-01T02:00:00.000Z');
+    const c = await fixture('c', '2026-01-01T02:00:00.000Z', { exe: 'different executable' });
+    const d = await fixture('d', '2026-01-01T02:00:00.000Z', { marker: { sourceDirty: true } });
+    assert.equal((await compareDesktopBuilds(a, b)).filesPerBuild, 3);
+    await assert.rejects(compareDesktopBuilds(a, c), /HUANDENG Editor\.exe/);
+    await assert.rejects(compareDesktopBuilds(a, d), /clean/);
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }

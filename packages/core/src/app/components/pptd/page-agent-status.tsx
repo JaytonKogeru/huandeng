@@ -87,7 +87,7 @@ export function PageAgentStatus({
           <button
             key={item.key}
             type="button"
-            className="hd-page-agent-badge"
+            className="hd-capsule hd-page-agent-badge"
             data-hd-agent-family={item.family}
             data-hd-agent-status={item.status}
             data-compact={compact || undefined}
@@ -99,7 +99,11 @@ export function PageAgentStatus({
             }}
           >
             <AgentFamilyMark family={item.family} />
-            {!compact && <span className="hd-agent-family-name">{family}</span>}
+            {!compact && (
+              <span data-hd-capsule-label className="hd-agent-family-name">
+                {family}
+              </span>
+            )}
             {!compact && <span className="hd-agent-stage">{label(item)}</span>}
             {compact && <span className="hd-agent-status-dot" aria-hidden="true" />}
           </button>
@@ -108,7 +112,7 @@ export function PageAgentStatus({
       {items.length > 3 && (
         <button
           type="button"
-          className="hd-page-agent-badge"
+          className="hd-capsule hd-page-agent-badge"
           onClick={onOpen}
           aria-label={t('Show all {count} tasks', { count: items.length })}
         >

@@ -18,9 +18,6 @@ $runtime = (Resolve-Path -LiteralPath $ElectronRuntimePath).Path
 if (-not (Test-Path -LiteralPath (Join-Path $runtime "electron.exe"))) {
     throw "ElectronRuntimePath must contain the pinned Electron Windows distribution."
 }
-if (-not (Test-Path -LiteralPath (Join-Path $project "packages\core\dist\huandeng\bin.js"))) {
-    throw "Build the document service first: corepack pnpm --filter @open-slide/core build"
-}
 if (Test-Path -LiteralPath $OutputDirectory) {
     if (-not $Replace) { throw "Output already exists; use -Replace to update this build: $OutputDirectory" }
     if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory "huandeng-build.json"))) {
@@ -34,12 +31,27 @@ if (Test-Path -LiteralPath $OutputDirectory) {
 $desktopManifest = Get-Content -LiteralPath (Join-Path $project "packages\desktop\package.json") -Raw -Encoding UTF8 | ConvertFrom-Json
 $runtimeVersion = (Get-Content -LiteralPath (Join-Path $runtime "version") -Raw -Encoding UTF8).Trim()
 if ($runtimeVersion -ne $desktopManifest.devDependencies.electron) { throw "The selected Electron runtime does not match the pinned package version." }
+function Read-PackageSource {
+    $revision = & git -c core.fsmonitor=false -C $project rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw "Could not read the package source revision." }
+    $changes = @(& git -c core.fsmonitor=false -C $project status --porcelain)
+    if ($LASTEXITCODE -ne 0) { throw "Could not read package source status." }
+    return @{ Revision = $revision; Changes = ($changes -join [Environment]::NewLine) }
+}
+$source = Read-PackageSource
 if ($Official) {
     $releaseVersion = (Get-Content -LiteralPath (Join-Path $project "packages\desktop\release.json") -Raw -Encoding UTF8 | ConvertFrom-Json).version
-    $sourceChanges = & git -c core.fsmonitor=false -C $project status --porcelain
-    if ($LASTEXITCODE -ne 0 -or $sourceChanges) { throw "Official packages require a clean checkout." }
+    if ($source.Changes) { throw "Official packages require a clean checkout." }
     $sourceTags = @(& git -c core.fsmonitor=false -C $project tag --points-at HEAD)
     if ($LASTEXITCODE -ne 0 -or $sourceTags -notcontains ("editor-v" + $releaseVersion)) { throw "Official packages require the matching editor-v tag at HEAD." }
+}
+# Build before staging so ignored outputs from an earlier cutover cannot be packaged.
+Push-Location $project
+try {
+    & corepack pnpm --filter @open-slide/core build
+    if ($LASTEXITCODE -ne 0) { throw "Building the desktop runtime failed." }
+} finally {
+    Pop-Location
 }
 $buildId = [Guid]::NewGuid().ToString("N")
 $stage = Join-Path $project (".verification\desktop-package-" + $buildId)
@@ -66,7 +78,7 @@ if (-not $verifiedWorkspace.StartsWith($verificationRoot + '\', [StringCompariso
 }
 Remove-Item -LiteralPath $verifiedWorkspace -Recurse -Force
 & node (Join-Path $PSScriptRoot "prune-desktop-sourcemaps.mjs") $appDirectory
-if ($LASTEXITCODE -ne 0) { throw "Pruning staged dependency source maps failed." }
+if ($LASTEXITCODE -ne 0) { throw "Cleaning staged runtime metadata or dependency source maps failed." }
 & node (Join-Path $PSScriptRoot "verify-desktop-package.mjs") $appDirectory
 if ($LASTEXITCODE -ne 0) { throw "The staged application is not self-contained." }
 $defaultApp = Join-Path $stage "resources\default_app.asar"
@@ -82,6 +94,10 @@ foreach ($name in @("Install-Huandeng.ps1", "Uninstall-Huandeng.ps1", "Windows-S
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $stage $name)
 }
 Copy-Item -LiteralPath (Join-Path $project "docs\WINDOWS-INSTALL.md") -Destination (Join-Path $stage "INSTALL.md")
+$afterBuild = Read-PackageSource
+if ($afterBuild.Revision -ne $source.Revision -or $afterBuild.Changes -cne $source.Changes) {
+    throw "Source changed during packaging. Build again from the intended checkout."
+}
 $identityArguments = @((Join-Path $PSScriptRoot "write-desktop-build.mjs"), $stage)
 if ($Official) { $identityArguments += "--official" }
 & node @identityArguments
@@ -99,4 +115,6 @@ if (-not $verifiedStage.StartsWith($verificationRoot + '\', [StringComparison]::
 Move-Item -LiteralPath $verifiedStage -Destination $OutputDirectory
 & node (Join-Path $PSScriptRoot "verify-desktop-package.mjs") (Join-Path $OutputDirectory "resources\app")
 if ($LASTEXITCODE -ne 0) { throw "The application did not pass its relocation check." }
+& node (Join-Path $PSScriptRoot "verify-replaceable-build.mjs") $OutputDirectory
+if ($LASTEXITCODE -ne 0) { throw "The relocated package does not match its new content manifest." }
 Write-Output (Join-Path $OutputDirectory "HUANDENG Editor.exe")

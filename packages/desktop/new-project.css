@@ -2,7 +2,11 @@
   color-scheme: light dark;
   font:
     14px / 1.5 "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei UI",
     sans-serif;
+  --brand-button: light-dark(#254d3c, #2e664f);
+  --focus: light-dark(#3d7860, #91bda6);
 }
 * {
   box-sizing: border-box;
@@ -42,7 +46,7 @@ input[type="text"] {
 }
 input:focus-visible,
 button:focus-visible {
-  outline: 2px solid #3778c7;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .folder-row {
@@ -107,8 +111,8 @@ button {
   font: inherit;
 }
 button.primary {
-  background: #285f9e;
-  border-color: #285f9e;
+  background: var(--brand-button);
+  border-color: var(--brand-button);
   color: white;
 }
 button:disabled {
@@ -119,4 +123,10 @@ button:disabled {
 /* Editable fields and explicit diagnostic/path output remain copyable. */
 :where(input, textarea, output, [role="alert"], .select-text) {
   user-select: text;
+}
+
+:root[data-hd-appearance="glass"] body {
+  background:
+    radial-gradient(ellipse at 12% 0%, light-dark(#f7fbff, #29394d), transparent 68%),
+    light-dark(#dfe8f3, #1d293b);
 }

@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, Layers3, Link2, LockKeyhole, Presentation } from 'lucide-react';
+import { ArrowUpRight, Layers3, Link2, LockKeyhole, Presentation } from 'lucide-react';
 import { useMemo } from 'react';
 import { uiText as t, useHuandengLocale } from '@/lib/huandeng-locale';
 import { projectInsights } from '../../../pptd/project-insights';
@@ -27,7 +27,7 @@ export function ProjectOverview({
   onSelectOccurrence,
   onEditProject,
 }: ProjectOverviewProps) {
-  useHuandengLocale();
+  const { locale } = useHuandengLocale();
   const parsed = useMemo(() => {
     try {
       return { value: projectInsights(snapshot), error: null };
@@ -48,15 +48,7 @@ export function ProjectOverview({
   );
   return (
     <section aria-label={t('项目概览')} className="space-y-4 p-3 text-xs" data-hd-project-overview>
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold tracking-wide">{t('项目概览')}</h2>
-        {onEditProject && (
-          <Button variant="ghost" size="xs" onClick={onEditProject}>
-            <BookOpen />
-            {t('Arrange Presentation')}
-          </Button>
-        )}
-      </div>
+      <h2 className="font-semibold tracking-wide">{t('项目概览')}</h2>
       <button
         type="button"
         data-hd-presentation-card="main"
@@ -123,7 +115,9 @@ export function ProjectOverview({
               )}
               {presentation.pageCount === 0 && (
                 <span className="mt-2 block text-[11px] text-muted-foreground">
-                  {t('Choose Arrange Presentation to add slides.')}
+                  {locale.startsWith('zh')
+                    ? '在「编排」中添加页面。'
+                    : 'Open Organize to add slides.'}
                 </span>
               )}
               {presentation.diagnostics.some(

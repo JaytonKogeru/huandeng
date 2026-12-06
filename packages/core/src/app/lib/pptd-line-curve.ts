@@ -93,3 +93,61 @@ export function lineSvgPath(element: PptdElement): string {
     return `M${format(head)} C${tail.map(format).join(' ')}`;
   return `M${format(head)}${tail.map((point) => ` L${format(point)}`).join('')}`;
 }
+
+export function editableCurvePoints(element: PptdElement): Point[] {
+  if (
+    element.elementType !== 'line' ||
+    element.inkStroke === true ||
+    element.rotation ||
+    !element.bounds ||
+    typeof element.points !== 'string' ||
+    element.path !== undefined
+  )
+    return [];
+  const tokens = element.points.trim().split(/\s+/);
+  if (
+    tokens.some((token) => {
+      const parts = token.split(',');
+      return parts.length !== 2 || parts.some((part) => !part || !Number.isFinite(Number(part)));
+    })
+  )
+    return [];
+  const count = tokens.length;
+  if (count !== 2 && !(element.curve === 'smooth' && (count === 3 || count === 4))) return [];
+  const [x, y] = element.bounds;
+  const points = coords(
+    Array.isArray(element.viewBox) ? element : { ...element, viewBox: [1, 1] },
+  ).map((p) => ({ x: x + p.x, y: y + p.y }));
+  if (count === 2) {
+    const [a, b] = points;
+    points.splice(1, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  }
+  return points;
+}
+
+export function lineControlPatch(
+  element: PptdElement,
+  index: number,
+  control: Point,
+): LineCurvePatch | undefined {
+  const points = editableCurvePoints(element);
+  if (
+    !Number.isInteger(index) ||
+    index < 1 ||
+    index >= points.length - 1 ||
+    !Number.isFinite(control.x) ||
+    !Number.isFinite(control.y)
+  )
+    return;
+  points[index] = control;
+  const left = Math.min(...points.map((p) => p.x));
+  const top = Math.min(...points.map((p) => p.y));
+  const width = Math.max(1, Math.max(...points.map((p) => p.x)) - left);
+  const height = Math.max(1, Math.max(...points.map((p) => p.y)) - top);
+  return {
+    bounds: [left, top, width, height],
+    viewBox: [width, height],
+    points: points.map((p) => `${p.x - left},${p.y - top}`).join(' '),
+    curve: 'smooth',
+  };
+}

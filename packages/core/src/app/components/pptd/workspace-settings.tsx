@@ -1,5 +1,6 @@
 import { Keyboard, PanelLeft, PanelTop, RotateCcw, X } from 'lucide-react';
 import { useState } from 'react';
+import { useInterfaceAppearance } from '@/lib/huandeng-appearance';
 import { useHuandengLocale } from '@/lib/huandeng-locale';
 import { useInterfaceTheme } from '@/lib/huandeng-theme';
 import { useWorkspaceTabLayout } from '@/lib/use-workspace-tab-layout';
@@ -25,11 +26,9 @@ export function WorkspaceSettings({
   navigation,
   inspector,
   notes,
-  notesDock,
   onNavigation,
   onInspector,
   onNotes,
-  onNotesDock,
   onKeyboard,
   onReset,
   snapping,
@@ -39,17 +38,18 @@ export function WorkspaceSettings({
   navigation: boolean;
   inspector: boolean;
   notes: boolean;
-  notesDock: 'bottom' | 'right';
   onNavigation: (open: boolean) => void;
   onInspector: (open: boolean) => void;
   onNotes: (open: boolean) => void;
-  onNotesDock: (dock: 'bottom' | 'right') => void;
   onKeyboard: () => void;
   onReset: () => void;
   snapping: { enabled: boolean; disabled: boolean; onChange: (value: boolean) => void };
 }) {
   const { locale, t, setLocale } = useHuandengLocale();
   const { theme, setTheme } = useInterfaceTheme();
+  const { appearance, setAppearance } = useInterfaceAppearance();
+  const [appearanceSaving, setAppearanceSaving] = useState(false);
+  const [appearanceError, setAppearanceError] = useState(false);
   const [themeSaving, setThemeSaving] = useState(false);
   const [themeError, setThemeError] = useState(false);
   const tabs = useWorkspaceTabLayout(open);
@@ -90,9 +90,36 @@ export function WorkspaceSettings({
               <div className="space-y-1 sm:col-span-2">
                 <h3 className="text-sm font-semibold">{t('Application preferences')}</h3>
                 <p className="text-xs text-muted-foreground">
-                  {t('Theme and language apply to every open project.')}
+                  {t('Appearance, theme and language apply to every open project.')}
                 </p>
               </div>
+              <label className="space-y-1.5 text-sm">
+                <span className="block font-medium">{t('Appearance')}</span>
+                <select
+                  className={selectClass}
+                  aria-label={t('Appearance')}
+                  value={appearance}
+                  disabled={appearanceSaving}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    if (next !== 'glass' && next !== 'classic') return;
+                    setAppearanceSaving(true);
+                    setAppearanceError(false);
+                    void setAppearance(next)
+                      .catch(() => setAppearanceError(true))
+                      .finally(() => setAppearanceSaving(false));
+                  }}
+                >
+                  <option value="glass">{t('Liquid Glass')}</option>
+                  <option value="classic">{t('Classic')}</option>
+                </select>
+              </label>
+              {appearanceError && (
+                <p role="alert" className="sm:col-span-2 text-xs text-destructive">
+                  {t('Appearance could not be saved.')}
+                </p>
+              )}
+
               <label className="space-y-1.5 text-sm">
                 <span className="block font-medium">{t('Interface theme')}</span>
                 <select
@@ -204,7 +231,7 @@ export function WorkspaceSettings({
             <section className="space-y-3 border-t pt-4">
               <h3 className="text-sm font-semibold">{t('Window layout')}</h3>
               <p className="text-xs text-muted-foreground">
-                {t('Panel visibility, sizes and Notes dock apply to every project in this window.')}
+                {t('Panel visibility and sizes apply to every project in this window.')}
               </p>
               {[
                 { label: 'Project navigation', checked: navigation, change: onNavigation },
@@ -220,30 +247,13 @@ export function WorkspaceSettings({
                   />
                 </label>
               ))}
-              <label className="grid items-center gap-2 text-sm sm:grid-cols-2">
-                <span>{t('Notes dock')}</span>
-                <select
-                  className={selectClass}
-                  aria-label={t('Notes dock')}
-                  value={notesDock}
-                  onChange={(event) =>
-                    onNotesDock(event.target.value === 'right' ? 'right' : 'bottom')
-                  }
-                >
-                  <option value="bottom">{t('Below the canvas')}</option>
-                  <option value="right">{t('On the right')}</option>
-                </select>
-              </label>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {t('Notes share the right dock with the Inspector.')}
-              </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="outline" size="sm" onClick={onReset}>
                   <RotateCcw />
                   {t('Reset workspace layout')}
                 </Button>
                 <span className="text-xs text-muted-foreground">
-                  {t('Reset panel sizes, visibility and Notes dock.')}
+                  {t('Reset panel sizes and visibility.')}
                 </span>
               </div>
             </section>

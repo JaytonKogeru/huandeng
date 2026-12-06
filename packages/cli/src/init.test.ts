@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { sanitizeDirName } from './init.ts';
+import { mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sanitizeDirName, scaffold } from './init.ts';
 
 describe('sanitizeDirName', () => {
   it('leaves safe names untouched', () => {
@@ -86,5 +89,40 @@ describe('sanitizeDirName', () => {
     expect(sanitizeDirName('!!!/!!!')).toBe('my-slides');
     expect(sanitizeDirName('!!!\\!!!')).toBe('my-slides');
     expect(sanitizeDirName('//')).toBe('my-slides');
+  });
+});
+
+describe('scaffold workspace guidance', () => {
+  let target: string;
+  beforeEach(async () => {
+    target = await mkdtemp(join(tmpdir(), 'open-slide-guidance-'));
+    vi.stubGlobal('__CORE_VERSION_AT_BUILD__', '2.3.1');
+  });
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await rm(target, { recursive: true, force: true });
+  });
+
+  it('creates a readable local copy or relative link, not the template checkout pointer', async () => {
+    await scaffold({ target, force: false, name: undefined });
+    const guide = await readFile(join(target, 'AGENTS.md'), 'utf8');
+    expect(guide).toContain('Agent Guide');
+    expect(await readFile(join(target, 'CLAUDE.md'), 'utf8')).toBe(guide);
+    if (process.platform !== 'win32') {
+      expect(await readlink(join(target, 'CLAUDE.md'))).toBe('AGENTS.md');
+    }
+  });
+
+  it('keeps custom workspace guidance on a forced scaffold', async () => {
+    await writeFile(join(target, 'CLAUDE.md'), 'Keep my instructions.\n');
+    await scaffold({ target, force: true, name: undefined });
+    expect(await readFile(join(target, 'CLAUDE.md'), 'utf8')).toBe('Keep my instructions.\n');
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps an existing guide symlink', async () => {
+    await writeFile(join(target, 'local-guide.md'), 'Local instructions.');
+    await symlink('local-guide.md', join(target, 'CLAUDE.md'));
+    await scaffold({ target, force: true, name: undefined });
+    expect(await readlink(join(target, 'CLAUDE.md'))).toBe('local-guide.md');
   });
 });

@@ -295,10 +295,6 @@ h2 {
   color: var(--muted);
   font-size: 12px;
 }
-.empty > span {
-  color: var(--muted);
-  font-size: 11px;
-}
 .status {
   display: flex;
   align-items: flex-start;
@@ -454,6 +450,112 @@ body[data-locale-ready="false"] .workspace {
 }
 .status[data-state="error"] {
   white-space: pre-line;
+}
+
+/* The home workspace shares the editor's cool glass frame; document rows stay opaque enough to read. */
+:root:not([data-hd-appearance="classic"]) {
+  --background: light-dark(#dfe8f3, #151c29);
+  --foreground: light-dark(#192638, #edf3fa);
+  --muted: light-dark(#45596d, #b3c2d3);
+  --border: light-dark(#8ca4bd66, #9bb0d144);
+  --hover: light-dark(#f7fbff, #33445d);
+  --home-glass: light-dark(#f8fcff8c, #243349bd);
+  --home-sheet: light-dark(#f9fcffb8, #1d293be0);
+  --home-rim: light-dark(#ffffffcc, #c4d9ff30);
+  --home-shadow: light-dark(#2947661a, #0000003d);
+
+  .workspace {
+    padding: 12px;
+    gap: 10px;
+    background:
+      radial-gradient(ellipse at 8% 3%, light-dark(#f9fdff, #273952) 0, transparent 60%),
+      radial-gradient(ellipse at 92% 96%, light-dark(#c6d8ed, #283d59) 0, transparent 67%),
+      var(--background);
+  }
+  .sidebar,
+  .content {
+    border: 1px solid var(--home-rim);
+    border-radius: 16px;
+    box-shadow:
+      inset 0 1px 0 var(--home-rim),
+      0 6px 22px var(--home-shadow);
+    backdrop-filter: blur(22px) saturate(1.12);
+  }
+  .sidebar {
+    background: var(--home-glass);
+    padding: 26px 20px 18px;
+    overflow-y: auto;
+  }
+  .brand {
+    margin-bottom: 27px;
+  }
+  .sidebar-note {
+    padding-top: 30px;
+  }
+  .content {
+    max-width: none;
+    background: var(--home-sheet);
+    padding: clamp(24px, 4vw, 48px);
+  }
+  .page-heading {
+    margin-bottom: 21px;
+  }
+  .actions button,
+  .language-control select,
+  .project {
+    border-radius: 10px;
+  }
+  .actions button:not(.primary),
+  .language-control select {
+    border-color: var(--border);
+  }
+  .project-drop {
+    border-radius: 10px;
+    margin-bottom: 24px;
+  }
+  .section-heading {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .project {
+    min-height: 66px;
+    padding: 10px 12px;
+  }
+  .project-icon {
+    background-color: var(--home-glass);
+    border-radius: 9px;
+  }
+  .project:first-child {
+    background-color: var(--home-glass);
+    border-color: var(--border);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .project:first-child:hover,
+    .actions button:not(.primary):hover {
+      background-color: var(--hover);
+    }
+  }
+  @media (max-width: 760px) {
+    .workspace {
+      padding: 8px;
+      gap: 8px;
+    }
+    .sidebar,
+    .content {
+      border-radius: 12px;
+    }
+    .content {
+      padding: 20px;
+    }
+  }
+  @media (forced-colors: active) {
+    .sidebar,
+    .content {
+      border-color: CanvasText;
+      box-shadow: none;
+      backdrop-filter: none;
+    }
+  }
 }
 
 /* Editable fields and explicit diagnostic/path output remain copyable. */

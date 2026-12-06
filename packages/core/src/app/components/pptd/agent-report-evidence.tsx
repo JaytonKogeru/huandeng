@@ -1,50 +1,19 @@
-import { useEffect, useState } from 'react';
 import { getUiLocale, uiText as t, useHuandengLocale } from '@/lib/huandeng-locale';
-import type { PptdBackend } from '@/lib/pptd-backend';
+import type { ProjectActivityState } from '@/lib/use-project-activity';
 import type { ActivityEvent } from '../../../pptd/activity';
 import { Button } from '../ui/button';
 import { changeSummary, receiptIds } from './operation-review-model';
 
-export function latestClientReport(events: ActivityEvent[], deckId: string) {
-  return (
-    events
-      .filter((event) => event.deckId === deckId && event.source === 'client')
-      .sort((a, b) => b.sequence - a.sequence)[0] ?? null
-  );
+function scopedActivity(events: ActivityEvent[], deckId: string) {
+  const unique = new Map<string, ActivityEvent>();
+  for (const event of events)
+    if (event.deckId === deckId) unique.set(`${event.epoch}:${event.sequence}`, event);
+  return [...unique.values()].sort((a, b) => b.sequence - a.sequence);
 }
 
-interface ReportEvidence {
-  report: ActivityEvent | null;
-  error?: string;
-}
-
-export function mergeReportEvidence(
-  previous: ReportEvidence | null,
-  events: ActivityEvent[],
-  deckId: string,
-  storageError?: string | null,
-): ReportEvidence {
-  const error = storageError === undefined ? previous?.error : storageError;
-  return {
-    report: latestClientReport([...events, ...(previous?.report ? [previous.report] : [])], deckId),
-    ...(error ? { error } : {}),
-  };
-}
-
-export function mergeActivityEvents(
-  previous: ActivityEvent[],
-  incoming: ActivityEvent[],
-  deckId: string,
-) {
-  const events = new Map<string, ActivityEvent>();
-  for (const event of [...previous, ...incoming])
-    if (event.deckId === deckId) events.set(`${event.epoch}:${event.sequence}`, event);
-  return [...events.values()].sort((a, b) => b.sequence - a.sequence).slice(0, 300);
-}
-
-export function recentClientReports(events: ActivityEvent[], deckId: string) {
+function recentClientReports(events: ActivityEvent[]) {
   const sessions = new Map<string, ActivityEvent>();
-  for (const event of mergeActivityEvents([], events, deckId)) {
+  for (const event of events) {
     if (event.source !== 'client') continue;
     const key = JSON.stringify([event.actor, event.sessionId]);
     if (!sessions.has(key)) sessions.set(key, event);
@@ -65,10 +34,9 @@ export function AgentEvidenceRows({
   onReview?: (operationId: string) => void;
   historyUnavailable?: boolean;
 }) {
-  const reports = recentClientReports(events, deckId);
-  const changes = mergeActivityEvents([], events, deckId)
-    .filter((event) => event.source === 'writer')
-    .slice(0, 6);
+  const scoped = scopedActivity(events, deckId);
+  const reports = recentClientReports(scoped);
+  const changes = scoped.filter((event) => event.source === 'writer').slice(0, 6);
   const time = (event: ActivityEvent) => (
     <time dateTime={event.timestamp} className="text-muted-foreground">
       {new Date(event.timestamp).toLocaleString(getUiLocale())}
@@ -176,91 +144,45 @@ export function AgentEvidenceRows({
 }
 
 export function AgentReportEvidence({
-  backend,
+  activity,
   deckId,
   pageLabels,
   onReview,
   onOpenActivity,
 }: {
-  backend: PptdBackend;
+  activity: ProjectActivityState;
   deckId: string;
   pageLabels?: Record<string, string>;
   onReview?: (operationId: string) => void;
   onOpenActivity?: () => void;
 }) {
   useHuandengLocale();
-  const [result, setResult] = useState<{
-    backend: PptdBackend;
-    deckId: string;
-    events: ActivityEvent[];
-    error?: string;
-  } | null>(null);
-  useEffect(() => {
-    const abort = new AbortController();
-    setResult(null);
-    const accept = (events: ActivityEvent[], storageError?: string | null) => {
-      if (abort.signal.aborted) return;
-      setResult((previous) => {
-        const current =
-          previous?.backend === backend && previous.deckId === deckId ? previous : null;
-        const error = storageError === undefined ? current?.error : storageError;
-        return {
-          backend,
-          deckId,
-          events: mergeActivityEvents(current?.events ?? [], events, deckId),
-          ...(error ? { error } : {}),
-        };
-      });
-    };
-    const read = () => {
-      void backend
-        .activity(abort.signal)
-        .then((value) => {
-          if (value.deckId !== deckId) throw new Error('Activity Project identity mismatch.');
-          accept(value.events, value.storageError ?? null);
-        })
-        .catch((cause) => {
-          if (!abort.signal.aborted)
-            accept([], cause instanceof Error ? cause.message : String(cause));
-        });
-    };
-    read();
-    const stop = backend.subscribeActivity(
-      (event) => accept([event]),
-      (connected) => {
-        if (connected && !abort.signal.aborted) read();
-      },
-    );
-    return () => {
-      abort.abort();
-      stop();
-    };
-  }, [backend, deckId]);
-  const current = result?.backend === backend && result.deckId === deckId ? result : null;
+  const snapshot = activity.snapshot?.deckId === deckId ? activity.snapshot : null;
+  const error = activity.snapshot && !snapshot ? null : activity.error;
   return (
     <section data-hd-agent-report className="space-y-2 rounded-md border p-3 text-xs">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">{t('Reported work in this Project')}</h3>
         {onOpenActivity && (
-          <Button size="xs" variant="ghost" onClick={onOpenActivity}>
+          <Button size="xs" variant="ghost" onClick={onOpenActivity} data-hd-open-activity>
             {t('Open Activity')}
           </Button>
         )}
       </header>
-      {!current ? (
+      {!snapshot && !error ? (
         <p className="text-muted-foreground">{t('Reading recent client reports…')}</p>
       ) : (
         <AgentEvidenceRows
-          events={current.events}
+          events={snapshot?.events ?? []}
           deckId={deckId}
           pageLabels={pageLabels}
           onReview={onReview}
-          historyUnavailable={!!current.error}
+          historyUnavailable={!!error}
         />
       )}
-      {current?.error && (
+      {error && (
         <p role="alert" className="break-words text-destructive">
-          {t('Recent reports could not be read.')}: {t(current.error)}
+          {t('Recent reports could not be read.')}: {t(error)}
         </p>
       )}
     </section>

@@ -78,6 +78,9 @@ void api
   .then((settings) => {
     locale = settings.locale;
     document.documentElement.lang = locale;
+    document.title = locale === 'zh-CN' ? '\u65b0\u5efa\u9879\u76ee' : 'New project';
+    document.documentElement.dataset.hdAppearance =
+      settings.appearance === 'classic' ? 'classic' : 'glass';
     document.documentElement.style.colorScheme =
       settings.theme === 'system' ? 'light dark' : settings.theme;
     for (const element of document.querySelectorAll('[data-text]'))

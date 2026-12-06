@@ -157,22 +157,31 @@ function samePath(a, b, platform) {
 }
 
 export async function discoverSessions(environment = process.env, settings = {}) {
-  const directory = path.join(stateRoot(environment, settings.home), 'sessions');
-  let files;
-  try {
-    files = (await fs.readdir(directory)).filter((name) => name.endsWith('.json')).sort();
-  } catch (error) {
-    if (error.code === 'ENOENT') return [];
-    throw error;
+  const runtime = stateRoot(environment, settings.home, settings.platform);
+  const writers = path.join(runtime, 'sessions');
+  const readers = path.join(runtime, 'read-only-sessions');
+  const list = async (directory, match) => {
+    try {
+      return (await fs.readdir(directory)).filter((name) => match.test(name)).sort();
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+  };
+  const files = (await list(writers, /\.json$/)).map((name) => path.join(writers, name));
+  for (const group of await list(readers, /^[a-f0-9]{64}$/)) {
+    if (files.length > maximumSessions) break;
+    const directory = path.join(readers, group);
+    for (const name of await list(directory, /^\d{1,5}\.json$/))
+      files.push(path.join(directory, name));
   }
   if (files.length > maximumSessions)
     throw new Error(
       'Session discovery is bounded to 64 records. Pass --entry for the intended Project.',
     );
-  const found = new Map();
-  const inspect = async (name) => {
+  const inspect = async (file) => {
     try {
-      const record = await smallJson(path.join(directory, name));
+      const record = await smallJson(file);
       if (
         typeof record.entry !== 'string' ||
         !path.isAbsolute(record.entry) ||
@@ -194,18 +203,29 @@ export async function discoverSessions(environment = process.env, settings = {})
       const actual = await fs.realpath(snapshot.entry);
       if (!samePath(entry, actual, settings.platform ?? process.platform)) return;
       if (record.epoch && snapshot.epoch && record.epoch !== snapshot.epoch) return;
-      found.set((settings.platform ?? process.platform) === 'win32' ? entry.toLowerCase() : entry, {
+      return {
         entry,
         url,
         ...(typeof snapshot.epoch === 'string' ? { epoch: snapshot.epoch } : {}),
         title: typeof snapshot.title === 'string' ? snapshot.title : path.basename(entry),
         writable: snapshot.writable === true,
-      });
+      };
     } catch {
       // Stale/offline/invalid records do not establish an active Project.
     }
   };
-  for (let offset = 0; offset < files.length; offset += 8)
-    await Promise.all(files.slice(offset, offset + 8).map(inspect));
+  const found = new Map();
+  for (let offset = 0; offset < files.length; offset += 8) {
+    const batch = await Promise.all(files.slice(offset, offset + 8).map(inspect));
+    for (const session of batch) {
+      if (!session) continue;
+      const key =
+        (settings.platform ?? process.platform) === 'win32'
+          ? session.entry.toLowerCase()
+          : session.entry;
+      const previous = found.get(key);
+      if (!previous || (session.writable && !previous.writable)) found.set(key, session);
+    }
+  }
   return [...found.values()].sort((a, b) => a.entry.localeCompare(b.entry));
 }

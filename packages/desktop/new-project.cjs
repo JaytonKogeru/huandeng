@@ -2,7 +2,16 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { projectLocation, createProject } = require('./project.cjs');
 
-function chooseNewProject({ BrowserWindow, dialog, ipcMain, parent, directory, locale, theme }) {
+function chooseNewProject({
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  parent,
+  directory,
+  locale,
+  theme,
+  appearance,
+}) {
   const file = path.join(__dirname, 'new-project.html');
   const view = new BrowserWindow({
     parent,
@@ -39,7 +48,7 @@ function chooseNewProject({ BrowserWindow, dialog, ipcMain, parent, directory, l
       return fn(...args);
     });
   };
-  handle('settings', () => ({ directory: parentDirectory, locale, theme }));
+  handle('settings', () => ({ directory: parentDirectory, locale, theme, appearance }));
   handle('location', (name) => projectLocation(parentDirectory, name));
   handle('browse', async () => {
     if (creating) throw new Error('Project creation is already in progress.');

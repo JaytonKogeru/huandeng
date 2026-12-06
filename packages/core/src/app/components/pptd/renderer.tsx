@@ -17,6 +17,7 @@ import { compileTimeline } from '../../../pptd/animation-model';
 import { safeHyperlink } from '../../../pptd/hyperlink';
 import { splitMathFragments } from '../../../pptd/math-fragments';
 import { resolvePositionField } from '../../../pptd/position-field';
+import { isRasterPaintLayer } from '../../../pptd/raster-paint-layer';
 import { presetShapePath, SHAPE_PRESETS } from '../../../pptd/shape-presets';
 import { tableLayout } from '../../../pptd/table-grid';
 import {
@@ -25,8 +26,11 @@ import {
   TABLE_CELL_PADDING_Y,
 } from '../../../pptd/table-style';
 import type { PageSize, PageSnapshot, PptdElement } from '../../../pptd/types';
+import { videoPoster } from '../../../pptd/video-element';
 import { revisionedAssetUrl } from '../../lib/pptd-asset-revision';
+import { usePptdResourceRefresh } from '../../lib/use-pptd-resource-refresh';
 import { ChartContent, IconContent } from './science-renderer';
+import { VideoPlayer } from './video-player';
 
 export type PptdTheme = {
   colors?: Record<string, string>;
@@ -457,12 +461,13 @@ function ImageContent({
   priority?: 'high' | 'low';
 }) {
   useHuandengLocale();
+  const resourceRefresh = usePptdResourceRefresh();
   const src = textValue(element.src);
   const url = src ? assetUrl(src) : '';
   const [natural, setNatural] = useState<{ src: string; width: number; height: number } | null>(
     null,
   );
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ url: string; refresh: number } | null>(null);
   const crop = record(element.crop);
   const mode = textValue(record(element.fit).mode, 'cover');
   const [, , width = 1, height = 1] = element.bounds ?? [];
@@ -501,7 +506,7 @@ function ImageContent({
   const radius = Array.isArray(shapeDefinition.adjustments)
     ? numberValue(shapeDefinition.adjustments[0], 16667) / 100000
     : 0.16667;
-  if (!url || failed === url || !valid)
+  if (!url || (failed?.url === url && failed.refresh === resourceRefresh) || !valid)
     return <Unsupported label={!valid ? t('裁切范围无效') : t('图片无法读取')} detail={src} />;
   return (
     <div
@@ -531,7 +536,7 @@ function ImageContent({
             height: event.currentTarget.naturalHeight,
           })
         }
-        onError={() => setFailed(url)}
+        onError={() => setFailed({ url, refresh: resourceRefresh })}
       />
     </div>
   );
@@ -614,12 +619,21 @@ function ShapeContent({ element, theme }: { element: PptdElement; theme: PptdThe
   );
 }
 
-function LineContent({ element, theme }: { element: PptdElement; theme: PptdTheme }) {
+function LineContent({
+  element,
+  theme,
+  inkHitTarget = false,
+}: {
+  element: PptdElement;
+  theme: PptdTheme;
+  inkHitTarget?: boolean;
+}) {
   useHuandengLocale();
   const id = useId().replace(/:/g, '');
   const [, , width, height] = element.bounds ?? [0, 0, 120, 50];
   const viewBox = Array.isArray(element.viewBox) ? element.viewBox : [1, 1];
-  const points = textValue(element.points, '0,0 1,1')
+  const outlined = element.inkStroke === true && typeof element.inkOutline === 'string';
+  const points = textValue(outlined ? element.inkOutline : element.points, '0,0 1,1')
     .trim()
     .split(/\s+/)
     .map((point) => {
@@ -657,7 +671,11 @@ function LineContent({ element, theme }: { element: PptdElement; theme: PptdThem
       height={height || 1}
       viewBox={`0 0 ${width || 1} ${height || 1}`}
       preserveAspectRatio="none"
-      style={{ display: 'block', overflow: 'visible' }}
+      style={{
+        display: 'block',
+        overflow: 'visible',
+        pointerEvents: inkHitTarget ? 'none' : undefined,
+      }}
     >
       <defs>
         {(['start', 'end'] as const).map((end, index) => (
@@ -688,19 +706,51 @@ function LineContent({ element, theme }: { element: PptdElement; theme: PptdThem
           </marker>
         ))}
       </defs>
-      <path
-        d={path}
-        fill="none"
-        stroke={color}
-        strokeWidth={numberValue(border.width, 1)}
-        strokeLinejoin={element.curve === 'sharp' ? 'miter' : 'round'}
-        strokeDasharray={
-          border.style === 'dash' ? '6 4' : border.style === 'dot' ? '1 3' : undefined
-        }
-        markerStart={arrow[0] ? `url(#${id}-start)` : undefined}
-        markerEnd={arrow[1] ? `url(#${id}-end)` : undefined}
-        vectorEffect="non-scaling-stroke"
-      />
+      {inkHitTarget &&
+        (outlined ? (
+          <polygon
+            data-hd-ink-hit
+            points={points.map((point) => point.join(',')).join(' ')}
+            fill="none"
+            stroke="transparent"
+            strokeWidth={8}
+            strokeLinejoin="round"
+            pointerEvents="stroke"
+          />
+        ) : (
+          <path
+            data-hd-ink-hit
+            d={path}
+            fill="none"
+            stroke="transparent"
+            strokeWidth={Math.max(8, numberValue(border.width, 1) + 6)}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            pointerEvents="stroke"
+          />
+        ))}
+      {outlined ? (
+        <polygon
+          points={points.map((p) => p.join(',')).join(' ')}
+          fill={color}
+          pointerEvents={inkHitTarget ? 'visiblePainted' : undefined}
+        />
+      ) : (
+        <path
+          d={path}
+          pointerEvents={inkHitTarget ? 'visiblePainted' : undefined}
+          fill="none"
+          stroke={color}
+          strokeWidth={numberValue(border.width, 1)}
+          strokeLinejoin={element.curve === 'sharp' ? 'miter' : 'round'}
+          strokeDasharray={
+            border.style === 'dash' ? '6 4' : border.style === 'dot' ? '1 3' : undefined
+          }
+          markerStart={arrow[0] ? `url(#${id}-start)` : undefined}
+          markerEnd={arrow[1] ? `url(#${id}-end)` : undefined}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
     </svg>
   );
 }
@@ -851,17 +901,30 @@ const ElementContent = memo(function ElementContent({
   theme,
   assetUrl,
   priority,
+  mediaMode,
+  mediaActive,
+  inkHitTarget,
 }: {
   element: PptdElement;
   theme: PptdTheme;
   assetUrl: (path: string) => string;
   priority?: 'high' | 'low';
+  mediaMode: 'poster' | 'playback';
+  mediaActive: boolean;
+  inkHitTarget?: boolean;
 }) {
+  if (element.elementType === 'video')
+    return mediaMode === 'playback' ? (
+      <VideoPlayer element={element} assetUrl={assetUrl} active={mediaActive} />
+    ) : (
+      <ImageContent element={videoPoster(element)} assetUrl={assetUrl} priority={priority} />
+    );
   if (element.elementType === 'text') return <TextContent element={element} theme={theme} />;
   if (element.elementType === 'image')
     return <ImageContent element={element} assetUrl={assetUrl} priority={priority} />;
   if (element.elementType === 'shape') return <ShapeContent element={element} theme={theme} />;
-  if (element.elementType === 'line') return <LineContent element={element} theme={theme} />;
+  if (element.elementType === 'line')
+    return <LineContent element={element} theme={theme} inkHitTarget={inkHitTarget} />;
   if (element.elementType === 'table') return <TableContent element={element} theme={theme} />;
   if (element.elementType === 'chart') return <ChartContent element={element} theme={theme} />;
   if (element.elementType === 'icon') return <IconContent element={element} theme={theme} />;
@@ -885,6 +948,8 @@ export type PptdPageRendererProps = {
   elementTabIndex?: (element: PptdElement) => number;
   elementLabel?: (element: PptdElement) => string;
   previewTimeMs?: number | null;
+  mediaMode?: 'poster' | 'playback';
+  mediaActive?: boolean;
   renderContent?: (element: PptdElement) => ReactNode | undefined;
 };
 
@@ -901,6 +966,8 @@ export function PptdPageRenderer({
   elementTabIndex,
   elementLabel,
   previewTimeMs,
+  mediaMode = 'poster',
+  mediaActive = true,
   renderContent,
 }: PptdPageRendererProps) {
   useHuandengLocale();
@@ -979,6 +1046,9 @@ export function PptdPageRenderer({
         const shadow = record(element.shadow);
         const offset = Array.isArray(shadow.offset) ? shadow.offset : [0, 0];
         const animated = sampled?.get(element.elementId);
+        const inkHitTarget = Boolean(
+          onElementPointerDown && element.elementType === 'line' && element.inkStroke === true,
+        );
         let content = renderContent?.(element);
         if (content === undefined)
           content = (
@@ -986,9 +1056,15 @@ export function PptdPageRenderer({
               element={resolvePositionField(element, page.mainPosition)}
               theme={theme}
               assetUrl={resolveAsset}
+              inkHitTarget={inkHitTarget}
               priority={imagePriority}
+              mediaMode={mediaMode}
+              mediaActive={
+                mediaActive && (animated?.opacity ?? numberValue(element.opacity, 1)) > 0
+              }
             />
           );
+        const paintLayer = isRasterPaintLayer(element);
         const frameProps = {
           'data-hd-page-id': page.pageId,
           'data-hd-element-id': element.elementId,
@@ -1004,6 +1080,7 @@ export function PptdPageRenderer({
             transformOrigin: animated ? '0 0' : 'center',
             opacity: animated?.opacity ?? numberValue(element.opacity, 1),
             outline: 'none',
+            pointerEvents: inkHitTarget || paintLayer ? 'none' : undefined,
             cursor: onElementPointerDown ? 'move' : undefined,
             touchAction: onElementPointerDown ? 'none' : undefined,
             filter: shadow.color
@@ -1011,7 +1088,7 @@ export function PptdPageRenderer({
               : undefined,
           } as CSSProperties,
         };
-        if (!onElementPointerDown)
+        if (!onElementPointerDown || paintLayer)
           return (
             <div key={element.elementId} {...frameProps}>
               {content}

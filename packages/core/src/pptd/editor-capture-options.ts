@@ -2,7 +2,8 @@ import { type DeckSnapshot, PptdError } from './types';
 
 export const captureViews = ['edit', 'browse', 'outline', 'sections', 'notes', 'history'] as const;
 export const captureSidebars = ['pages', 'project', 'assets', 'files'] as const;
-export const captureInspectors = ['properties', 'layout', 'layers', 'story', 'checks'] as const;
+export const captureInspectors = ['properties', 'animation', 'layers', 'story', 'checks'] as const;
+export const captureInspectorInputs = [...captureInspectors, 'layout'] as const;
 export const captureLocales = ['en', 'zh-CN'] as const;
 export const captureDialogs = ['none', 'export'] as const;
 export const captureViewports = {
@@ -33,6 +34,9 @@ function optionalIdentity(value: unknown, field: string): string | undefined {
 export function editorCaptureOptions(input: Record<string, unknown>, snapshot: DeckSnapshot) {
   const allowed = new Set([
     'deckId',
+    'markup',
+    'pageRevision',
+    'renderRevision',
     'pageId',
     'objectId',
     'view',
@@ -51,6 +55,14 @@ export function editorCaptureOptions(input: Record<string, unknown>, snapshot: D
     throw new PptdError('INVALID_REQUEST', 'Capture must target the bound Project deckId.');
   if (input.pageId !== undefined && typeof input.pageId !== 'string')
     throw new PptdError('INVALID_REQUEST', 'pageId must be a stable page ID or short code.');
+  if (input.markup !== undefined && typeof input.markup !== 'boolean')
+    throw new PptdError('INVALID_REQUEST', 'markup must be a boolean.');
+  const markup = input.markup === true;
+  if (!markup && (input.pageRevision !== undefined || input.renderRevision !== undefined))
+    throw new PptdError(
+      'INVALID_REQUEST',
+      'Expected revisions are only supported for markup capture.',
+    );
   const requested = String(input.pageId ?? '').toLowerCase();
   const page =
     input.pageId === undefined
@@ -59,6 +71,42 @@ export function editorCaptureOptions(input: Record<string, unknown>, snapshot: D
           (item) => item.pageId === input.pageId || item.shortCode?.toLowerCase() === requested,
         );
   if (!page) throw new PptdError('INVALID_REQUEST', 'Capture requires an existing page.');
+  if (markup) {
+    const revision = /^sha256:[0-9a-f]{64}$/;
+    if (
+      input.pageId !== page.pageId ||
+      page.state !== 'active' ||
+      snapshot.presentationId ||
+      page.versionId ||
+      typeof input.pageRevision !== 'string' ||
+      !revision.test(input.pageRevision) ||
+      typeof input.renderRevision !== 'string' ||
+      !revision.test(input.renderRevision)
+    )
+      throw new PptdError(
+        'INVALID_REQUEST',
+        'Markup capture requires the exact current Main slide ID and both expected revisions.',
+      );
+    if (input.pageRevision !== page.pageRevision || input.renderRevision !== page.renderRevision)
+      throw new PptdError(
+        'REVISION_CONFLICT',
+        'The marked slide changed; refresh before capturing.',
+      );
+    if (
+      input.objectId !== undefined ||
+      input.historyVersionId !== undefined ||
+      input.reviewOperationId !== undefined ||
+      (input.dialog !== undefined && input.dialog !== 'none') ||
+      (input.view !== undefined && input.view !== 'edit') ||
+      (input.sidebar !== undefined && input.sidebar !== 'pages') ||
+      (input.inspector !== undefined && input.inspector !== 'properties')
+    )
+      throw new PptdError(
+        'INVALID_REQUEST',
+        'Markup capture only supports the current Main edit view.',
+      );
+  }
+
   if (
     input.objectId !== undefined &&
     (typeof input.objectId !== 'string' ||
@@ -83,13 +131,19 @@ export function editorCaptureOptions(input: Record<string, unknown>, snapshot: D
     deckId: snapshot.deckId,
     pageId: page.pageId,
     pageRevision: page.pageRevision,
+    renderRevision: page.renderRevision,
+    markup,
     objectId: input.objectId as string | undefined,
     view,
     dialog,
     historyVersionId,
     reviewOperationId,
     sidebar: choice(input.sidebar, captureSidebars, 'pages'),
-    inspector: choice(input.inspector, captureInspectors, 'properties'),
+    inspector: choice(
+      input.inspector === 'layout' ? 'properties' : input.inspector,
+      captureInspectors,
+      'properties',
+    ),
     locale: choice(input.locale, captureLocales, 'en'),
     viewport: choice(
       input.viewport,

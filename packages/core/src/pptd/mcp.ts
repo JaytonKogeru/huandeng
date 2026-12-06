@@ -11,13 +11,18 @@ import huandengPluginManifest from '../../../../plugins/huandeng/plugin.json';
 import { reportActivity } from './activity-client';
 import { agentGuide, agentGuides } from './agent-guide';
 import { activityPhases, agentFamilies } from './agent-identity';
-import { acquireEditorCapture, acquireImage } from './asset-acquisition';
+import {
+  acquireEditorCapture,
+  acquireEditorMarkupCapture,
+  acquireImage,
+  acquireVideo,
+} from './asset-acquisition';
 import { type AuthoringGateInput, assessAuthoringGate } from './authoring-gate';
-import type { HuandengClient } from './client.ts';
+import { bindMcpClient, type HuandengClient, queryPath } from './client.ts';
 import type { DesignAuditReport } from './design-audit';
 import {
   captureDialogs,
-  captureInspectors,
+  captureInspectorInputs,
   captureLocales,
   captureSidebars,
   captureViewports,
@@ -51,6 +56,34 @@ const transactionSchema = {
   required: ['requestId', 'deckId', 'actor', 'expected', 'operations'],
 };
 const tools: Tool[] = [
+  {
+    name: 'huandeng_live_drawing',
+    description:
+      'Default pressure is tapered; optional third coordinate 0–1 preserves supplied pressure. Paint visibly on the active Main slide, using revision-bound normalized 0–1 stroke points. Start with pageId and pageRevision, append each stroke using the returned sessionId, then finish as one editable group and one undo, or cancel without a slide change. Users can stop the draft in the Editor.',
+    inputSchema: objectSchema(
+      {
+        action: { type: 'string', enum: ['start', 'append', 'finish', 'cancel'] },
+        pageId: { type: 'string' },
+        pageRevision: { type: 'string' },
+        sessionId: { type: 'string' },
+        stroke: {
+          type: 'object',
+          required: ['color', 'width', 'points'],
+          properties: {
+            color: { type: 'string' },
+            width: { type: 'number' },
+            points: {
+              type: 'array',
+              minItems: 2,
+              maxItems: 256,
+              items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } },
+            },
+          },
+        },
+      },
+      ['action'],
+    ),
+  },
   {
     name: 'huandeng_activity_read',
     description:
@@ -381,14 +414,48 @@ const tools: Tool[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
   {
+    name: 'huandeng_video_import',
+    description:
+      'Import original local H.264 MP4 bytes (64 MiB) and an explicit PNG/JPEG poster (8 MiB) into the bound Project. Does not insert an object. Returns portable source/poster paths, dimensions and duration. Add a video element using both paths. Live playback is controllable and muted by default; PNG/PDF/PPTX/page-animation MP4 exports use the poster.',
+    inputSchema: objectSchema(
+      {
+        deckId: { type: 'string' },
+        name: { type: 'string', minLength: 1, maxLength: 180 },
+        base64: { type: 'string', maxLength: 90 * 1024 * 1024 },
+        poster: objectSchema(
+          {
+            name: { type: 'string', minLength: 1, maxLength: 180 },
+            base64: { type: 'string', maxLength: 12 * 1024 * 1024 },
+          },
+          ['name', 'base64'],
+        ),
+      },
+      ['deckId', 'name', 'base64', 'poster'],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
     name: 'huandeng_editor_capture',
     description:
-      'Capture the real complete Editor interface for this bound Project in an isolated read-only browser context, then import the PNG asset. Select existing page/object IDs and enumerated workspace/sidebar/inspector states, or one Export dialog, named History version or actual Activity receipt Review. Returns the actual image, source state and reusable asset path. Does not save pages, change the human selection, accept scripts or visit caller-supplied URLs.',
+      'Capture the real Editor for this bound Project in an isolated read-only browser. With markup:true, supply exact current Main pageId and both pageRevision/renderRevision; returns an inline PNG with all paths of saved markup groups and does not import or write any file. Otherwise import the PNG asset. Select existing page/object IDs and enumerated workspace/sidebar/inspector states, or one Export dialog, named History version or actual Activity receipt Review. Returns the actual image, source state and reusable asset path. Does not save pages, change the human selection, accept scripts or visit caller-supplied URLs.',
     inputSchema: objectSchema(
       {
         deckId: { type: 'string' },
         ...pageProperty,
         objectId: { type: 'string' },
+        markup: {
+          type: 'boolean',
+          description:
+            'Show saved markup on the exact current Main slide without importing an asset.',
+        },
+        pageRevision: {
+          type: 'string',
+          description: 'Exact expected saved page revision, required with markup:true.',
+        },
+        renderRevision: {
+          type: 'string',
+          description: 'Exact expected render revision, required with markup:true.',
+        },
         dialog: {
           type: 'string',
           enum: [...captureDialogs],
@@ -409,7 +476,11 @@ const tools: Tool[] = [
         },
         view: { type: 'string', enum: [...captureViews] },
         sidebar: { type: 'string', enum: [...captureSidebars] },
-        inspector: { type: 'string', enum: [...captureInspectors] },
+        inspector: {
+          type: 'string',
+          enum: [...captureInspectorInputs],
+          description: 'An Editor Inspector tab. The legacy layout value opens Properties.',
+        },
         locale: { type: 'string', enum: [...captureLocales] },
         viewport: { type: 'string', enum: Object.keys(captureViewports) },
         name: { type: 'string', minLength: 1, maxLength: 180 },
@@ -516,15 +587,7 @@ const tools: Tool[] = [
   },
 ];
 
-function queryPath(endpoint: string, args: Record<string, unknown>): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(args)) {
-    if (value !== undefined && value !== null) params.set(key, String(value));
-  }
-  return `${endpoint}${params.size ? `?${params}` : ''}`;
-}
-
-export function createMcpServer(client: HuandengClient) {
+export function createMcpServer(getClient: () => HuandengClient | Promise<HuandengClient>) {
   const server = new Server(
     { name: 'HUANDENG Plugin', version: huandengPluginManifest.version },
     {
@@ -545,8 +608,13 @@ export function createMcpServer(client: HuandengClient) {
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     try {
       const args = request.params.arguments ?? {};
+      const name = canonicalToolName(request.params.name);
+      const client = await getClient();
       let result: unknown;
-      switch (canonicalToolName(request.params.name)) {
+      switch (name) {
+        case 'huandeng_live_drawing':
+          result = await client.request('/live-drawing', args);
+          break;
         case 'huandeng_activity_read':
           result = await client.request('/activity');
           break;
@@ -635,9 +703,29 @@ export function createMcpServer(client: HuandengClient) {
             args as unknown as AuthoringGateInput,
           );
           break;
+        case 'huandeng_video_import':
+          result = await acquireVideo(client, args);
+          break;
         case 'huandeng_asset_import':
         case 'huandeng_editor_capture': {
-          const asset = await (canonicalToolName(request.params.name) === 'huandeng_asset_import'
+          if (name === 'huandeng_editor_capture' && args.markup === true) {
+            const { bytes, ...state } = await acquireEditorMarkupCapture(client, args);
+            return {
+              content: [
+                {
+                  type: 'text' as const,
+                  text: JSON.stringify({
+                    ...state,
+                    mode: 'read-only-markup',
+                    assetImported: false,
+                  }),
+                },
+                { type: 'image' as const, data: bytes.toString('base64'), mimeType: 'image/png' },
+              ],
+            };
+          }
+
+          const asset = await (name === 'huandeng_asset_import'
             ? acquireImage
             : acquireEditorCapture)(client, args);
           const imageUrl = new URL('/__pptd/asset', client.url);
@@ -705,7 +793,18 @@ export function createMcpServer(client: HuandengClient) {
           break;
         case 'huandeng_render': {
           const rendered = await client.request<{ url: string; report: unknown }>('/render', args);
-          const response = await fetch(new URL(rendered.url, client.url));
+          const imageUrl = new URL(rendered.url, client.url);
+          if (
+            imageUrl.origin !== new URL(client.url).origin ||
+            imageUrl.username ||
+            imageUrl.password ||
+            !/^\/__pptd\/exports\/[^/]+\/download$/u.test(imageUrl.pathname)
+          )
+            throw new Error('Rendered image URL must belong to the selected local Project.');
+          const response = await fetch(imageUrl, {
+            headers: await client.authorizationHeaders(),
+            redirect: 'error',
+          });
           if (!response.ok) throw new Error('Could not read rendered image.');
           return {
             content: [
@@ -742,8 +841,8 @@ export function createMcpServer(client: HuandengClient) {
   return server;
 }
 
-export async function startMcp(client: HuandengClient) {
-  const server = createMcpServer(client);
+export async function startMcp(options: Parameters<typeof bindMcpClient>[0]) {
+  const server = createMcpServer(await bindMcpClient(options));
   await server.connect(new StdioServerTransport());
   return server;
 }

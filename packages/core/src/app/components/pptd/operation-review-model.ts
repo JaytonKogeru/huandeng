@@ -19,6 +19,7 @@ const operationLabels: Record<string, string> = {
   'page.move': 'Reorder slides',
   'page.restore': 'Restore slide',
   'page.version.restore': 'Restore page version',
+  'project.title.set': 'Rename Project',
   'project.replace': 'Edit Project Story or structure',
 };
 

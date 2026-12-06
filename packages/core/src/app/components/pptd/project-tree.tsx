@@ -11,20 +11,35 @@ function TreeNode({
   node,
   selectedPath,
   snapshot,
+  expanded,
+  onToggle,
   onSelect,
 }: {
   node: ProjectTreeNode;
   selectedPath: string | null;
   snapshot: DeckSnapshot;
-  onSelect: (node: ProjectTreeNode) => void;
+  expanded: ReadonlySet<string>;
+  onToggle: (path: string) => void;
+  onSelect: (node: ProjectTreeNode, pin: boolean) => void;
 }) {
   useHuandengLocale();
   if (node.kind === 'directory')
     return (
       <li>
-        <details open>
-          <summary className="flex cursor-pointer list-none items-center gap-2 rounded px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted">
-            <Folder className="size-3.5 shrink-0" />
+        <details open={expanded.has(node.path)} data-hd-project-directory={node.path}>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: Native summary supports mouse and keyboard activation. */}
+          <summary
+            onClick={(event) => {
+              event.preventDefault();
+              onToggle(node.path);
+            }}
+            className="flex cursor-pointer list-none items-center gap-2 rounded px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted"
+          >
+            {expanded.has(node.path) ? (
+              <FolderOpen className="size-3.5 shrink-0" />
+            ) : (
+              <Folder className="size-3.5 shrink-0" />
+            )}
             <span className="truncate">{node.name}</span>
             <span className="ml-auto text-[10px]">{node.children?.length ?? 0}</span>
           </summary>
@@ -35,6 +50,8 @@ function TreeNode({
                 node={child}
                 selectedPath={selectedPath}
                 snapshot={snapshot}
+                expanded={expanded}
+                onToggle={onToggle}
                 onSelect={onSelect}
               />
             ))}
@@ -57,7 +74,10 @@ function TreeNode({
           'flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-brand/50',
           selectedPath === node.path ? 'bg-brand-soft text-foreground' : 'hover:bg-muted',
         )}
-        onClick={() => onSelect({ ...node, pageId: page?.pageId ?? node.pageId })}
+        onClick={() => onSelect({ ...node, pageId: page?.pageId ?? node.pageId }, false)}
+        onDoubleClick={() => {
+          if (!page?.pageId && !node.pageId) onSelect(node, true);
+        }}
       >
         <Icon className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="truncate">{node.name}</span>
@@ -82,7 +102,7 @@ export function PptdProjectTree({
   snapshot: DeckSnapshot;
   currentPageId: string | null;
   onSelectPage: (pageId: string) => void;
-  onPreviewFile?: (node: ProjectTreeNode) => void;
+  onPreviewFile?: (node: ProjectTreeNode, pin: boolean) => void;
 }) {
   useHuandengLocale();
   const [project, setProject] = useState<ProjectTree | null>(null);
@@ -91,6 +111,24 @@ export function PptdProjectTree({
   const [message, setMessage] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset folder expansion only when the Project changes.
+  useEffect(() => {
+    setExpanded(new Set());
+  }, [snapshot.deckId]);
+  function onToggle(path: string) {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+  const walkFolders = (nodes: ProjectTreeNode[]): string[] =>
+    nodes.flatMap((node) =>
+      node.kind === 'directory' ? [node.path, ...walkFolders(node.children ?? [])] : [],
+    );
+  const directoryPaths = walkFolders(project?.nodes ?? []);
   const currentPath = snapshot.pages.find((page) => page.pageId === currentPageId)?.path;
 
   useEffect(() => {
@@ -160,6 +198,26 @@ export function PptdProjectTree({
           <RefreshCw className={loading ? 'animate-spin' : ''} />
         </Button>
       </div>
+
+      <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-1">
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={!project || directoryPaths.every((path) => expanded.has(path))}
+          onClick={() => setExpanded(new Set(directoryPaths))}
+        >
+          {t('Expand all')}
+        </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={expanded.size === 0}
+          onClick={() => setExpanded(new Set())}
+        >
+          {t('Collapse all')}
+        </Button>
+      </div>
+
       <div className="min-h-0 flex-1 overflow-auto px-2 py-2">
         {project && (
           <>
@@ -177,11 +235,13 @@ export function PptdProjectTree({
                   node={node}
                   selectedPath={selectedPath}
                   snapshot={snapshot}
-                  onSelect={(item) => {
+                  expanded={expanded}
+                  onToggle={onToggle}
+                  onSelect={(item, pin) => {
                     setSelectedPath(item.path);
                     setMessage(null);
                     if (item.pageId) onSelectPage(item.pageId);
-                    else onPreviewFile?.(item);
+                    else onPreviewFile?.(item, pin);
                   }}
                 />
               ))}
@@ -215,7 +275,7 @@ export function PptdProjectTree({
           </p>
         )}
         <p className="text-[10px] leading-relaxed text-muted-foreground">
-          {t('Select a file to preview it. Page files open their Slide.')}
+          {t('Click to preview; double-click to keep a tab. Page files open their Slide.')}
         </p>
       </div>
     </section>

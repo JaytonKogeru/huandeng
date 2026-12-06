@@ -13,35 +13,46 @@ const { parse, stringify } = require('yaml');
 const lockfile = parse(await fs.readFile(path.join(repository, 'pnpm-lock.yaml'), 'utf8'));
 const workspace = JSON.parse(await fs.readFile(path.join(repository, 'package.json'), 'utf8'));
 
-await fs.mkdir(destination, { recursive: true });
-for (const name of ['core', 'desktop']) {
-  const source = path.join(repository, 'packages', name);
-  await fs.cp(source, path.join(destination, 'packages', name), {
-    recursive: true,
-    filter: (file) =>
-      !path
-        .relative(source, file)
-        .split(path.sep)
-        .some((part) =>
-          ['node_modules', '.verification', '.turbo', 'test-results', 'playwright-report'].includes(
-            part,
-          ),
-        ),
-  });
-}
+const core = path.join(repository, 'packages', 'core');
+const desktop = path.join(repository, 'packages', 'desktop');
+const coreManifest = JSON.parse(await fs.readFile(path.join(core, 'package.json'), 'utf8'));
+const desktopManifest = JSON.parse(await fs.readFile(path.join(desktop, 'package.json'), 'utf8'));
+const runtime = await desktopRuntimeDependencies(core);
+const coreFiles = [
+  'huandeng.js',
+  'README.md',
+  'LICENSE-perfect-freehand.txt',
+  'src/pptd/project-entry.cjs',
+  'src/pptd/project-initialize.cjs',
+  'src/pptd/session-files.cjs',
+  'dist/editor',
+];
+const packageRoot = (name) => path.join(destination, 'packages', name);
+const copy = async (source, target, files) => {
+  for (const file of files) {
+    await fs.mkdir(path.dirname(path.join(target, file)), { recursive: true });
+    await fs.cp(path.join(source, file), path.join(target, file), { recursive: true });
+  }
+};
+await fs.mkdir(destination);
+await copy(core, packageRoot('core'), [...coreFiles, ...runtime.files]);
+await copy(
+  desktop,
+  packageRoot('desktop'),
+  desktopManifest.files.filter((file) => !['plugins', 'third-party'].includes(file)),
+);
 await copyDesktopNotices(
   path.join(repository, 'packages', 'core'),
   path.join(destination, 'packages', 'desktop', 'third-party'),
 );
-const desktopPackagePath = path.join(destination, 'packages', 'desktop', 'package.json');
-const desktopPackage = JSON.parse(await fs.readFile(desktopPackagePath, 'utf8'));
-const desktopRelease = JSON.parse(
-  await fs.readFile(path.join(repository, 'packages', 'desktop', 'release.json'), 'utf8'),
-);
+const desktopRelease = JSON.parse(await fs.readFile(path.join(desktop, 'release.json'), 'utf8'));
 if (typeof desktopRelease.version !== 'string' || !desktopRelease.version.trim())
   throw new Error('The desktop release version is missing.');
-desktopPackage.version = desktopRelease.version;
-await fs.writeFile(desktopPackagePath, `${JSON.stringify(desktopPackage, null, 2)}\n`);
+desktopManifest.version = desktopRelease.version;
+await fs.writeFile(
+  path.join(packageRoot('desktop'), 'package.json'),
+  JSON.stringify(desktopManifest, null, 2) + '\n',
+);
 execFileSync(
   process.execPath,
   [
@@ -49,27 +60,20 @@ execFileSync(
     '--target',
     'local',
     '--output',
-    path.join(destination, 'packages', 'desktop', 'plugins'),
+    path.join(packageRoot('desktop'), 'plugins'),
   ],
   { cwd: repository, windowsHide: true },
 );
-const runtime = await desktopRuntimeDependencies(path.join(repository, 'packages', 'core'));
-const corePackagePath = path.join(destination, 'packages', 'core', 'package.json');
-const corePackage = JSON.parse(await fs.readFile(corePackagePath, 'utf8'));
-corePackage.dependencies = runtime.dependencies;
-corePackage.huandengDesktopRuntime = true;
-corePackage.files = corePackage.files.filter(
-  (file) =>
-    ![
-      'src/app',
-      'src/locale',
-      'src/agent/prompt.ts',
-      'src/agent/provider.ts',
-      'src/agent/types.ts',
-      'src/editing/placeholder-id.ts',
-    ].includes(file),
+coreManifest.dependencies = runtime.dependencies;
+coreManifest.huandengDesktopRuntime = true;
+coreManifest.bin = { huandeng: './huandeng.js' };
+coreManifest.files = [...coreFiles, ...runtime.files];
+delete coreManifest.exports;
+delete coreManifest.scripts;
+await fs.writeFile(
+  path.join(packageRoot('core'), 'package.json'),
+  JSON.stringify(coreManifest, null, 2) + '\n',
 );
-await fs.writeFile(corePackagePath, `${JSON.stringify(corePackage, null, 2)}\n`);
 const coreImporter = lockfile.importers['packages/core'];
 coreImporter.dependencies = Object.fromEntries(
   Object.keys(runtime.dependencies).map((name) => {

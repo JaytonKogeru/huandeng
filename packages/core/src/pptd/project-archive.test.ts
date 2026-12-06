@@ -5,8 +5,16 @@ import http from 'node:http';
 import path from 'node:path';
 import { unzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  cutExportSheet,
+  FIRST_CUT_GIF,
+  FOREGROUND_GIF,
+  REPEATED_GIF,
+  SECOND_CUT_GIF,
+} from './cut-export.test-utils';
+import { hashBytes } from './persistence';
 import { presentationSnapshot } from './presentation-snapshot';
-import { archivePath, writeProjectZip } from './project-archive';
+import { archivePath, captureProjectArchive, writeProjectZip } from './project-archive';
 import { projectTestDirectory } from './project-directory.test-utils';
 import { ExportManager } from './runtime-export';
 import { openPptdStore, type PptdStore } from './store';
@@ -339,6 +347,61 @@ describe('editable Project ZIP', () => {
     const saved = await f.store.readPageVersion(page.pageId, version.versionId);
     await fs.unlink(path.join(f.root, saved.page.data.elements[0].src as string));
     await expect(capture(f)).rejects.toThrow();
+  });
+
+  it('preserves project-only Cut Desk image originals and reopens the editable tracks', async () => {
+    const f = await fixture();
+    await put(f.root, FOREGROUND_GIF, FIRST_CUT_GIF);
+    await put(f.root, REPEATED_GIF, SECOND_CUT_GIF);
+    const saved = f.store.getSnapshot();
+    const sheet = cutExportSheet(saved, null, `main:${saved.pages[1].pageId}`);
+    await edit(f.store, [{ op: 'cut.replace', sheet }]);
+    const before = await fs.readFile(path.join(f.root, saved.pages[1].path));
+    const frozen = await capture(f);
+    const zip = path.join(f.directory, 'cut-desk.zip');
+    await writeProjectZip(frozen, zip, new AbortController().signal);
+    const folder = path.join(f.directory, 'extracted');
+    const entries = await unzip(zip, folder);
+    expect(Buffer.from(entries[FOREGROUND_GIF])).toEqual(FIRST_CUT_GIF);
+    expect(Buffer.from(entries[REPEATED_GIF])).toEqual(SECOND_CUT_GIF);
+    expect(Buffer.from(entries[saved.pages[1].path])).toEqual(before);
+    const reopened = await openPptdStore({
+      entryPath: path.join(folder, f.entry),
+      stateDir: path.join(f.directory, 'reopened-cut'),
+    });
+    stores.push(reopened);
+    expect(reopened.getSnapshot().metadata.cutSheets).toEqual([sheet]);
+    expect(reopened.getSnapshot().cutAssetRevisions).toMatchObject({
+      [FOREGROUND_GIF]: hashBytes(FIRST_CUT_GIF),
+      [REPEATED_GIF]: hashBytes(SECOND_CUT_GIF),
+    });
+  });
+
+  it('rejects a changed or missing original used only by Cut Desk', async () => {
+    const f = await fixture();
+    await put(f.root, FOREGROUND_GIF, FIRST_CUT_GIF);
+    const saved = f.store.getSnapshot();
+    await edit(f.store, [{ op: 'cut.replace', sheet: cutExportSheet(saved) }]);
+    const stale = f.store.getSnapshot();
+    expect(stale.cutAssetRevisions?.[FOREGROUND_GIF]).toBe(hashBytes(FIRST_CUT_GIF));
+    await put(f.root, FOREGROUND_GIF, SECOND_CUT_GIF);
+    await expect(
+      captureProjectArchive(
+        f.root,
+        f.entry,
+        stale,
+        path.join(f.directory, 'frozen-stale'),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({
+      code: 'REVISION_CONFLICT',
+      message: expect.stringContaining(FOREGROUND_GIF),
+    });
+    await fs.unlink(path.join(f.root, FOREGROUND_GIF));
+    await expect(capture(f)).rejects.toMatchObject({
+      code: 'INVALID_DOCUMENT',
+      message: expect.stringContaining(FOREGROUND_GIF),
+    });
   });
 
   it('supports an empty saved Project and publishes a ZIP download with the real entry name', async () => {

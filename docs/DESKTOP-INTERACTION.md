@@ -17,6 +17,12 @@ This is the product UI contract, not the slide Editorial Standard. Prefer native
 | Workspace | Preserve project, page, panel and zoom state across switching/restart using existing persistence. Never move or overwrite user projects to make a test pass. |
 | Accessibility and system | Keep accessible names, keyboard operation, focus visibility, OS themes and reduced-motion support. Verify DPI, monitor, touchpad, screen reader and IME behavior on appropriate real systems before claiming those passes. |
 
+## Capsule optical alignment
+
+Use the shared `hd-capsule` / `hd-capsule-shell` CSS for actual pill buttons, labels, status islands and concentric control groups. Existing Badge and rounded-full Button variants use the same spacing; the Glass selection track consumes these tokens. Keep a stable line box, a non-shrinking symbol slot, symmetric text-only insets, and a smaller inset at an icon edge when its size permits. The spacing derives from capsule height and symbol em size; it is not a hard-coded per-label offset. For anonymous text plus a symbol, mark the symbol `data-icon="inline-start"` or `data-icon="inline-end"`. Use an explicit label span with `data-hd-capsule-label` for truncation. Pure icon buttons remain square and centered. Logical padding mirrors under RTL. A rare symbol-specific optical shift may use `--hd-capsule-symbol-x/y` after visual evidence; do not add runtime measurement or per-label hacks. Keep touch/desktop hit targets and focus behavior separate from the visual inset. Do not apply these rules to status dots, resize handles, canvas objects, or slide content.
+
+Reference: [Apple Live Activities](https://developer.apple.com/design/human-interface-guidelines/live-activities), [SF Symbols](https://developer.apple.com/design/human-interface-guidelines/sf-symbols), [custom symbol guides](https://developer.apple.com/documentation/technologyoverviews/creating-custom-sf-symbols). These support concentric margins and symbol/text alignment, not a published Dynamic Island pixel algorithm. HUANDENG uses its own scale-based optical default.
+
 ## Verification
 
 Use the existing isolated Electron acceptance in scripts/verify-windows-release.mjs for actual selection, keyboard, wheel and resize behavior; keep existing native workspaces and writer tests. Test actual events and resulting state, not just CSS strings. Report the source/package identity, failed attempts, and untested platform cases. Preserve the original working project and installed app. A functional test is not a usability study.

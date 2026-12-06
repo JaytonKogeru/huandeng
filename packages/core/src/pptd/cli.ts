@@ -1,16 +1,17 @@
 #!/usr/bin/env node
+
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
-import { reportActivity } from './activity-client.ts';
-import { agentGuide } from './agent-guide.ts';
-import { type AuthoringGateInput, assessAuthoringGate } from './authoring-gate.ts';
-import { connectClient } from './client.ts';
+import type { AuthoringGateInput } from './authoring-gate.ts';
+import { connectClient, queryPath } from './client.ts';
 import type { DesignAuditReport } from './design-audit.ts';
-import { launchHuandeng } from './launch.ts';
-import { startMcp } from './mcp.ts';
 import { resolveProjectEntry } from './project-entry.cjs';
 import { initializeProject } from './project-initialize.cjs';
-import { openPptdStore } from './store.ts';
+import { projectTitle } from './project-title.ts';
 import type { TransactionRequest } from './types.ts';
 
 const program = new Command('huandeng')
@@ -21,13 +22,6 @@ const print = (value: unknown): void => {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 };
 const client = () => connectClient(program.opts());
-function queryPath(endpoint: string, options: Record<string, unknown>): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(options)) {
-    if (value !== undefined && value !== null) params.set(key, String(value));
-  }
-  return `${endpoint}${params.size ? `?${params}` : ''}`;
-}
 
 program
   .command('init <directory>')
@@ -50,12 +44,119 @@ program
   .action(async (entry, options) => {
     const port = Number(options.port);
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid port.');
+    const { launchHuandeng } = await import('./launch.ts');
     await launchHuandeng(entry, { ...options, port });
   });
+
+program
+  .command('companion')
+  .description('Start a loopback-only tablet companion for one slide of the open Project')
+  .requiredOption('--page <pageId>', 'exact stable slide ID from inspect')
+  .option('--cert <path>', 'optional loopback TLS certificate PEM (requires --key)')
+  .option('--key <path>', 'optional loopback TLS private key PEM (requires --cert)')
+
+  .option(
+    '--listen-port <port>',
+    'fixed loopback port for a separately configured private reverse proxy',
+  )
+  .option('--browser-origin <https-origin>', 'exact trusted private HTTPS origin shown to tablet')
+  .option('--proxy-key-file <path>', 'local file shared with the explicitly configured proxy')
+
+  .action(
+    async (options: {
+      page: string;
+      cert?: string;
+      key?: string;
+      listenPort?: string;
+      browserOrigin?: string;
+      proxyKeyFile?: string;
+    }) => {
+      if (!program.opts().entry || program.opts().url)
+        throw new Error('Companion requires an explicit --entry and the open Project writer.');
+      if (Boolean(options.cert) !== Boolean(options.key))
+        throw new Error('Provide both --cert and --key, or neither.');
+      const tls =
+        options.cert && options.key
+          ? {
+              cert: await fs.readFile(options.cert),
+              key: await fs.readFile(options.key),
+            }
+          : undefined;
+      if (Boolean(options.browserOrigin) !== Boolean(options.proxyKeyFile))
+        throw new Error('Provide both --browser-origin and --proxy-key-file.');
+      const proxy =
+        options.browserOrigin && options.proxyKeyFile
+          ? {
+              browserOrigin: options.browserOrigin,
+              credential: (await fs.readFile(options.proxyKeyFile, 'utf8')).trim(),
+            }
+          : undefined;
+      const port = options.listenPort === undefined ? undefined : Number(options.listenPort);
+      const { startCompanion } = await import('./companion.ts');
+      const companion = await startCompanion(await client(), options.page, {
+        assets: fileURLToPath(new URL('../editor/companion/', import.meta.url)),
+        tls,
+        port,
+        proxy,
+      });
+      print({
+        event: 'companion-started',
+        ...companion.scope,
+        origin: companion.origin,
+        ...(proxy ? { relayOrigin: companion.relayOrigin } : {}),
+        commands: ['invite', 'revoke', 'stop'],
+      });
+      const io = createInterface({ input: process.stdin, terminal: false });
+      const stop = () => {
+        void companion.stop();
+      };
+      let actions = Promise.resolve();
+      io.on('line', (line) => {
+        actions = actions
+          .then(async () => {
+            switch (line.trim()) {
+              case 'invite':
+                print({ event: 'companion-invite', ...(await companion.issue()) });
+                break;
+              case 'revoke':
+                companion.revoke();
+                print({ event: 'companion-revoked' });
+                break;
+              case 'stop':
+                stop();
+                break;
+              case '':
+                break;
+              default:
+                print({ event: 'companion-usage', commands: ['invite', 'revoke', 'stop'] });
+            }
+          })
+          .catch(() => {
+            print({ event: 'companion-unavailable' });
+            stop();
+          });
+      });
+      io.once('close', stop);
+      process.once('SIGINT', stop);
+      process.once('SIGTERM', stop);
+      try {
+        await companion.closed;
+      } finally {
+        io.off('close', stop);
+        io.close();
+        process.stdin.pause();
+        process.off('SIGINT', stop);
+        process.off('SIGTERM', stop);
+        print({ event: 'companion-stopped' });
+      }
+    },
+  );
+
 program
   .command('check <entry>')
   .description('Parse a PPTD without changing files')
   .action(async (entry) => {
+    const { openPptdStore } = await import('./store.ts');
     const store = await openPptdStore({
       entryPath: await resolveProjectEntry(entry),
       readOnly: true,
@@ -87,6 +188,54 @@ program
       pageId
         ? await connection.request(`/pages/${encodeURIComponent(pageId)}`)
         : await connection.session(),
+    );
+  });
+program
+  .command('video-import <file>')
+  .description('Import a local H.264 MP4 and PNG/JPEG poster through the active Project writer')
+  .requiredOption('--poster <file>', 'PNG/JPEG poster frame')
+  .action(async (file, options) => {
+    if (
+      (await fs.stat(file)).size > 64 * 1024 * 1024 ||
+      (await fs.stat(options.poster)).size > 8 * 1024 * 1024
+    )
+      throw new Error('MP4 must be under 64 MiB and poster under 8 MiB.');
+    const connection = await client();
+    const snapshot = await connection.session();
+    const { acquireVideo } = await import('./asset-acquisition.ts');
+    print(
+      await acquireVideo(connection, {
+        deckId: snapshot.deckId,
+        name: path.basename(file),
+        base64: (await fs.readFile(file)).toString('base64'),
+        poster: {
+          name: path.basename(options.poster),
+          base64: (await fs.readFile(options.poster)).toString('base64'),
+        },
+      }),
+    );
+  });
+program
+  .command('project-title <title>')
+  .description(
+    'Rename the open Project title through the shared writer; leaves its folder unchanged',
+  )
+  .option('--preview', 'return the transaction and its preview without applying')
+  .action(async (title, options) => {
+    const connection = await client();
+    const snapshot = await connection.session();
+    const transaction: TransactionRequest = {
+      requestId: randomUUID(),
+      deckId: snapshot.deckId,
+      actor: 'huandeng-cli',
+      expected: { manifest: snapshot.manifestRevision },
+      operations: [{ op: 'project.title.set', title: projectTitle(title) }],
+    };
+    const preview = await connection.preview(transaction);
+    print(
+      options.preview
+        ? { transaction, preview }
+        : await connection.apply(transaction, preview.previewHash),
     );
   });
 program
@@ -133,7 +282,8 @@ program
 program
   .command('guide [topic]')
   .description('Read the story or operations Agent guide without opening a project')
-  .action((topic = 'story') => {
+  .action(async (topic = 'story') => {
+    const { agentGuide } = await import('./agent-guide.ts');
     process.stdout.write(`${agentGuide(topic).text}\n`);
   });
 program
@@ -163,13 +313,24 @@ program
     ),
   );
 program
+  .command('live-drawing <actionFile>')
+  .description('Start, append, finish or cancel a live native Editor drawing via a JSON action')
+  .action(async (file) =>
+    print(
+      await (await client()).request('/live-drawing', JSON.parse(await fs.readFile(file, 'utf8'))),
+    ),
+  );
+program
   .command('activity [report]')
   .description('Read Project activity, or post a JSON task-stage report without editing slides')
   .action(async (file) => {
     const connection = await client();
     print(
       file
-        ? await reportActivity(connection, JSON.parse(await fs.readFile(file, 'utf8')))
+        ? await (await import('./activity-client.ts')).reportActivity(
+            connection,
+            JSON.parse(await fs.readFile(file, 'utf8')),
+          )
         : await connection.request('/activity'),
     );
   });
@@ -242,6 +403,7 @@ program
           await fs.readFile(options.reviewEvidence, 'utf8'),
         ) as Partial<AuthoringGateInput>)
       : {};
+    const { assessAuthoringGate } = await import('./authoring-gate.ts');
     const gate = assessAuthoringGate(report, { ...evidence, stage: options.gate });
     print({ gate, report });
     if (gate.status !== 'ready-for-author') process.exitCode = 2;
@@ -388,7 +550,8 @@ program
   .command('mcp')
   .description('Serve HUANDENG Plugin tools over stdio, attached to the active writer')
   .action(async () => {
-    await startMcp(await client());
+    const { startMcp } = await import('./mcp.ts');
+    await startMcp(program.opts());
   });
 
 program.parseAsync(process.argv).catch((error: unknown) => {

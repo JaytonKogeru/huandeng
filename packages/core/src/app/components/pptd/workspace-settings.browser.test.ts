@@ -10,7 +10,7 @@ interface SettingsHarness {
   failSave: boolean;
   releaseRead: () => void;
   broadcast: (layout: SettingsHarness['current']) => void;
-  controls: { notesDock: string; notes: boolean; reset: number; keyboard: number };
+  controls: { notes: boolean; reset: number; keyboard: number };
 }
 
 const coreRoot = fileURLToPath(new URL('../../../../', import.meta.url)).replace(/\\/g, '/');
@@ -20,14 +20,37 @@ import '/src/app/styles.css';
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ThemeProvider } from 'next-themes';
+import { initializeInterfaceAppearance } from '/src/app/lib/huandeng-appearance.ts';
 import { WorkspaceSettings } from '/src/app/components/pptd/workspace-settings.tsx';
 window.changes = [];
 window.current = {orientation:'horizontal', collapsed:false};
 window.failSave = false;
-window.controls = {notesDock:'bottom',notes:false,reset:0,keyboard:0};
+window.controls = {notes:false,reset:0,keyboard:0};
 let listeners = new Set();
+
+window.currentAppearance = null;
+window.failAppearanceSave = false;
+const appearanceListeners = new Set();
+window.broadcastAppearance = next => {
+  window.currentAppearance=next;
+  for(const callback of appearanceListeners) callback(next);
+};
+
 window.broadcast = layout => {window.current=layout;for(const callback of listeners) callback(layout);};
 if (!location.search.includes('browser')) window.huandengDesktop = {
+
+  getAppearance: async () => {
+    const initial=window.currentAppearance;
+    if(location.search.includes('appearanceHold')) await new Promise(resolve=>{window.releaseAppearanceRead=resolve;});
+    return initial;
+  },
+  setAppearance: async next => {
+    if(window.failAppearanceSave) throw Error('Synthetic appearance save failure');
+    window.broadcastAppearance(next);
+    return next;
+  },
+  onAppearanceChanged: callback => {appearanceListeners.add(callback);return ()=>appearanceListeners.delete(callback);},
+
   getTabLayout: async () => {
     const initial = {...window.current};
     if (location.search.includes('hold')) await new Promise(resolve => {window.releaseRead=resolve;});
@@ -46,20 +69,18 @@ function App() {
   const [navigation,setNavigation]=useState(true);
   const [inspector,setInspector]=useState(true);
   const [notes,setNotes]=useState(false);
-  const [dock,setDock]=useState('bottom');
   const [snapping,setSnapping]=useState(true);
-  const reset=()=>{window.controls.reset++;setNavigation(true);setInspector(true);setNotes(false);setDock('bottom');};
+  const reset=()=>{window.controls.reset++;window.controls.notes=false;setNavigation(true);setInspector(true);setNotes(false);};
   return React.createElement(ThemeProvider,{attribute:'class',defaultTheme:'light'},
     React.createElement(WorkspaceSettings,{
-      open,onOpenChange:setOpen,navigation,inspector,notes,notesDock:dock,
+      open,onOpenChange:setOpen,navigation,inspector,notes,
       onNavigation:setNavigation,onInspector:setInspector,
       onNotes:value=>{window.controls.notes=value;setNotes(value);},
-      onNotesDock:value=>{window.controls.notesDock=value;setDock(value);},
       onReset:reset,onKeyboard:()=>window.controls.keyboard++,
       snapping:{enabled:snapping,disabled:false,onChange:setSnapping}
     }));
 }
-createRoot(document.querySelector('#app')).render(React.createElement(App));
+initializeInterfaceAppearance().then(() => createRoot(document.querySelector('#app')).render(React.createElement(App)));
 `;
 
 let server: ViteDevServer;
@@ -82,10 +103,17 @@ beforeAll(async () => {
         load: (id) => (id === harnessId ? harness : undefined),
         configureServer(vite) {
           vite.middlewares.use((req, res, next) => {
+            if (req.url === '/optics/atelier-editor.css') {
+              res.setHeader('Content-Type', 'text/css');
+              res.end(':root { --optical-fixture: active; }');
+              return;
+            }
             if (!req.url?.startsWith('/?') && req.url !== '/') return next();
             res.setHeader('Content-Type', 'text/html');
             res.end(
-              '<!doctype html><html><body><div id="app"></div><script type="module" src="/workspace-settings-harness.js"></script></body></html>',
+              '<!doctype html><html><head><link rel="stylesheet" href="/optics/atelier-editor.css" ' +
+                (req.url.includes('pathname') ? '' : 'id="hd-atelier-editor-style"') +
+                '></head><body><div id="app"></div><script type="module" src="/workspace-settings-harness.js"></script></body></html>',
             );
           });
         },
@@ -107,16 +135,14 @@ describe('Workspace settings', () => {
     const page = await browser.newPage({ viewport: { width: 820, height: 600 } });
     try {
       await page.goto(baseUrl);
-      await page.getByRole('button', { name: 'Across the top' }).waitFor();
-      await page.getByRole('combobox', { name: 'Notes dock' }).selectOption('right');
+      await page.locator('[data-hd-workspace-settings]').waitFor();
       await page.getByRole('checkbox', { name: 'Speaker notes' }).check();
       expect(
         await page.evaluate(() => (window as unknown as SettingsHarness).controls),
       ).toMatchObject({
-        notesDock: 'right',
         notes: true,
       });
-      await page.getByRole('tab', { name: 'Fonts', exact: true }).click();
+      await page.getByRole('tab', { name: 'Font check', exact: true }).click();
       await page.getByRole('combobox', { name: 'Preview font' }).selectOption({ index: 1 });
       const chosen = await page.getByRole('combobox', { name: 'Preview font' }).inputValue();
       await page.getByRole('tab', { name: 'Editing', exact: true }).click();
@@ -125,7 +151,7 @@ describe('Workspace settings', () => {
       expect(await page.locator('[data-hd-snapping-toggle]').getAttribute('aria-pressed')).toBe(
         'false',
       );
-      await page.getByRole('tab', { name: 'Fonts', exact: true }).click();
+      await page.getByRole('tab', { name: 'Font check', exact: true }).click();
       expect(await page.getByRole('combobox', { name: 'Preview font' }).inputValue()).toBe(chosen);
       await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
       await page.getByRole('combobox', { name: 'Interface theme' }).selectOption('dark');
@@ -133,8 +159,8 @@ describe('Workspace settings', () => {
       await page.getByRole('combobox', { name: 'Interface language' }).selectOption('zh-CN');
       await page.getByRole('dialog', { name: '工作区设置' }).waitFor();
       await page.getByRole('button', { name: '重置工作区布局' }).click();
-      expect(await page.getByRole('combobox', { name: '备注停靠位置' }).inputValue()).toBe(
-        'bottom',
+      expect(await page.evaluate(() => (window as unknown as SettingsHarness).controls.notes)).toBe(
+        false,
       );
       expect(await page.getByRole('combobox', { name: '界面主题' }).inputValue()).toBe('dark');
       for (const width of [820, 390]) {
@@ -221,7 +247,7 @@ describe('Workspace settings', () => {
       await page.goto(`${baseUrl}?browser`);
       await page.getByRole('dialog').waitFor();
       expect(await page.locator('[data-hd-tab-settings]').count()).toBe(0);
-      expect(await page.getByRole('combobox', { name: 'Notes dock' }).isVisible()).toBe(true);
+      expect(await page.getByRole('checkbox', { name: 'Speaker notes' }).isVisible()).toBe(true);
       await page.getByRole('tab', { name: 'Editing', exact: true }).click();
       await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
       expect(
@@ -231,4 +257,72 @@ describe('Workspace settings', () => {
       await page.close();
     }
   }, 30_000);
+});
+
+describe('separate visual appearance', () => {
+  it('defaults to Liquid Glass, toggles optics without changing Light/Dark, and restores Classic on reload', async () => {
+    const page = await browser.newPage({ colorScheme: 'dark' });
+    try {
+      await page.goto(baseUrl + '?browser&pathname');
+      const appearance = page.getByRole('combobox', { name: 'Appearance', exact: true });
+      await appearance.waitFor({ timeout: 5000 });
+      expect(await appearance.inputValue()).toBe('glass');
+      expect(await page.locator('html').getAttribute('data-hd-appearance')).toBe('glass');
+      const optical = () =>
+        page.evaluate(() =>
+          getComputedStyle(document.documentElement).getPropertyValue('--optical-fixture').trim(),
+        );
+      await expect.poll(optical).toBe('active');
+      const theme = page.getByRole('combobox', { name: 'Interface theme', exact: true });
+      await theme.selectOption('dark');
+      await expect
+        .poll(() => page.locator('html').evaluate((html) => html.classList.contains('dark')))
+        .toBe(true);
+      await appearance.selectOption('classic');
+      await expect
+        .poll(() => page.locator('html').getAttribute('data-hd-appearance'))
+        .toBe('classic');
+      await expect.poll(optical).toBe('');
+      expect(await theme.inputValue()).toBe('dark');
+      await page.reload();
+      await expect.poll(() => appearance.inputValue()).toBe('classic');
+      expect(await theme.inputValue()).toBe('dark');
+      await appearance.selectOption('glass');
+      await expect.poll(optical).toBe('active');
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('uses the Desktop preference, ignores a stale read after broadcast, and reports a failed save', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(baseUrl + '?appearanceHold');
+      await expect
+        .poll(() => page.evaluate(() => typeof (window as any).releaseAppearanceRead))
+        .toBe('function');
+      await page.evaluate(() => {
+        (window as any).broadcastAppearance('classic');
+        (window as any).releaseAppearanceRead();
+      });
+      const appearance = page.getByRole('combobox', { name: 'Appearance', exact: true });
+      await expect.poll(() => appearance.inputValue()).toBe('classic');
+      await expect
+        .poll(() => page.locator('html').getAttribute('data-hd-appearance'))
+        .toBe('classic');
+      await page.evaluate(() => {
+        (window as any).failAppearanceSave = true;
+      });
+      await appearance.selectOption('glass');
+      await page.getByRole('alert').getByText('Appearance could not be saved.').waitFor();
+      expect(await appearance.inputValue()).toBe('classic');
+      expect(await page.evaluate(() => localStorage.getItem('huandeng:appearance'))).toBeNull();
+      await page.evaluate(() => {
+        (window as any).broadcastAppearance('glass');
+      });
+      await expect.poll(() => appearance.inputValue()).toBe('glass');
+    } finally {
+      await page.close();
+    }
+  });
 });

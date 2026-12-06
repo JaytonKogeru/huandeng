@@ -39,9 +39,7 @@ export function usePptdDocument(auxiliaryDirty = false, importingAssets = false)
       desktopHost()?.onBeforeLeave(async () => {
         if (importingAssets) throw new Error(t('图片仍在导入，请完成后再关闭或切换项目。'));
         if (auxiliaryDirty)
-          throw new Error(
-            t('项目结构、Story、图表或动画还有未保存的草稿，请先保存或管理未保存草稿。'),
-          );
+          throw new Error(t('Save or discard the pending drafts before closing this project.'));
         await client.flushAll().catch((error: unknown) => {
           throw new Error(t(error instanceof Error ? error.message : String(error)));
         });

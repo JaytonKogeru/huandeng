@@ -84,7 +84,12 @@ async function serveEditor(clientRoot: string, req: IncomingMessage, res: Server
     pathname === '/huandeng' ||
     pathname === '/huandeng/' ||
     /^\/huandeng\/export\/[^/]+\/?$/.test(pathname);
-  const candidate = path.resolve(clientRoot, html ? 'huandeng.html' : `.${pathname}`);
+  const paintIndex = pathname === '/paint' || pathname === '/paint/';
+  const paintStatic = paintIndex || pathname.startsWith('/paint/');
+  const candidate = path.resolve(
+    clientRoot,
+    html ? 'huandeng.html' : paintIndex ? 'paint/index.html' : `.${pathname}`,
+  );
   const relative = path.relative(clientRoot, candidate);
   if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
     res.statusCode = 403;
@@ -110,9 +115,16 @@ async function serveEditor(clientRoot: string, req: IncomingMessage, res: Server
       contentTypes[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
     );
     res.setHeader('content-length', stat.size);
+    if (paintStatic) {
+      res.setHeader(
+        'content-security-policy',
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' blob:; worker-src 'self' blob:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+      );
+      res.setHeader('x-content-type-options', 'nosniff');
+    }
     res.setHeader(
       'cache-control',
-      path.extname(file).toLowerCase() === '.html'
+      paintStatic || path.extname(file).toLowerCase() === '.html'
         ? 'no-store'
         : 'public, max-age=31536000, immutable',
     );
@@ -160,6 +172,9 @@ export async function createPptdStaticServer(options: { clientRoot: string; port
     dispatch(0);
   });
   const host: PptdRouteHost = {
+    ...(process.env.HUANDENG_DESKTOP_HOST === '1'
+      ? { desktopCompanionAssets: path.join(clientRoot, 'companion') }
+      : {}),
     middlewares: { use: (handler) => handlers.push(handler) },
     watcher,
     httpServer,

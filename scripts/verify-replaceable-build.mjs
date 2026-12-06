@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export async function verifyReplaceableBuild(directory) {
+async function inspectBuild(directory) {
   const root = await fs.realpath(directory);
   const build = JSON.parse(await fs.readFile(path.join(root, 'huandeng-build.json'), 'utf8'));
   const manifest = JSON.parse(await fs.readFile(path.join(root, 'huandeng-content.json'), 'utf8'));
@@ -36,11 +36,42 @@ export async function verifyReplaceableBuild(directory) {
   }
   await inspect(root);
   assert.equal(expected.size, 0, 'Application files are missing; choose a new output directory.');
+  return { root, build, manifest };
+}
+
+export async function verifyReplaceableBuild(directory) {
+  const { manifest } = await inspectBuild(directory);
   return { replaceable: true, files: Object.keys(manifest.files).length };
 }
 
+export async function compareDesktopBuilds(first, second) {
+  const [a, b] = await Promise.all([inspectBuild(first), inspectBuild(second)]);
+  assert.notEqual(a.root, b.root, 'Compare two separate clean output directories.');
+  for (const { build, manifest } of [a, b]) {
+    assert.equal(build.sourceDirty, false, 'Compare builds from clean source.');
+    assert.match(build.sourceRevision, /^[0-9a-f]{40}$/);
+    assert.equal(manifest.sourceRevision, build.sourceRevision);
+    assert.ok(manifest.files['huandeng-runtime.json'], 'Missing desktop runtime manifest.');
+  }
+  const { builtAt: timeA, ...identityA } = a.build;
+  const { builtAt: timeB, ...identityB } = b.build;
+  assert.deepEqual(identityA, identityB, 'Build identity changed.');
+  const allFiles = new Set([...Object.keys(a.manifest.files), ...Object.keys(b.manifest.files)]);
+  allFiles.delete('huandeng-build.json'); // Its own timestamp is the only exception.
+  for (const file of allFiles)
+    assert.deepEqual(a.manifest.files[file], b.manifest.files[file], 'Different output: ' + file);
+  return {
+    sameProductBytes: true,
+    sourceRevision: a.build.sourceRevision,
+    filesPerBuild: Object.keys(a.manifest.files).length,
+    timestampChanged: timeA !== timeB,
+  };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.stdout.write(
-    `${JSON.stringify(await verifyReplaceableBuild(path.resolve(process.argv[2])))}\n`,
-  );
+  const [first, second] = process.argv.slice(2);
+  const result = second
+    ? await compareDesktopBuilds(first, second)
+    : await verifyReplaceableBuild(first);
+  process.stdout.write(`${JSON.stringify(result)}\n`);
 }

@@ -88,8 +88,9 @@ export function PresentControlBar({
       <TooltipProvider delay={300}>
         <TooltipContainerCtx.Provider value={tooltipContainer ?? null}>
           <div
+            data-hd-capsule="control-group"
             className={cn(
-              'hidden h-11 items-center gap-1 rounded-full border border-white/10 bg-black/55 px-2 text-white/85 shadow-[0_8px_30px_-8px_oklch(0_0_0/0.6)] backdrop-blur-md md:flex',
+              'hd-capsule-shell hidden h-11 items-center gap-1 border border-white/10 bg-black/55 text-white/85 shadow-[0_8px_30px_-8px_oklch(0_0_0/0.6)] backdrop-blur-md md:flex',
               visible ? 'pointer-events-auto' : 'pointer-events-none',
             )}
           >
@@ -164,7 +165,10 @@ export function PresentControlBar({
               visible ? 'pointer-events-auto' : 'pointer-events-none',
             )}
           >
-            <div className="flex h-10 w-fit items-center gap-0.5 rounded-full border border-white/10 bg-black/60 px-1 text-white/85 shadow-[0_8px_30px_-8px_oklch(0_0_0/0.65)] backdrop-blur-md">
+            <div
+              data-hd-capsule="control-group-small"
+              className="hd-capsule-shell flex h-10 w-fit items-center gap-0.5 border border-white/10 bg-black/60 text-white/85 shadow-[0_8px_30px_-8px_oklch(0_0_0/0.65)] backdrop-blur-md"
+            >
               <MobileBarButton
                 label={t.present.prevSlideAria}
                 onClick={() => handleMobileAction(onPrev)}

@@ -1,12 +1,15 @@
-# open-slide workspace
+# OpenSlide framework demo
 
 Slides as React components. Each slide lives under `slides/<id>/index.tsx` and default-exports an array of page components. The `@open-slide/core` runtime handles layout, scaling, navigation, thumbnails, and fullscreen play mode — you just write the pages.
+
+This is the upstream TSX framework demo, not the HUANDENG desktop Editor. For editable PPTD projects, use the [HUANDENG quick start](../../README.md#get-started).
 
 ## Getting started
 
 ```bash
-pnpm install
-pnpm dev
+corepack pnpm install --frozen-lockfile
+corepack pnpm --filter @open-slide/core build
+corepack pnpm --filter demo dev
 ```
 
 Then open the dev server and create a new slide at `slides/<your-slide>/index.tsx`.
@@ -35,7 +38,7 @@ export default [Cover] satisfies Page[];
 
 Every page renders into a fixed **1920 × 1080** canvas — design with absolute pixel values. Put images, videos, and fonts under `slides/<id>/assets/` and import them directly.
 
-See [`CLAUDE.md`](./CLAUDE.md) for the full authoring guide.
+See the [framework authoring guide](../../packages/core/skills/slide-authoring/SKILL.md) for the full workflow.
 
 ## Navigation
 
@@ -45,7 +48,7 @@ See [`CLAUDE.md`](./CLAUDE.md) for the full authoring guide.
 
 ## Claude Code integration
 
-This workspace ships with Claude Code skills preconfigured under `.claude/skills/` and `.agents/skills/`. Ask Claude Code to "make slides about X" and the `create-slide` skill takes over. Use `apply-comments` to iterate via inspector-style markers inside your source.
+The demo links `.claude/skills/` and `.agents/skills/` to the [framework skills](../../packages/core/skills/). On Windows checkouts without Git symlinks, read the linked guides at their source. Ask Claude Code to "make slides about X" and the `create-slide` skill takes over. Use `apply-comments` to iterate via inspector-style markers inside your source.
 
 ## Config
 

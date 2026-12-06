@@ -2,13 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ActivityEvent } from '../../../pptd/activity';
-import {
-  AgentEvidenceRows,
-  latestClientReport,
-  mergeActivityEvents,
-  mergeReportEvidence,
-  recentClientReports,
-} from './agent-report-evidence';
+import { AgentEvidenceRows, AgentReportEvidence } from './agent-report-evidence';
 
 function event(
   sequence: number,
@@ -32,17 +26,22 @@ function event(
 
 describe('Agent setup observed report', () => {
   it('keeps multiple assistant sessions visible and never upgrades reports into presence', () => {
-    const first = { ...event(1, 'client'), actor: 'Claude', sessionId: 'one' };
+    const first = {
+      ...event(1, 'client'),
+      actor: 'Claude',
+      sessionId: 'one',
+      summary: 'Older report',
+    };
     const newer = { ...first, sequence: 4, summary: 'Updated report' };
     const second = { ...event(2, 'client'), actor: 'DeepSeek', sessionId: 'two' };
     const another = { ...event(3, 'client'), actor: 'Claude', sessionId: 'three' };
     const events = [first, newer, second, another, event(5, 'writer'), event(6, 'client', 'other')];
-    expect(recentClientReports(events, 'test-project')).toEqual([newer, another, second]);
-    expect(mergeActivityEvents([newer], [first, newer], 'test-project')).toEqual([newer, first]);
     const html = renderToStaticMarkup(
       createElement(AgentEvidenceRows, { events, deckId: 'test-project' }),
     );
     expect(html).toContain('DeepSeek');
+    expect(html).toContain('Updated report');
+    expect(html).not.toContain('Older report');
     expect(html.match(/data-hd-client-report/g)).toHaveLength(3);
     expect(html).toContain('Reported: running');
     expect(html).toContain('not a live connection or execution check');
@@ -84,36 +83,47 @@ describe('Agent setup observed report', () => {
     expect(unavailable).not.toContain('No saved change recorded yet');
   });
 
-  it('never treats a writer receipt or another Project report as a client connection observation', () => {
-    expect(
-      latestClientReport(
-        [event(30, 'writer'), event(40, 'client', 'other-project')],
-        'test-project',
-      ),
-    ).toBeNull();
-    const report = event(20, 'client');
-    expect(
-      latestClientReport(
-        [event(30, 'writer'), report, event(40, 'client', 'other-project')],
-        'test-project',
-      ),
-    ).toBe(report);
+  const panel = (events: ActivityEvent[] | null, deckId: string, error: string | null = null) =>
+    renderToStaticMarkup(
+      createElement(AgentReportEvidence, {
+        deckId: 'test-project',
+        activity: {
+          snapshot: events
+            ? { deckId, events, epoch: 'test-epoch', sequence: 40, retainedLimit: 300 }
+            : null,
+          connected: error === null,
+          error,
+          refresh: () => {},
+        },
+      }),
+    );
+
+  it('does not show another Project’s snapshot while the current Project loads', () => {
+    const html = panel([event(40, 'client', 'other-project')], 'other-project', 'Other error');
+    expect(html).toContain('Reading recent client reports');
+    expect(html).not.toContain('Explicit report');
+    expect(html).not.toContain('Other error');
   });
-  it('retains the newer event when an older initial read completes after the stream, without mutating inputs', () => {
-    const newer = event(20, 'client');
-    const older = event(10, 'client');
-    const events = [older, newer];
-    expect(latestClientReport(events, 'test-project')).toBe(newer);
-    expect(events).toEqual([older, newer]);
+
+  it('keeps shared saved changes and current reports distinct', () => {
+    const older = { ...event(10, 'client'), summary: 'Older report' };
+    const newer = { ...event(20, 'client'), summary: 'Newer report' };
+    const saved = { ...event(30, 'writer'), operationId: 'writer-only-receipt' };
+    const events = [older, saved, newer];
+    const html = panel(events, 'test-project');
+    expect(html).toContain('Newer report');
+    expect(html).not.toContain('Older report');
+    expect(html.match(/data-hd-client-report/g)).toHaveLength(1);
+    expect(events).toEqual([older, saved, newer]);
   });
-  it('distinguishes unreadable retained history from confirmed absence and retains observed reports', () => {
+
+  it('shows read errors without claiming reports are absent and keeps retained reports', () => {
     const error = 'The previous activity log could not be read.';
-    expect(mergeReportEvidence(null, [], 'test-project', error)).toEqual({ report: null, error });
-    const report = event(20, 'client');
-    const observed = mergeReportEvidence({ report }, [], 'test-project', error);
-    expect(observed).toEqual({ report, error });
-    expect(mergeReportEvidence(observed, [event(30, 'writer')], 'test-project')).toEqual(observed);
-    expect(mergeReportEvidence(observed, [], 'test-project', null)).toEqual({ report });
-    expect(mergeReportEvidence(null, [], 'test-project', null)).toEqual({ report: null });
+    const unavailable = panel(null, 'test-project', error);
+    expect(unavailable).toContain(error);
+    expect(unavailable).not.toContain('Reading recent client reports');
+    expect(unavailable).not.toContain('No client report recorded yet');
+    expect(unavailable).not.toContain('No saved change recorded yet');
+    expect(panel([event(20, 'client')], 'test-project', error)).toContain('Explicit report');
   });
 });

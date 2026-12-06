@@ -1,0 +1,195 @@
+/* Host chrome only. Keep real brush colors, rendering and layer compositing in Klecks. */
+:root[data-hd-paint-theme] {
+  --ui-bg-color: var(--hd-paint-background);
+  --ui-bg-dark: var(--hd-paint-background);
+  --body-bg-color: var(--hd-paint-muted);
+  --active-highlight-color: var(--hd-paint-primary);
+}
+:root[data-hd-paint-theme] .kl-toolspace {
+  background: var(--hd-paint-background);
+  color: var(--hd-paint-foreground);
+  border-color: var(--hd-paint-border);
+  font:
+    13px / 1.35 system-ui,
+    sans-serif;
+}
+.hd-paint-inspector-title,
+.hd-paint-inspector-group {
+  margin: 0;
+  padding: 7px 12px;
+  background: var(--hd-paint-background, inherit);
+  color: var(--hd-paint-foreground, inherit);
+  font:
+    600 12px / 1.4 system-ui,
+    sans-serif;
+}
+:root[data-hd-paint-theme] .kl-toolspace-row:has(> .hd-paint-inspector-title) {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto 30px 30px;
+  align-items: center;
+}
+:root[data-hd-paint-theme]
+  .kl-toolspace-row:has(> .hd-paint-inspector-title)
+  > .toolspace-row-button {
+  width: 100% !important;
+  min-height: 28px;
+}
+.hd-paint-inspector-group {
+  color: var(--hd-paint-muted-foreground, inherit);
+}
+:root[data-hd-paint-theme] .kl-toolspace-row {
+  background: none;
+  box-shadow: 0 1px var(--hd-paint-border);
+  min-height: 34px;
+}
+:root[data-hd-paint-theme] .kl-toolspace .toolspace-row-button,
+:root[data-hd-paint-theme] .kl-toolspace .tabrow__tab {
+  color: var(--hd-paint-foreground);
+  border-radius: 5px;
+}
+:root[data-hd-paint-theme] .kl-toolspace .tabrow {
+  background: transparent;
+  border-color: var(--hd-paint-border);
+  box-shadow: 0 1px var(--hd-paint-border);
+}
+:root[data-hd-paint-theme] .kl-toolspace .tabrow__tab--opened,
+:root[data-hd-paint-theme] .kl-toolspace .tabrow__tab--opened-accented,
+:root[data-hd-paint-theme] .kl-toolspace .toolspace-row-button-activated {
+  background: var(--hd-paint-muted);
+  box-shadow: inset 0 -2px var(--hd-paint-primary);
+}
+:root[data-hd-paint-theme] .kl-toolspace .kl-layer-preview {
+  color: var(--hd-paint-muted-foreground);
+  border-color: var(--hd-paint-border);
+}
+:root[data-hd-paint-theme] #paint-reference-visible {
+  accent-color: var(--hd-paint-primary);
+}
+:root[data-hd-paint-theme] {
+  background: var(--hd-paint-muted);
+  color: var(--hd-paint-foreground);
+}
+:root[data-hd-paint-theme] .kl-toolspace .toolspace-row-button__submit {
+  border-radius: 5px;
+  min-height: 25px;
+  padding: 0 8px;
+  white-space: nowrap;
+  background: var(--hd-paint-primary);
+  color: var(--hd-paint-primary-foreground);
+}
+:root[data-hd-paint-theme] .kl-toolspace .toolspace-row-button__submit:hover {
+  background: color-mix(in srgb, var(--hd-paint-primary) 91%, var(--hd-paint-primary-foreground));
+}
+/* Keep pinned controls and hit targets; replace their decorative chrome. */
+:root[data-hd-paint-theme] .kl-toolspace-row:has(.kl-tool-row-border-right) {
+  height: 34px !important;
+  min-height: 34px;
+}
+:root[data-hd-paint-theme] .kl-toolspace .hd-paint-tool-tabs {
+  height: 32px !important;
+  min-height: 32px;
+  padding: 0 4px;
+}
+:root[data-hd-paint-theme] .hd-paint-tool-tabs .tabrow__tab[data-hd-text-tab] {
+  position: relative;
+  min-width: 60px !important;
+  background-image: none !important;
+}
+:root[data-hd-paint-theme]
+  .hd-paint-tool-tabs
+  .tabrow__tab[data-hd-text-tab]
+  > :not(.hd-paint-tab-label) {
+  display: none !important;
+}
+.hd-paint-tab-label {
+  position: absolute;
+  inset: 0;
+  justify-content: center;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 5px;
+  font:
+    600 12px / 1 system-ui,
+    sans-serif;
+}
+:root[data-hd-paint-theme] .kl-toolspace .tabrow__tab__rounding-left,
+:root[data-hd-paint-theme] .kl-toolspace .tabrow__tab__rounding-right {
+  display: none !important;
+}
+:root[data-hd-paint-theme] .kl-toolspace .slider-wrapper,
+:root[data-hd-paint-theme] .kl-toolspace .kl-select {
+  background: var(--hd-paint-background);
+  color: var(--hd-paint-foreground);
+  text-shadow: none;
+  box-shadow: inset 0 0 0 1px var(--hd-paint-border);
+  border-radius: 5px;
+}
+:root[data-hd-paint-theme] .kl-toolspace .slider-inner {
+  background: color-mix(in srgb, var(--hd-paint-foreground) 12%, var(--hd-paint-muted));
+  box-shadow: none;
+}
+:root[data-hd-paint-theme] .kl-toolspace .slider-wrapper--active,
+:root[data-hd-paint-theme] .kl-toolspace .slider-wrapper:focus-within,
+:root[data-hd-paint-theme] .kl-toolspace .kl-select:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--hd-paint-primary);
+}
+:root[data-hd-paint-theme] .kl-toolspace .kl-layer {
+  background: var(--hd-paint-background);
+  border-color: var(--hd-paint-border);
+  border-radius: 5px;
+}
+:root[data-hd-paint-theme] .kl-toolspace .kl-layer--selected {
+  background: var(--hd-paint-muted);
+  border-color: var(--hd-paint-primary);
+}
+:root[data-hd-paint-theme] .kl-toolspace .kl-layer__label,
+:root[data-hd-paint-theme] .kl-toolspace .kl-layer__opacity-label {
+  color: var(--hd-paint-foreground);
+}
+:root[data-hd-paint-theme] .kl-toolspace .slider-wrapper > :not(.slider-inner) {
+  font-size: 12px !important;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+/* Host material outside the project; preserve pigment and document pixels. */
+:root[data-hd-paint-appearance="glass"] {
+  --hd-paint-surface: var(--hd-paint-at-palette, var(--hd-paint-background));
+  --hd-paint-border: var(--hd-paint-at-line, var(--hd-paint-muted));
+  background: transparent;
+  --body-bg-color: transparent;
+}
+:root[data-hd-paint-appearance="glass"] .kl-toolspace {
+  background:
+    linear-gradient(
+      155deg,
+      color-mix(in srgb, var(--hd-paint-foreground) 5%, transparent),
+      transparent 35%
+    ),
+    var(--hd-paint-surface);
+  box-shadow: inset 1px 0 var(--hd-paint-border);
+}
+:root[data-hd-paint-appearance="glass"] .hd-paint-inspector-title,
+:root[data-hd-paint-appearance="glass"] .hd-paint-inspector-group {
+  background: transparent;
+}
+
+:root[data-hd-paint-theme] .hd-paint-slide-surface {
+  background: none !important;
+}
+
+:root[data-hd-paint-theme="dark"] {
+  color-scheme: dark;
+}
+:root[data-hd-paint-theme="light"] {
+  color-scheme: light;
+}
+
+/* Chromium may supply an opaque dark iframe base even for transparent viewports. */
+:root[data-hd-paint-appearance="glass"][data-hd-paint-theme="dark"] .hd-paint-slide-surface {
+  background: radial-gradient(
+    ellipse at 47% 30%,
+    color-mix(in srgb, var(--hd-paint-at-palette) 77%, #5d7897),
+    color-mix(in srgb, var(--hd-paint-at-palette) 86%, #182c43)
+  ) !important;
+}

@@ -7,10 +7,14 @@ import { ProjectActivity } from '../../pptd/activity.ts';
 import { importImage } from '../../pptd/asset-import.ts';
 import { type AssetLibraryOptions, readAssetLibrary } from '../../pptd/asset-library.ts';
 import { AssetPreviewManager } from '../../pptd/asset-preview.ts';
-import { discoveryPath, runtimeRoot, type SessionDiscovery } from '../../pptd/client.ts';
+import { HuandengClient, runtimeRoot, type SessionDiscovery } from '../../pptd/client.ts';
+import { startCompanion } from '../../pptd/companion.ts';
+import { readCompanionDesktopProfile } from '../../pptd/companion-desktop-profile.ts';
+import { readSlidePreviewReceipt } from '../../pptd/companion-preview.ts';
 import type { DesignAuditOptions } from '../../pptd/design-audit.ts';
 import { readSlideDesignAudit } from '../../pptd/design-audit-assets.ts';
 import { readProjectAsset } from '../../pptd/export-environment.ts';
+import { convertMp4ToGif } from '../../pptd/gif-conversion';
 import {
   checkpoint,
   recordCheckpoint,
@@ -18,6 +22,11 @@ import {
   registerCheckpointRoot,
 } from '../../pptd/git.ts';
 import { json, readBody } from '../../pptd/http.ts';
+import {
+  LiveDrawingSession,
+  liveDrawingElements,
+  readLiveDrawingWrite,
+} from '../../pptd/live-drawing';
 import { recognizeLocalFigure } from '../../pptd/local-figure-tool.ts';
 import { presentationSnapshot } from '../../pptd/presentation-snapshot.ts';
 import { readProjectFileImage, readProjectFilePreview } from '../../pptd/project-file-preview.ts';
@@ -25,20 +34,26 @@ import { readStoryBriefing } from '../../pptd/project-insights.ts';
 import { readProjectModel, resolvePresentation } from '../../pptd/project-model.ts';
 import { readProjectTree } from '../../pptd/project-tree.ts';
 import { ProposalInbox } from '../../pptd/proposal-inbox.ts';
+import { readRasterArt, saveRasterArt } from '../../pptd/raster-art.ts';
+import { parseRenderScope } from '../../pptd/render-scope.ts';
 import { ExportManager } from '../../pptd/runtime-export.ts';
 import { type ResourceRequest, SessionAuthority } from '../../pptd/session-authority.ts';
+import { discoveryPath } from '../../pptd/session-files.cjs';
 import type { SnapshotCursor } from '../../pptd/snapshot-delta.ts';
 import { openPptdStore } from '../../pptd/store.ts';
 import { recordStory, type StoryRecordRequest } from '../../pptd/story.ts';
 import {
   type CreatePageCheckpointRequest,
+  type CreateProjectCheckpointsRequest,
   PptdError,
   type TransactionRequest,
 } from '../../pptd/types.ts';
+import { importVideo } from '../../pptd/video-import';
 import type { VideoExportOptions } from '../../pptd/video-plan.ts';
 import type { ApiContext } from './context.ts';
 
 export interface PptdRouteHost {
+  desktopCompanionAssets?: string;
   middlewares: {
     use(handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => unknown): unknown;
   };
@@ -60,10 +75,17 @@ export async function closePptdServer(server: PptdRouteHost) {
   await shutdowns.get(server.middlewares)?.();
 }
 
+function expectedExportVersion(value: unknown): string | null | undefined {
+  if (value !== undefined && value !== null && typeof value !== 'string')
+    throw new PptdError('INVALID_REQUEST', 'expectedVersionId must be a string or null.');
+  return value;
+}
+
 export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContext) {
   const entry = process.env.HUANDENG_DECK;
   if (!entry) return;
-  const root = path.dirname(await fs.realpath(entry));
+  const canonicalEntry = await fs.realpath(entry);
+  const root = path.dirname(canonicalEntry);
   await registerCheckpointRoot(root);
   const store = await openPptdStore({
     entryPath: entry,
@@ -103,6 +125,12 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
   );
   const clients = new Set<ServerResponse>();
   const activityClients = new Set<ServerResponse>();
+  const liveDrawingClients = new Set<ServerResponse>();
+  const drawing = new LiveDrawingSession(randomUUID);
+  const shareDrawing = () => {
+    const message = `event: drawing\ndata: ${JSON.stringify(drawing.read())}\n\n`;
+    for (const client of liveDrawingClients) client.write(message);
+  };
   const unsubscribeActivity = activity.subscribe((event) => {
     const data = `event: activity\ndata: ${JSON.stringify(event)}\n\n`;
     for (const client of activityClients) {
@@ -152,6 +180,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
   const heartbeat = setInterval(() => {
     for (const client of clients) client.write(': heartbeat\n\n');
     for (const client of activityClients) client.write(': heartbeat\n\n');
+    shareDrawing();
   }, 20000);
   heartbeat.unref();
   try {
@@ -195,23 +224,58 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
     if (!address || typeof address === 'string') throw new Error('Server is not listening.');
     return `http://127.0.0.1:${address.port}`;
   };
-  server.httpServer?.once('listening', async () => {
-    const snapshot = await store.getSnapshot();
-    const file = await discoveryPath(entry);
-    await fs.mkdir(path.dirname(file), { recursive: true });
+  let publishingSession: Promise<string> | undefined;
+  const publishSession = async () => {
+    const url = addressUrl();
+    // Preserve the established writer path for older local clients. Readers have their own leases.
+    const file = discoveryPath(canonicalEntry, initial.writable ? undefined : url);
+    await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     const record: SessionDiscovery = {
-      entry,
-      url: addressUrl(),
+      entry: canonicalEntry,
+      url,
       pid: process.pid,
-      epoch: snapshot.epoch,
+      epoch: initial.epoch,
       protocol: 2,
       agentToken: authority.agentToken,
       launcherToken: authority.launcherToken,
     };
-    const temporary = `${file}.${process.pid}.tmp`;
-    await fs.writeFile(temporary, JSON.stringify(record), { mode: 0o600 });
-    await fs.rename(temporary, file);
+    const temporary = `${file}.${initial.epoch}.tmp`;
+    try {
+      await fs.writeFile(temporary, JSON.stringify(record), { mode: 0o600, flag: 'wx' });
+      await fs.rename(temporary, file);
+    } finally {
+      await fs.rm(temporary, { force: true }).catch(() => {});
+    }
+    return file;
+  };
+  server.httpServer?.once('listening', () => {
+    publishingSession = publishSession();
+    void publishingSession.catch((error: unknown) => {
+      server.config.logger.error(`Huandeng session discovery: ${String(error)}`);
+    });
   });
+  const privateProfile = await readCompanionDesktopProfile(
+    server.desktopCompanionAssets ? process.env.HUANDENG_COMPANION_PRIVATE_PROFILE : undefined,
+    root,
+  );
+  const privateConfigured = privateProfile.state;
+  let companionMode: 'local' | 'private' = 'local';
+  let companion: Awaited<ReturnType<typeof startCompanion>> | undefined;
+  let startingCompanion: Promise<Awaited<ReturnType<typeof startCompanion>>> | undefined;
+  const companionStatus = () =>
+    companion
+      ? {
+          running: true,
+          mode: companionMode,
+          privateConfigured,
+          origin: companion.origin,
+          pageId: companion.scope.pageId,
+          pageLabel:
+            store.getSnapshot().pages.find((p) => p.pageId === companion?.scope.pageId)
+              ?.shortCode ?? undefined,
+          paired: companion.activeCount(),
+        }
+      : { running: false, paired: 0, privateConfigured };
   let closing: Promise<void> | undefined;
   const close = () =>
     (closing ??= (async () => {
@@ -223,15 +287,19 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       unsubscribeActivity();
       for (const client of clients) client.end();
       for (const client of activityClients) client.end();
+      for (const client of liveDrawingClients) client.end();
+      await startingCompanion?.catch(() => undefined);
+      await companion?.stop();
       await exports.dispose();
       await assetPreviews.dispose();
-      await store.close();
       await activity.close();
       await (async () => {
-        const file = await discoveryPath(entry);
+        const file = await publishingSession;
+        if (!file) return;
         const record: SessionDiscovery = JSON.parse(await fs.readFile(file, 'utf8'));
-        if (record.pid === process.pid) await fs.rm(file);
+        if (record.epoch === initial.epoch) await fs.rm(file);
       })().catch(() => {});
+      await store.close();
     })());
   shutdowns.set(server.middlewares, close);
   server.httpServer?.once('close', () => {
@@ -305,6 +373,135 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       }
       if (method !== 'GET' && method !== 'POST')
         return json(res, 405, { code: 'METHOD_NOT_ALLOWED', message: 'Use GET or POST.' });
+      if (route.startsWith('/companion/')) {
+        if (capability?.role !== 'ui' || !server.desktopCompanionAssets)
+          return json(res, 403, {
+            code: 'UI_APPROVAL_REQUIRED',
+            message: 'Manage tablet pairing from HUANDENG Editor on Windows.',
+          });
+        if (method === 'GET' && route === '/companion/status')
+          return json(res, 200, companionStatus());
+        if (method !== 'POST') return json(res, 405, { code: 'METHOD_NOT_ALLOWED' });
+        if (route === '/companion/stop') {
+          if (startingCompanion)
+            throw new PptdError('INVALID_REQUEST', 'Pairing is still starting.');
+          await companion?.stop();
+          companion = undefined;
+          return json(res, 200, companionStatus());
+        }
+        if (route !== '/companion/start' && route !== '/companion/invite')
+          return json(res, 404, { code: 'TARGET_NOT_FOUND' });
+        const request = (await readBody(req, 4096)) as Record<string, unknown> | null;
+        const scope = parseRenderScope(request);
+        if (
+          Object.keys(request ?? {}).some(
+            (key) => !['deckId', 'pageId', 'pageRevision', 'renderRevision', 'mode'].includes(key),
+          )
+        )
+          throw new PptdError(
+            'INVALID_REQUEST',
+            'Only a saved slide and a pairing mode may be selected.',
+          );
+        const mode = request?.mode ?? 'local';
+        if (mode !== 'local' && mode !== 'private')
+          throw new PptdError('INVALID_REQUEST', 'Invalid tablet pairing mode.');
+        if (route === '/companion/start' && mode === 'private' && privateProfile.state !== 'ready')
+          throw new PptdError('INVALID_REQUEST', 'Private tablet connection is not configured.');
+        if (closed || startingCompanion)
+          throw new PptdError('INVALID_REQUEST', 'Pairing is busy. Try again.');
+        if (route === '/companion/start') {
+          if (companion)
+            throw new PptdError('INVALID_REQUEST', 'Stop the current tablet session first.');
+          const writer = new HuandengClient(addressUrl(), authority.agentToken, initial.epoch);
+          const start = startCompanion(writer, scope.pageId, {
+            assets: server.desktopCompanionAssets,
+
+            paint: {
+              editorRoot: path.dirname(server.desktopCompanionAssets),
+              read: (approved) => readRasterArt(root, store, approved.pageId, undefined),
+              save: (approved, payload, stillPaired) =>
+                saveRasterArt(
+                  root,
+                  store,
+                  {
+                    pageId: approved.pageId,
+                    pageRevision: approved.pageRevision,
+                    requestId: payload.requestId,
+                    elementId: payload.elementId,
+                    png: payload.png,
+                    psd: payload.psd,
+                  },
+                  { renderRevision: approved.renderRevision, stillPaired },
+                ),
+              reference: async (approved) => {
+                const job = await exports.create(store.getSnapshot(), {
+                  format: 'png',
+                  previewScope: approved,
+                  companionNativeReference: true,
+                  serverUrl: addressUrl(),
+                });
+                return readSlidePreviewReceipt(writer, approved, job, 'native-only');
+              },
+            },
+
+            initialScope: scope,
+            ...(mode === 'private' && privateProfile.state === 'ready'
+              ? privateProfile.profile
+              : {}),
+          });
+          startingCompanion = start;
+          try {
+            const next = await start;
+            if (closed) {
+              await next.stop();
+              throw new PptdError('INVALID_REQUEST', 'The Project is closing.');
+            }
+            companion = next;
+            companionMode = mode;
+            void next.closed.then(() => {
+              if (companion === next) companion = undefined;
+            });
+            try {
+              const invitation = await next.issue(scope);
+              return json(res, 200, { ...companionStatus(), ...invitation });
+            } catch (error) {
+              await next.stop();
+              throw error;
+            }
+          } finally {
+            startingCompanion = undefined;
+          }
+        }
+        if (
+          !companion ||
+          companion.scope.pageId !== scope.pageId ||
+          companion.scope.deckId !== scope.deckId
+        )
+          throw new PptdError('TARGET_NOT_FOUND', 'The tablet session belongs to another slide.');
+        return json(res, 200, { ...companionStatus(), ...(await companion.issue(scope)) });
+      }
+      if (route === '/raster-art') {
+        if (capability?.role !== 'ui')
+          return json(res, 403, {
+            code: 'UI_APPROVAL_REQUIRED',
+            message: 'Open artwork through the Editor.',
+          });
+        if (method === 'GET')
+          return json(
+            res,
+            200,
+            await readRasterArt(
+              root,
+              store,
+              url.searchParams.get('pageId'),
+              url.searchParams.get('elementId'),
+            ),
+          );
+        const body = await readBody(req, 33 * 1024 * 1024);
+        if (!body || typeof body !== 'object' || Array.isArray(body))
+          throw new PptdError('INVALID_REQUEST', 'A JSON object is required.');
+        return json(res, 200, await saveRasterArt(root, store, body as Record<string, unknown>));
+      }
       const token = capability?.token ?? '';
       if (method === 'POST' && route === '/auth/capture' && capability)
         return json(res, 200, authority.createCaptureCapability());
@@ -536,6 +733,61 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
               : {}),
           }),
         );
+      if (route === '/live-drawing/events' && method === 'GET') {
+        if (capability?.role !== 'ui') return json(res, 403, { message: 'Editor only.' });
+        res.writeHead(200, { 'content-type': 'text/event-stream', connection: 'keep-alive' });
+        res.write(`event: drawing\ndata: ${JSON.stringify(drawing.read())}\n\n`);
+        liveDrawingClients.add(res);
+        req.on('close', () => liveDrawingClients.delete(res));
+        return;
+      }
+      if (route === '/live-drawing/stop' && method === 'POST') {
+        if (capability?.role !== 'ui') return json(res, 403, { message: 'Editor only.' });
+        const input = readLiveDrawingWrite(await readBody(req, 1024));
+        if (input.action !== 'cancel' || !drawing.stop(input.sessionId))
+          throw new PptdError('INVALID_REQUEST', 'This drawing has already ended.');
+        shareDrawing();
+        return json(res, 200, { cancelled: true });
+      }
+      if (route === '/live-drawing' && method === 'POST') {
+        if (capability?.role !== 'agent') return json(res, 403, { message: 'Agent only.' });
+        const input = readLiveDrawingWrite(await readBody(req, 16 * 1024));
+        const snap = store.getSnapshot();
+        if (!snap.writable) throw new PptdError('READ_ONLY', 'This project is read-only.');
+        const current = drawing.read();
+        const pageId = input.action === 'start' ? input.scope.pageId : current?.pageId;
+        const page = snap.pages.find((item) => item.pageId === pageId && item.state === 'active');
+        const draft = drawing.write(capability.token, input, page ?? null);
+        if (input.action === 'finish' && draft) {
+          try {
+            const elements = liveDrawingElements(draft, snap.size);
+            const receipt = await commit({
+              requestId: draft.sessionId,
+              deckId: snap.deckId,
+              actor: 'canvas-agent',
+              expected: { pages: { [draft.pageId]: draft.pageRevision } },
+              operations: elements.map((element) => ({
+                op: 'element.add' as const,
+                pageId: draft.pageId,
+                element,
+              })),
+            });
+            const message = `event: drawing-complete\ndata: ${JSON.stringify({ pageId: draft.pageId, operationId: receipt.operationId })}\n\n`;
+            for (const client of liveDrawingClients) client.write(message);
+            return json(res, 200, receipt);
+          } finally {
+            shareDrawing();
+          }
+        }
+        shareDrawing();
+        return json(
+          res,
+          200,
+          draft
+            ? { sessionId: draft.sessionId, strokeCount: draft.strokes.length }
+            : { cancelled: true },
+        );
+      }
       if (method === 'GET' && route === '/activity') return json(res, 200, activity.snapshot());
       if (method === 'GET' && route === '/activity/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', connection: 'keep-alive' });
@@ -568,20 +820,35 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       if (method === 'GET' && route === '/video/capabilities')
         return json(res, 200, await exports.videoCapabilities());
       if (method !== 'POST') return json(res, 404, { message: 'Unknown Huandeng endpoint.' });
+      if (route === '/assets/convert-gif' && capability?.role !== 'ui')
+        return json(res, 403, {
+          code: 'FORBIDDEN',
+          message: 'Only the local Editor may convert a video.',
+        });
       const body = (await readBody(
         req,
-        route === '/assets/import' ? 48 * 1024 * 1024 : 8 * 1024 * 1024,
+        route === '/assets/import-video'
+          ? 104 * 1024 * 1024
+          : route === '/assets/convert-gif'
+            ? 45 * 1024 * 1024
+            : route === '/assets/recognize-local-figure'
+              ? 13 * 1024 * 1024
+              : route === '/assets/import'
+                ? 48 * 1024 * 1024
+                : 8 * 1024 * 1024,
       )) as Record<string, unknown>;
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         throw new PptdError('INVALID_REQUEST', 'A JSON object is required.');
       }
+      const proposalAction = /^\/proposals\/([^/]+)\/(decision|subset)$/.exec(route);
+      if ((route === '/proposals' || proposalAction) && !initial.writable)
+        throw new PptdError('READ_ONLY', 'This project is read-only.');
       if (route === '/proposals')
         return json(
           res,
           201,
           await proposals.submit(body as Parameters<ProposalInbox['submit']>[0]),
         );
-      const proposalAction = /^\/proposals\/([^/]+)\/(decision|subset)$/.exec(route);
       if (proposalAction) {
         if (capability?.role !== 'ui')
           return json(res, 403, {
@@ -601,7 +868,10 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
             : await proposals.subset(id, body as Parameters<ProposalInbox['subset']>[1], true),
         );
       }
-      if (route === '/activity') return json(res, 200, await activity.report(body));
+      if (route === '/activity') {
+        if (!initial.writable) throw new PptdError('READ_ONLY', 'This project is read-only.');
+        return json(res, 200, await activity.report(body));
+      }
       if (route === '/video/cancel' || route === '/exports/cancel') {
         if (typeof body.jobId !== 'string')
           throw new PptdError('INVALID_REQUEST', 'jobId is required.');
@@ -613,6 +883,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
           'pageId',
           'occurrenceId',
           'includeHidden',
+          'includeCut',
           'resolution',
           'fps',
           'staticDurationMs',
@@ -622,7 +893,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
         if (forbidden.some((key) => body[key] !== undefined && body[key] !== null))
           throw new PptdError(
             'INVALID_REQUEST',
-            'Project ZIP always includes the entire Project. Omit slide, Presentation and video options.',
+            'Project ZIP includes the entire Project, including its Cut Desk work. Omit scope and video options.',
           );
         await store.refreshExternal();
         return json(
@@ -638,6 +909,8 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       if (route === '/video') {
         if (body.includeHidden !== undefined && typeof body.includeHidden !== 'boolean')
           throw new PptdError('INVALID_REQUEST', 'includeHidden must be a boolean.');
+        if (body.includeCut !== undefined && typeof body.includeCut !== 'boolean')
+          throw new PptdError('INVALID_REQUEST', 'includeCut must be a boolean.');
         if (
           body.presentationId !== undefined &&
           body.presentationId !== null &&
@@ -673,6 +946,8 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
                 .map((key) => [key, body[key]]),
             ) as VideoExportOptions),
             serverUrl: addressUrl(),
+            includeCut: body.includeCut === true,
+            expectedVersionId: expectedExportVersion(body.expectedVersionId),
             writeToProject: source.writable,
           }),
         );
@@ -702,6 +977,20 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
           desktopProtocol: 2,
         });
       }
+      if (route === '/assets/convert-gif') {
+        if (!store.getSnapshot().writable)
+          throw new PptdError('READ_ONLY', 'This project is read-only.');
+        return json(
+          res,
+          200,
+          await convertMp4ToGif(root, { name: body.name, base64: body.base64 }),
+        );
+      }
+      if (route === '/assets/import-video') {
+        if (!store.getSnapshot().writable)
+          throw new PptdError('READ_ONLY', 'This project is read-only.');
+        return json(res, 200, await importVideo(root, body));
+      }
       if (route === '/assets/recognize-local-figure') {
         if (!store.getSnapshot().writable)
           throw new PptdError('READ_ONLY', 'This project is read-only.');
@@ -714,6 +1003,12 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       }
       if (route === '/story' || route === '/frame')
         return json(res, 200, await recordStory(store, body as unknown as StoryRecordRequest));
+      if (route === '/checkpoints')
+        return json(
+          res,
+          200,
+          await store.createProjectCheckpoints(body as unknown as CreateProjectCheckpointsRequest),
+        );
       const checkpointRoute = /^\/pages\/([^/]+)\/checkpoints$/.exec(route);
       if (checkpointRoute)
         return json(
@@ -814,8 +1109,24 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
         return json(res, 200, selection);
       }
       if (route === '/render' || route === '/export') {
+        const previewScope =
+          body.previewScope === undefined ? undefined : parseRenderScope(body.previewScope);
+        if (
+          previewScope &&
+          (route !== '/render' ||
+            body.presentationId != null ||
+            body.includeCut === true ||
+            body.occurrenceId !== undefined ||
+            (body.pageId !== undefined && body.pageId !== previewScope.pageId))
+        )
+          throw new PptdError(
+            'INVALID_REQUEST',
+            'Render the exact saved main slide for a preview scope.',
+          );
         if (body.includeHidden !== undefined && typeof body.includeHidden !== 'boolean')
           throw new PptdError('INVALID_REQUEST', 'includeHidden must be a boolean.');
+        if (body.includeCut !== undefined && typeof body.includeCut !== 'boolean')
+          throw new PptdError('INVALID_REQUEST', 'includeCut must be a boolean.');
         await store.refreshExternal();
         if (
           body.presentationId !== undefined &&
@@ -836,9 +1147,12 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
           200,
           await exports.create(snapshot, {
             format: format as 'pptx' | 'pdf' | 'png',
+            previewScope,
             pageId: typeof body.pageId === 'string' ? body.pageId : undefined,
             occurrenceId: typeof body.occurrenceId === 'string' ? body.occurrenceId : undefined,
+            expectedVersionId: expectedExportVersion(body.expectedVersionId),
             includeHidden: body.includeHidden === true,
+            includeCut: body.includeCut === true,
             writeToProject: store.getSnapshot().writable,
             serverUrl: addressUrl(),
           }),

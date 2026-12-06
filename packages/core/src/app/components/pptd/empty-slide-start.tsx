@@ -23,7 +23,7 @@ export function EmptySlideStart({
     return null;
   return (
     <div
-      className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-4 py-2"
+      className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-transparent px-4 py-1"
       data-hd-empty-slide-start
     >
       <span className="mr-2 text-xs text-muted-foreground">{t('Start this slide')}</span>

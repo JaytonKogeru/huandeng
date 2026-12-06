@@ -66,7 +66,7 @@ function webpDimensions(bytes: Buffer): Dimensions {
   return dimensions;
 }
 
-function validatePng(bytes: Buffer): void {
+export function validatePng(bytes: Buffer): void {
   if (bytes.length < 45 || bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a') invalid();
   let offset = 8;
   let image = false;
@@ -340,6 +340,16 @@ export async function importImage(root: string, input: { name: unknown; base64: 
   if (!dimensions) invalid('The image dimensions could not be read.');
   if (format === 'jpeg' && [5, 6, 7, 8].includes(jpegOrientation(bytes)))
     dimensions = { width: dimensions.height, height: dimensions.width };
+  const asset = await persistImportedAsset(root, bytes, extension);
+  return {
+    ...asset,
+    name: path.basename(input.name.replace(/\\/g, '/')),
+    width: dimensions.width,
+    height: dimensions.height,
+  };
+}
+
+export async function persistImportedAsset(root: string, bytes: Buffer, extension: string) {
   const revision = hashBytes(bytes);
   const relativePath = `media/imported/${revision.slice(7)}.${extension}`;
   const destination = await resolveProjectPath(root, relativePath);
@@ -349,7 +359,7 @@ export async function importImage(root: string, input: { name: unknown; base64: 
     if (hashBytes(existing) !== revision)
       throw new PptdError(
         'INVALID_DOCUMENT',
-        'An imported image with this hash has changed on disk.',
+        'An imported asset with this hash has changed on disk.',
       );
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
@@ -369,18 +379,12 @@ export async function importImage(root: string, input: { name: unknown; base64: 
         if (hashBytes(await fs.readFile(destination)) !== revision)
           throw new PptdError(
             'INVALID_DOCUMENT',
-            'An imported image with this hash has changed on disk.',
+            'An imported asset with this hash has changed on disk.',
           );
       }
     } finally {
       await fs.rm(temporary, { force: true });
     }
   }
-  return {
-    path: relativePath,
-    name: path.basename(input.name.replace(/\\/g, '/')),
-    revision,
-    width: dimensions.width,
-    height: dimensions.height,
-  };
+  return { path: relativePath, revision };
 }

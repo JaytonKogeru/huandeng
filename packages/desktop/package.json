@@ -38,6 +38,8 @@
     "launch-request.cjs",
     "workspace-shell.html",
     "workspace-shell.css",
+    "atelier-shell.css",
+    "atelier-selection-shell.js",
     "workspace-shell.js",
     "publisher.cjs",
     "publish-hidden.vbs",

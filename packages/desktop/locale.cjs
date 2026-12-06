@@ -58,6 +58,10 @@ const english = {
     'Independent slides. Evolving stories.\n\nHUANDENG Story records intent.\nHUANDENG Plugin connects external Agents.',
   关闭: 'Close',
   只读: 'Read-only',
+  '当前无法进入编辑模式。要以只读方式打开吗？':
+    'Editing is unavailable for this project. Open it read-only?',
+  以只读方式打开: 'Open read-only',
+  取消: 'Cancel',
   操作未完成: 'The operation did not complete',
   返回编辑器: 'Back to editor',
   '页面尚未确认保存完成。请检查未保存的修改或冲突，然后再试。':

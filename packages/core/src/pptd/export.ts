@@ -40,6 +40,7 @@ import type {
   PptdElement,
   Revision,
 } from './types';
+import { videoPoster, videoPosterWarnings } from './video-element';
 
 export interface ExportAsset {
   bytes: Uint8Array;
@@ -201,6 +202,7 @@ export function createExportReport(
     assets: [],
     fonts: [],
     diagnostics: [
+      ...videoPosterWarnings(snapshot.pages),
       ...snapshot.diagnostics.map((diagnostic) => ({ ...diagnostic })),
       ...snapshot.pages
         .filter((page) => page.state === 'active' && page.data.timeline != null)
@@ -420,9 +422,11 @@ function lineXml(element: PptdElement, color: ColorResolver): string {
   const viewBox = Array.isArray(element.viewBox) ? element.viewBox : [];
   const width = exportNumber(viewBox[0], 1, 'line.viewBox.width');
   const height = exportNumber(viewBox[1], 1, 'line.viewBox.height');
+  const outlinedInk = element.inkStroke === true && typeof element.inkOutline === 'string';
+  const geometry = outlinedInk ? element.inkOutline : element.points;
   const points =
-    typeof element.points === 'string'
-      ? element.points
+    typeof geometry === 'string'
+      ? geometry
           .trim()
           .split(/\s+/)
           .map((point) => point.split(',').map(Number))
@@ -432,6 +436,9 @@ function lineXml(element: PptdElement, color: ColorResolver): string {
     height <= 0 ||
     !(
       points.length === 2 ||
+      (element.inkStroke === true &&
+        element.curve === undefined &&
+        points.length >= (outlinedInk ? 3 : 2)) ||
       (element.curve === 'smooth' && (points.length === 3 || points.length === 4))
     ) ||
     points.some(
@@ -467,15 +474,22 @@ function lineXml(element: PptdElement, color: ColorResolver): string {
   const point = ([x, y]: number[]) =>
     `<a:pt x="${Math.round((x / width) * w)}" y="${Math.round((y / height) * h)}"/>`;
   const segment =
-    points.length === 2
-      ? `<a:lnTo>${point(points[1])}</a:lnTo>`
-      : points.length === 3
-        ? `<a:quadBezTo>${point(points[1])}${point(points[2])}</a:quadBezTo>`
-        : `<a:cubicBezTo>${point(points[1])}${point(points[2])}${point(points[3])}</a:cubicBezTo>`;
-  const path = `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${w}" h="${h}" fill="none"><a:moveTo>${point(points[0])}</a:moveTo>${segment}</a:path></a:pathLst></a:custGeom>`;
+    element.inkStroke === true && element.curve === undefined
+      ? points
+          .slice(1)
+          .map((p) => `<a:lnTo>${point(p)}</a:lnTo>`)
+          .join('')
+      : points.length === 2
+        ? `<a:lnTo>${point(points[1])}</a:lnTo>`
+        : points.length === 3
+          ? `<a:quadBezTo>${point(points[1])}${point(points[2])}</a:quadBezTo>`
+          : `<a:cubicBezTo>${point(points[1])}${point(points[2])}${point(points[3])}</a:cubicBezTo>`;
+  const path = `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${w}" h="${h}" fill="${outlinedInk ? 'norm' : 'none'}"><a:moveTo>${point(points[0])}</a:moveTo>${segment}${outlinedInk ? '<a:close/>' : ''}</a:path></a:pathLst></a:custGeom>`;
   const stroke = border
     ? `<a:ln w="${Math.round(border.width * 6350)}" cap="${element.curve === 'sharp' ? 'flat' : 'rnd'}"><a:solidFill>${colorXml(border.color)}</a:solidFill>${border.dash === 'solid' ? '' : `<a:prstDash val="${border.dash}"/>`}<a:headEnd type="${arrowType(arrow[0])}"/><a:tailEnd type="${arrowType(arrow[1])}"/></a:ln>`
     : '<a:ln><a:noFill/></a:ln>';
+  if (outlinedInk && border)
+    return `${path}<a:solidFill>${colorXml(border.color)}</a:solidFill><a:ln><a:noFill/></a:ln>`;
   return `${path}<a:noFill/>${stroke}`;
 }
 
@@ -1021,12 +1035,20 @@ export async function buildPptdPptx(
           slide.nodes.push(placeholder);
           entries.set(name, { element, line });
           addElementReport(report, page, element, 'native', 'EDITABLE_LINE');
-        } else if (element.elementType === 'image') {
-          const result = await picture(page, element, name, color);
+        } else if (element.elementType === 'image' || element.elementType === 'video') {
+          const imageElement = element.elementType === 'video' ? videoPoster(element) : element;
+          const result = await picture(page, imageElement, name, color);
           slide.nodes.push(...result.nodes);
-          entries.set(name, { element });
-          entries.set(`${name}-border`, { element });
-          addElementReport(report, page, element, 'image', 'ORIGINAL_ASSET', result.asset);
+          entries.set(name, { element: imageElement });
+          entries.set(`${name}-border`, { element: imageElement });
+          addElementReport(
+            report,
+            page,
+            element,
+            'image',
+            element.elementType === 'video' ? 'VIDEO_POSTER_ONLY' : 'ORIGINAL_ASSET',
+            result.asset,
+          );
         } else {
           throw new ExportFeatureError(
             'UNSUPPORTED_OBJECT',

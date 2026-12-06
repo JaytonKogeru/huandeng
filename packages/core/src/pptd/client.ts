@@ -1,9 +1,12 @@
-import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { resolveProjectEntry } from './project-entry.cjs';
+import {
+  discoveryFiles,
+  loopbackOrigin,
+  projectKey,
+  readDiscoveryRecord,
+} from './session-files.cjs';
 import type {
   DeckSnapshot,
   TransactionPreview,
@@ -11,21 +14,14 @@ import type {
   TransactionResult,
 } from './types.ts';
 
-export function runtimeRoot(): string {
-  return (
-    process.env.HUANDENG_RUNTIME_DIR ??
-    path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), '.local', 'state'), 'Huandeng')
-  );
-}
+export { runtimeRoot } from './session-files.cjs';
 
-export async function discoveryPath(entryPath: string): Promise<string> {
-  const canonical = await resolveProjectEntry(entryPath);
-  const normalized = process.platform === 'win32' ? canonical.toLowerCase() : canonical;
-  return path.join(
-    runtimeRoot(),
-    'sessions',
-    `${createHash('sha256').update(normalized).digest('hex')}.json`,
-  );
+export function queryPath(endpoint: string, options: Record<string, unknown>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined && value !== null) params.set(key, String(value));
+  }
+  return `${endpoint}${params.size ? `?${params}` : ''}`;
 }
 
 export interface SessionDiscovery {
@@ -38,67 +34,61 @@ export interface SessionDiscovery {
   launcherToken: string;
 }
 
-export async function readSessionDiscovery(options: {
-  entry?: string;
-  url?: string;
-}): Promise<SessionDiscovery> {
+type SessionTarget = { entry?: string; url?: string };
+type SessionQuery = SessionTarget & { includeReaders?: boolean };
+
+async function withSessionRecord<T>(
+  options: SessionQuery,
+  accept: (record: SessionDiscovery, entry?: string) => T | Promise<T>,
+): Promise<T> {
   const entry = options.entry ? await resolveProjectEntry(options.entry) : undefined;
+  const url = options.url ? loopbackOrigin(options.url) : undefined;
+  let rejected: unknown;
   for (let attempt = 0; attempt < 40; attempt++) {
-    const files = entry
-      ? [await discoveryPath(entry)]
-      : (await fs.readdir(path.join(runtimeRoot(), 'sessions')).catch(() => []))
-          .filter((file) => file.endsWith('.json'))
-          .slice(0, 64)
-          .map((file) => path.join(runtimeRoot(), 'sessions', file));
-    for (const file of files) {
+    for (const file of await discoveryFiles({
+      entry,
+      url,
+      includeReaders: options.includeReaders,
+    })) {
+      let record: SessionDiscovery;
       try {
-        const stats = await fs.stat(file);
-        if (
-          !stats.isFile() ||
-          stats.size > 262144 ||
-          (process.platform !== 'win32' && stats.mode & 0o077)
-        )
-          continue;
-        const record = JSON.parse(await fs.readFile(file, 'utf8')) as SessionDiscovery;
+        record = (await readDiscoveryRecord(file)) as SessionDiscovery;
         if (
           record.protocol !== 2 ||
+          typeof record.epoch !== 'string' ||
           !record.epoch ||
           !Number.isSafeInteger(record.pid) ||
           record.pid <= 0 ||
           typeof record.agentToken !== 'string' ||
           typeof record.launcherToken !== 'string' ||
           !/^[A-Za-z0-9_-]{43}$/.test(record.agentToken) ||
-          !/^[A-Za-z0-9_-]{43}$/.test(record.launcherToken)
+          !/^[A-Za-z0-9_-]{43}$/.test(record.launcherToken) ||
+          (url && loopbackOrigin(record.url) !== url)
         )
           continue;
-        const local = new URL(record.url);
-        if (
-          local.protocol !== 'http:' ||
-          !['127.0.0.1', 'localhost', '[::1]'].includes(local.hostname) ||
-          local.username ||
-          local.password ||
-          local.search ||
-          local.hash ||
-          !['', '/'].includes(local.pathname)
-        )
-          continue;
-        if (options.url && local.origin !== new URL(options.url).origin) continue;
-        if (entry) {
-          const actual = await fs.realpath(record.entry);
-          if (
-            (process.platform === 'win32' ? actual.toLowerCase() : actual) !==
-            (process.platform === 'win32' ? entry.toLowerCase() : entry)
-          )
-            continue;
-        }
-        return record;
-      } catch {}
+        loopbackOrigin(record.url);
+        if (entry && projectKey(await fs.realpath(record.entry)) !== projectKey(entry)) continue;
+      } catch {
+        continue;
+      }
+      try {
+        return await accept(record, entry);
+      } catch (error) {
+        rejected ??= error;
+      }
     }
+    if (rejected) break;
     await delay(25);
   }
+  if (url && rejected instanceof Error) throw rejected;
   throw new Error(
     'No authenticated local session for this Project. Open it in the current HUANDENG Editor.',
+    { cause: rejected },
   );
+}
+
+export function readSessionDiscovery(options: SessionQuery): Promise<SessionDiscovery> {
+  return withSessionRecord(options, (record) => record);
 }
 
 export class HuandengClient {
@@ -107,18 +97,7 @@ export class HuandengClient {
     private token = '',
     private epoch?: string,
   ) {
-    const parsed = new URL(url);
-    if (
-      parsed.protocol !== 'http:' ||
-      !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) ||
-      parsed.username ||
-      parsed.password ||
-      parsed.search ||
-      parsed.hash ||
-      !['', '/'].includes(parsed.pathname)
-    ) {
-      throw new Error('Huandeng connects only to a local loopback editor.');
-    }
+    loopbackOrigin(url);
   }
 
   async authorizationHeaders(): Promise<Record<string, string>> {
@@ -130,7 +109,7 @@ export class HuandengClient {
     return { 'x-huandeng-token': this.token };
   }
 
-  async request<T>(endpoint: string, body?: unknown): Promise<T> {
+  async request<T>(endpoint: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const response = await fetch(`${this.url.replace(/\/$/, '')}/__pptd${endpoint}`, {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
@@ -138,6 +117,7 @@ export class HuandengClient {
         ...(await this.authorizationHeaders()),
       },
       redirect: 'error',
+      signal,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const data = await response.json();
@@ -151,10 +131,10 @@ export class HuandengClient {
     return data as T;
   }
 
-  async session(): Promise<DeckSnapshot> {
+  async session(signal?: AbortSignal): Promise<DeckSnapshot> {
     const { sessionToken, ...snapshot } = await this.request<
       DeckSnapshot & { sessionToken: string }
-    >('/session');
+    >('/session', undefined, signal);
     this.token = sessionToken;
     if (this.epoch && this.epoch !== snapshot.epoch)
       throw new Error('The local writer restarted. Reconnect to the selected Project.');
@@ -172,23 +152,48 @@ export class HuandengClient {
   }
 }
 
-export async function connectClient(options: {
-  url?: string;
-  entry?: string;
-}): Promise<HuandengClient> {
-  const entry = options.entry ? await resolveProjectEntry(options.entry) : undefined;
-  if (!entry && !options.url)
-    throw new Error('Pass --entry path/to/deck.pptd or --url for the intended local Project.');
-  const record = await readSessionDiscovery({ entry, url: options.url });
+async function authenticateSession(record: SessionDiscovery, entry?: string) {
   const client = new HuandengClient(record.url, record.agentToken, record.epoch);
-  const snapshot = await client.session();
-  if (entry) {
-    const [requested, actual] = await Promise.all([
-      fs.realpath(entry),
-      fs.realpath(snapshot.entry),
-    ]);
-    if (requested !== actual)
-      throw new Error('The active session belongs to a different document.');
-  }
-  return client;
+  const snapshot = await client.session(AbortSignal.timeout(5000));
+  const actual = await fs.realpath(snapshot.entry);
+  if (projectKey(entry ?? (await fs.realpath(record.entry))) !== projectKey(actual))
+    throw new Error('The active session belongs to a different document.');
+  return {
+    client,
+    entry: actual,
+    epoch: record.epoch,
+    deckId: snapshot.deckId,
+    writable: snapshot.writable,
+  };
+}
+
+function connectSession(options: SessionTarget) {
+  if (!options.entry && !options.url)
+    throw new Error('Pass --entry path/to/deck.pptd or --url for the intended local Project.');
+  return withSessionRecord(options, authenticateSession);
+}
+
+export async function connectClient(options: SessionTarget): Promise<HuandengClient> {
+  return (await connectSession(options)).client;
+}
+
+export async function bindMcpClient(options: SessionTarget) {
+  const initial = await connectSession(options);
+  if (!options.entry || options.url || !initial.writable) return () => initial.client;
+  const target = { entry: initial.entry, includeReaders: false };
+  let current = initial;
+  return async () => {
+    const next = await withSessionRecord(target, (record, entry) =>
+      record.epoch === current.epoch && record.url === current.client.url
+        ? current
+        : authenticateSession(record, entry),
+    );
+    if (next.deckId !== initial.deckId || projectKey(next.entry) !== projectKey(initial.entry))
+      throw new Error(
+        'The Project identity changed. Reconnect explicitly to the intended Project.',
+      );
+    if (!next.writable) throw new Error('Open this Project in writable mode to resume the Agent.');
+    current = next;
+    return current.client;
+  };
 }

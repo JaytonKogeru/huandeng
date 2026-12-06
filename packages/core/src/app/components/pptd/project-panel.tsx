@@ -34,6 +34,7 @@ export interface ProjectPanelProps {
   loadVersions?: (pageId: string) => Promise<PageVersionSummary[]>;
   disabled?: boolean;
   sectionEditorRequest?: { key: number; sectionId?: string } | null;
+  occurrenceNotesRequest?: { presentationId: string; itemId: string } | null;
   sectionsTarget?: HTMLElement | null;
   onManageSections?: () => void;
   onCloseSections?: () => void;
@@ -182,6 +183,7 @@ function ProjectPanelEditor({
   loadVersions,
   onDirtyChange,
   sectionEditorRequest,
+  occurrenceNotesRequest,
   sectionsTarget,
   onManageSections,
   onCloseSections,
@@ -204,6 +206,8 @@ function ProjectPanelEditor({
   const [itemQuery, setItemQuery] = useState('');
   const [locatedItemId, setLocatedItemId] = useState<string | null>(null);
   const itemRefs = useRef(new Map<string, HTMLFieldSetElement>());
+  const handledNotes = useRef<typeof occurrenceNotesRequest>(null);
+  const sectionNotesHelp = useId();
   const [message, setMessage] = useState<string | null>(null);
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const lastSectionRequest = useRef<number | null>(null);
@@ -252,6 +256,34 @@ function ProjectPanelEditor({
     setSourcePickerOpen(selectedPresentationId !== null);
     setAddedMessage(null);
   }, [selectedPresentationId]);
+
+  useEffect(() => {
+    if (!occurrenceNotesRequest || handledNotes.current === occurrenceNotesRequest) return;
+    const { presentationId, itemId } = occurrenceNotesRequest;
+    if (editingId !== presentationId) {
+      setEditingId(presentationId);
+      return;
+    }
+    handledNotes.current = occurrenceNotesRequest;
+    const target = itemRefs.current.get(itemId);
+    if (!target) {
+      setMessage('This Presentation entry is no longer in the current draft.');
+      return;
+    }
+    setLocatedItemId(itemId);
+    const details = target.querySelector<HTMLDetailsElement>('[data-hd-occurrence-details]');
+    if (details) details.open = true;
+    target.scrollIntoView({ block: 'center' });
+    const focus =
+      target.querySelector<HTMLElement>('[data-hd-occurrence-notes]:not(:disabled)') ??
+      target.querySelector<HTMLElement>('[data-hd-occurrence-notes-toggle]:not(:disabled)') ??
+      target.querySelector<HTMLElement>(
+        '[data-hd-section-expand]:not(:disabled):not([aria-disabled="true"])',
+      ) ??
+      details?.querySelector('summary') ??
+      target;
+    focus.focus({ preventScroll: true });
+  }, [editingId, occurrenceNotesRequest]);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -441,7 +473,7 @@ function ProjectPanelEditor({
   return (
     <section
       className="space-y-4 p-3 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40"
-      aria-label={t('项目与故事')}
+      aria-label={t('项目编排')}
       data-hd-project
       data-hd-project-editor
       tabIndex={-1}
@@ -449,7 +481,7 @@ function ProjectPanelEditor({
       <div className="space-y-2">
         <div className="flex items-center gap-2 font-semibold">
           <BookOpen className="size-3.5" />
-          {t(' 项目与故事')}
+          {t('项目编排')}
         </div>
         <p className="text-[11px] leading-relaxed text-muted-foreground">
           {t('项目保留一份主幻灯片。按需要引用其中的页面，编排不同的演讲。')}
@@ -695,6 +727,9 @@ function ProjectPanelEditor({
                 item.kind === 'section'
                   ? (section?.section.title ?? t('章节缺失：{value0}', { value0: item.sectionId }))
                   : pageLabel(item.pageId);
+              const notesNeedExpansion =
+                occurrenceNotesRequest?.presentationId === presentation.id &&
+                occurrenceNotesRequest.itemId === item.id;
               const sourcePage = snapshot.pages.find(
                 (page) =>
                   page.pageId === (item.kind === 'page' ? item.pageId : section?.pageIds[0]),
@@ -708,6 +743,7 @@ function ProjectPanelEditor({
                   }}
                   className={`min-w-0 space-y-2 rounded border p-2 ${locatedItemId === item.id ? 'border-primary/40 bg-primary/5' : 'border-border'}`}
                   data-hd-presentation-item={item.id}
+                  tabIndex={-1}
                   aria-label={t('编排第 {value0} 项：{value1}', {
                     value0: index + 1,
                     value1: label,
@@ -753,11 +789,24 @@ function ProjectPanelEditor({
                       }
                     />
                   </div>
+                  {section && notesNeedExpansion && (
+                    <p
+                      id={sectionNotesHelp}
+                      className="text-[11px] leading-relaxed text-muted-foreground"
+                    >
+                      {t(
+                        'To edit notes for this appearance, expand it first. Expanding this live Section keeps its current slides as fixed entries.',
+                      )}
+                    </p>
+                  )}
                   {item.kind === 'section' && section && section.pageIds.length > 0 && (
                     <Button
                       size="xs"
                       variant="ghost"
                       disabled={readonly}
+                      data-hd-section-expand
+                      className="h-auto min-h-6 max-w-full whitespace-normal py-1 text-left"
+                      aria-describedby={notesNeedExpansion ? sectionNotesHelp : undefined}
                       onClick={() =>
                         updatePresentation((previous) => ({
                           ...previous,
@@ -777,7 +826,7 @@ function ProjectPanelEditor({
                     </Button>
                   )}
                   {item.kind === 'page' && (
-                    <details className="space-y-2">
+                    <details className="space-y-2" data-hd-occurrence-details>
                       <summary className="cursor-pointer text-[10px] text-muted-foreground">
                         {t('Notes and version')}
                       </summary>
@@ -854,6 +903,7 @@ function ProjectPanelEditor({
                           type="checkbox"
                           checked={item.notes !== undefined}
                           disabled={readonly}
+                          data-hd-occurrence-notes-toggle
                           onChange={(event) =>
                             updateItem(item.id, (previous) =>
                               previous.kind === 'page'
@@ -870,6 +920,7 @@ function ProjectPanelEditor({
                           className="min-h-16 text-xs"
                           value={item.notes}
                           disabled={readonly}
+                          data-hd-occurrence-notes
                           placeholder={t('这份备注只用于本次引用。')}
                           onChange={(event) =>
                             updateItem(item.id, (previous) =>

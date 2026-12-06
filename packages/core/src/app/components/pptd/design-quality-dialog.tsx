@@ -153,7 +153,7 @@ export function DesignQualityDialog({
           </p>
         )}
         {stale && (
-          <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+          <p role="status" className="text-xs text-warning">
             {t('Slides changed. Refresh to inspect the current version.')}
           </p>
         )}
@@ -175,7 +175,7 @@ export function DesignQualityDialog({
               {t('Use these observations to choose what to refine, then review the actual slides.')}
             </p>
             {report.truncated && (
-              <p className="text-xs text-amber-700">
+              <p className="text-xs text-warning">
                 {t('This Project exceeds the inspection limit. The results below are partial.')}
               </p>
             )}
