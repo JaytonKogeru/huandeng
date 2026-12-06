@@ -14,5 +14,6 @@
       "dependsOn": ["^build"]
     }
   },
-  "globalPassThroughEnv": ["HUANDENG_*"]
+  "globalPassThroughEnv": ["HUANDENG_*"],
+  "agentGuidance": false
 }

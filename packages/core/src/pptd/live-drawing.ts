@@ -1,8 +1,12 @@
 import { createInkElement } from '../app/lib/pptd-ink';
-import { type PptdElement, PptdError } from './types';
+import { type PptdElement, PptdError, type TransactionResult } from './types';
 
 export type DrawingPoint = [number, number] | [number, number, number];
-export type LiveDrawingReceipt = { pageId: string; operationId: string };
+export type LiveDrawingReceipt = {
+  pageId: string;
+  operationId: string;
+  transaction?: TransactionResult;
+};
 export type LiveStroke = { color: string; width: number; points: DrawingPoint[] };
 export type LiveDrawing = {
   sessionId: string;
@@ -10,6 +14,7 @@ export type LiveDrawing = {
   pageRevision: string;
   strokes: LiveStroke[];
   expiresAt: number;
+  status?: 'drawing' | 'finishing' | 'conflicted';
 };
 
 type DrawingScope = Pick<LiveDrawing, 'pageId' | 'pageRevision'>;
@@ -67,20 +72,59 @@ export function readLiveDrawingWrite(body: unknown): Write {
 /** One ephemeral stream per local Project. Never writes a slide or persists a draft. */
 export class LiveDrawingSession {
   private value: (LiveDrawing & { owner: string }) | null = null;
+  private completed = new Map<string, { owner: string; receipt: TransactionResult }>();
+  private finishing = new Map<string, Promise<TransactionResult>>();
   constructor(
     private readonly makeId: () => string,
     private readonly now = Date.now,
   ) {}
 
   read(): LiveDrawing | null {
-    if (this.value && this.value.expiresAt <= this.now()) this.value = null;
+    if (this.value && !this.value.strokes.length && this.value.expiresAt <= this.now())
+      this.value = null;
     if (!this.value) return null;
     const { owner: _, ...visible } = this.value;
     return visible;
   }
 
+  receipt(owner: string, sessionId: string): TransactionResult | undefined {
+    const saved = this.completed.get(sessionId);
+    return saved?.owner === owner ? structuredClone(saved.receipt) : undefined;
+  }
+
+  acknowledge(owner: string, sessionId: string, receipt: TransactionResult): void {
+    if (this.value?.owner !== owner || this.value.sessionId !== sessionId)
+      bad('Live drawing session changed before acknowledgement.');
+    this.completed.set(sessionId, { owner, receipt: structuredClone(receipt) });
+    while (this.completed.size > 64) this.completed.delete(this.completed.keys().next().value!);
+    this.value = null;
+  }
+
+  async finish(
+    owner: string,
+    sessionId: string,
+    page: DrawingScope | null,
+    commit: (drawing: LiveDrawing) => Promise<TransactionResult>,
+  ): Promise<TransactionResult> {
+    const saved = this.receipt(owner, sessionId);
+    if (saved) return saved;
+    const draft = this.write(owner, { action: 'finish', sessionId }, page);
+    if (!draft) return bad('Live drawing session is missing.');
+    const pending = this.finishing.get(sessionId);
+    if (pending) return pending;
+    const operation = Promise.resolve()
+      .then(() => commit(draft))
+      .then((receipt) => {
+        this.acknowledge(owner, sessionId, receipt);
+        return receipt;
+      })
+      .finally(() => this.finishing.delete(sessionId));
+    this.finishing.set(sessionId, operation);
+    return operation;
+  }
+
   stop(sessionId: string): boolean {
-    if (this.read()?.sessionId !== sessionId) return false;
+    if (this.read()?.sessionId !== sessionId || this.finishing.has(sessionId)) return false;
     this.value = null;
     return true;
   }
@@ -100,6 +144,7 @@ export class LiveDrawingSession {
         owner,
         sessionId: this.makeId(),
         strokes: [],
+        status: 'drawing',
         expiresAt: this.now() + 120_000,
       };
       return this.read();
@@ -107,17 +152,30 @@ export class LiveDrawingSession {
     if (!current || this.value?.owner !== owner || current.sessionId !== input.sessionId)
       return bad('Live drawing session is missing or expired.');
     if (input.action === 'cancel') {
+      if (this.finishing.has(input.sessionId))
+        return bad('The drawing is being saved. Wait for its receipt first.');
       this.value = null;
       return null;
     }
+    if (current.status === 'finishing') {
+      if (input.action === 'finish') return current;
+      return bad('The drawing is awaiting its save receipt. Retry finish before editing it.');
+    }
     if (!page || page.pageId !== current.pageId || page.pageRevision !== current.pageRevision) {
-      this.value = null;
-      throw new PptdError('REVISION_CONFLICT', 'Drawing target changed.');
+      this.value = { ...current, owner, status: 'conflicted' };
+      throw new PptdError(
+        'REVISION_CONFLICT',
+        'Drawing target changed. The strokes remain available for recovery.',
+        {
+          sessionId: current.sessionId,
+          pageId: current.pageId,
+        },
+      );
     }
     if (input.action === 'finish') {
       if (!current.strokes.length) return bad('Draw at least one stroke first.');
-      this.value = null;
-      return current;
+      this.value = { ...current, owner, status: 'finishing' };
+      return this.read();
     }
     if (input.action !== 'append') return bad('Invalid drawing action.');
     if (current.strokes.length >= 100) return bad('Live drawing reached 100 strokes.');

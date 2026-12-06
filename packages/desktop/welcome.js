@@ -115,7 +115,11 @@ localeSelect.addEventListener('change', () => {
       statusElement.dataset.state = 'error';
     });
 });
-desktop.onLocaleChanged?.(applyLocale);
+let localeBroadcast = false;
+desktop.onLocaleChanged?.((value) => {
+  localeBroadcast = true;
+  applyLocale(value);
+});
 themeSelect.addEventListener('change', () => {
   themeSelect.disabled = true;
   void desktop
@@ -286,13 +290,18 @@ desktop.onRecentsChanged?.(() => {
     });
 });
 
-void Promise.all([desktop.getLocale?.() ?? Promise.resolve('zh-CN'), desktop.recentProjects()])
-  .then(([initialLocale, projects]) => {
+void (desktop.getLocale?.() ?? Promise.resolve('zh-CN'))
+  .then((initialLocale) => {
+    if (!localeBroadcast) applyLocale(initialLocale);
+  })
+  .catch(() => applyLocale(locale));
+void desktop
+  .recentProjects()
+  .then((projects) => {
     recentProjects = projects;
-    applyLocale(initialLocale);
+    renderProjects(projects);
   })
   .catch((error) => {
-    applyLocale(locale);
     statusElement.textContent = errorMessage(error);
     statusElement.dataset.state = 'error';
   });

@@ -113,6 +113,30 @@ export async function resolveRuntime(
   };
 }
 
+export async function resolveMcpRuntime(
+  values = {},
+  root = pluginRoot,
+  environment = process.env,
+  settings = {},
+) {
+  const runtimeDir = values['runtime-dir'] ?? environment.HUANDENG_RUNTIME_DIR;
+  if (runtimeDir && !path.isAbsolute(runtimeDir))
+    throw new Error('HUANDENG_RUNTIME_DIR / --runtime-dir must be absolute.');
+  const core = await resolveCore(values, root, environment, settings);
+  const requestedEntry = values.entry ?? environment.HUANDENG_ENTRY;
+  const entry = requestedEntry || undefined;
+  const env = {
+    HUANDENG_CLI: core.cli,
+    HUANDENG_RUNTIME_DIR: runtimeDir ?? stateRoot(environment, settings.home, settings.platform),
+    ...(entry ? { HUANDENG_ENTRY: entry } : {}),
+  };
+  const url = values.url ?? environment.HUANDENG_URL;
+  if (url) env.HUANDENG_URL = url;
+  if (process.versions.electron || environment.ELECTRON_RUN_AS_NODE === '1')
+    env.ELECTRON_RUN_AS_NODE = '1';
+  return { ...core, entry, node: process.execPath, env };
+}
+
 export function reportError(error) {
   process.stderr.write(
     `HUANDENG Plugin: ${error instanceof Error ? error.message : String(error)}\n`,

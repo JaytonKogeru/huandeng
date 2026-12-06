@@ -1,13 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useHuandengLocale } from '@/lib/huandeng-locale';
-import { decodePaintBytes, paintCanvasSize, paintFrameMessage } from './paint-frame';
+import {
+  decodePaintBytes,
+  paintCanvasSize,
+  paintFrameMessage,
+  paintSaveWasRejected,
+} from './paint-frame';
 
-const paintTheme = () => {
+const downloadPSD = (bytes: ArrayBuffer) => {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'image/vnd.adobe.photoshop' }));
+  const link = document.createElement('a');
+  link.download = 'HUANDENG-painting-draft.psd';
+  link.href = url;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+
+const paintTheme = (locale: string) => {
   const root = document.documentElement;
   const style = getComputedStyle(root);
   return {
     type: 'huandeng-paint:theme',
+    locale,
     appearance: root.dataset.hdAppearance,
     dark: root.classList.contains('dark'),
     colors: Object.fromEntries(
@@ -54,30 +69,44 @@ export function PaintWorkspace({
     target: PaintSaveTarget,
     png: ArrayBuffer,
     psd: ArrayBuffer,
+    requestId: string,
   ) => Promise<PaintSaveTarget>;
 }) {
   const { locale } = useHuandengLocale();
   const zh = locale.startsWith('zh');
   const language = useRef(zh);
   language.current = zh;
+  const hostLocale = useRef(locale);
+  hostLocale.current = locale;
   const title = zh ? '\u7ed8\u753b\u5de5\u4f5c\u533a' : 'Painting workspace';
   const frame = useRef<HTMLIFrameElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const pendingRecovery = useRef<{ id: number; bytes: ArrayBuffer; timeout: number } | null>(null);
   const recoverySequence = useRef(0);
+  const pendingSnapshot = useRef<{ id: number; timeout: number } | null>(null);
+  const [exportingDraft, setExportingDraft] = useState(false);
   const [recoveryFile, setRecoveryFile] = useState<File>();
   const [checkingRecovery, setCheckingRecovery] = useState(false);
+  const checkingRecoveryRef = useRef(false);
   const [imported, setImported] = useState<{ bytes: ArrayBuffer; key: number }>();
   const [unsavedRecovery, setUnsavedRecovery] = useState(false);
   const save = useRef(onSave);
   save.current = onSave;
   const inFlight = useRef(false);
+  const attempt = useRef<{
+    id: string;
+    target: PaintSaveTarget;
+    png: ArrayBuffer;
+    psd: ArrayBuffer;
+    result?: PaintSaveTarget;
+    ambiguous?: boolean;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState<boolean | null>(null);
   const [saved, setSaved] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [failure, setFailure] = useState<string>();
-  const recovery = useRef<ArrayBuffer | null>(null);
+  const [saveFailure, setSaveFailure] = useState<'rejected' | 'unknown'>();
   const targetRevision = useRef<PaintSaveTarget>({
     pageRevision: session.pageRevision,
     elementId: session.artwork?.elementId,
@@ -101,7 +130,7 @@ export function PaintWorkspace({
       if (message.type === 'huandeng-paint:ready') {
         if (opened) return;
         opened = true;
-        target.postMessage(paintTheme(), location.origin);
+        target.postMessage(paintTheme(hostLocale.current), location.origin);
         const [width, height] = paintCanvasSize(session.size);
         const psd =
           imported?.bytes.slice(0) ??
@@ -118,17 +147,27 @@ export function PaintWorkspace({
           location.origin,
           psd ? [psd, reference] : [reference],
         );
+      } else if (message.type === 'huandeng-paint:snapshot-result') {
+        const pending = pendingSnapshot.current;
+        if (!pending || pending.id !== message.id) return;
+        window.clearTimeout(pending.timeout);
+        pendingSnapshot.current = null;
+        setExportingDraft(false);
+        if (message.error !== undefined) setFailure(message.error);
+        else downloadPSD(message.psd);
       } else if (message.type === 'huandeng-paint:recovery-validated') {
         const pending = pendingRecovery.current;
         if (!pending || pending.id !== message.id) return;
         window.clearTimeout(pending.timeout);
         pendingRecovery.current = null;
+        checkingRecoveryRef.current = false;
         setCheckingRecovery(false);
         if (message.error !== undefined) {
           setFailure(message.error);
           return;
         }
-        recovery.current = null;
+        attempt.current = null;
+        setSaveFailure(undefined);
         setDirty(null);
         setSaved(false);
         setUnsavedRecovery(true);
@@ -137,30 +176,82 @@ export function PaintWorkspace({
         setFailure(message.error);
       } else if (message.type === 'huandeng-paint:dirty') {
         if (opened) setDirty(message.dirty);
-      } else if (opened && !inFlight.current && !pendingRecovery.current) {
+      } else if (message.type === 'huandeng-paint:save' && opened) {
+        if (checkingRecoveryRef.current) {
+          target.postMessage(
+            {
+              type: 'huandeng-paint:saved',
+              id: message.id,
+              ok: false,
+              rejected: true,
+              error: 'Wait for PSD recovery to finish before saving.',
+            },
+            location.origin,
+          );
+          return;
+        }
+        if (attempt.current?.id === message.id && attempt.current.result) {
+          target.postMessage(
+            { type: 'huandeng-paint:saved', id: message.id, ok: true },
+            location.origin,
+          );
+          return;
+        }
+        if (inFlight.current) return;
+        if (attempt.current && !attempt.current.result && attempt.current.id !== message.id) {
+          target.postMessage(
+            {
+              type: 'huandeng-paint:saved',
+              id: message.id,
+              ok: false,
+              error: 'Confirm the previous save before saving newer artwork.',
+            },
+            location.origin,
+          );
+          return;
+        }
+        if (attempt.current?.id !== message.id) {
+          attempt.current = {
+            id: message.id,
+            target: { ...targetRevision.current },
+            png: message.png,
+            psd: message.psd,
+          };
+        }
+        const current = attempt.current;
+        if (!current) return;
         inFlight.current = true;
         setSaving(true);
         setDiscard(false);
         setFailure(undefined);
-        recovery.current = message.psd;
+        setSaveFailure(undefined);
         try {
-          targetRevision.current = await save.current(
+          current.result = await save.current(
             session,
-            targetRevision.current,
-            message.png,
-            message.psd,
+            current.target,
+            current.png,
+            current.psd,
+            current.id,
           );
+          targetRevision.current = current.result;
           if (!active) return;
-          recovery.current = null;
+          setSaveFailure(undefined);
           setUnsavedRecovery(false);
           setSaved(true);
-          target.postMessage({ type: 'huandeng-paint:saved', ok: true }, location.origin);
+          target.postMessage(
+            { type: 'huandeng-paint:saved', id: current.id, ok: true },
+            location.origin,
+          );
         } catch (error) {
           if (!active) return;
           const detail = error instanceof Error ? error.message : String(error);
+          const rejected = paintSaveWasRejected(error, current.ambiguous);
+          if (rejected) attempt.current = null;
+          else current.ambiguous = true;
+          setSaveFailure(rejected ? 'rejected' : 'unknown');
           setFailure(detail);
           target.postMessage(
-            { type: 'huandeng-paint:saved', ok: false, error: detail },
+            { type: 'huandeng-paint:saved', id: current.id, ok: false, rejected, error: detail },
             location.origin,
           );
         } finally {
@@ -170,7 +261,8 @@ export function PaintWorkspace({
       }
     };
     const themeObserver = new MutationObserver(() => {
-      if (opened) frame.current?.contentWindow?.postMessage(paintTheme(), location.origin);
+      if (opened)
+        frame.current?.contentWindow?.postMessage(paintTheme(hostLocale.current), location.origin);
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,
@@ -183,39 +275,75 @@ export function PaintWorkspace({
       window.clearTimeout(timer);
       if (pendingRecovery.current) window.clearTimeout(pendingRecovery.current.timeout);
       pendingRecovery.current = null;
+      if (pendingSnapshot.current) window.clearTimeout(pendingSnapshot.current.timeout);
+      pendingSnapshot.current = null;
+      checkingRecoveryRef.current = false;
       window.removeEventListener('message', receive);
     };
   }, [session, imported]);
 
+  useEffect(() => {
+    frame.current?.contentWindow?.postMessage(paintTheme(locale), location.origin);
+  }, [locale]);
+
   const downloadDraft = () => {
-    if (!recovery.current) return;
-    const url = URL.createObjectURL(
-      new Blob([recovery.current], { type: 'image/vnd.adobe.photoshop' }),
+    const target = frame.current?.contentWindow;
+    if (!target || pendingSnapshot.current || checkingRecoveryRef.current) return;
+    const id = ++recoverySequence.current;
+    const timeout = window.setTimeout(() => {
+      if (pendingSnapshot.current?.id !== id) return;
+      pendingSnapshot.current = null;
+      setExportingDraft(false);
+      setFailure(
+        zh ? '导出当前 PSD 超时。请重试。' : 'Exporting the current PSD timed out. Try again.',
+      );
+    }, 15000);
+    pendingSnapshot.current = { id, timeout };
+    setExportingDraft(true);
+    target.postMessage({ type: 'huandeng-paint:snapshot', id }, location.origin);
+  };
+
+  const retrySave = () => {
+    const current = attempt.current;
+    if (!current || current.result || inFlight.current) return;
+    frame.current?.contentWindow?.postMessage(
+      { type: 'huandeng-paint:retry-save', id: current.id },
+      location.origin,
     );
-    const link = document.createElement('a');
-    link.download = 'HUANDENG-painting-draft.psd';
-    link.href = url;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
 
   const loadRecovery = async (file: File) => {
     setRecoveryFile(undefined);
     const target = frame.current?.contentWindow;
-    if (!target || inFlight.current || checkingRecovery) return;
+    if (!target || inFlight.current || checkingRecoveryRef.current || pendingSnapshot.current)
+      return;
+    if (attempt.current && !attempt.current.result) {
+      setFailure(
+        zh
+          ? '请先确认上次保存。下载 PSD 可保留当前画稿。'
+          : 'Confirm the previous save first. Download PSD keeps the current painting.',
+      );
+      return;
+    }
     if (!file.size || file.size > 16 * 1024 * 1024) {
       setFailure(zh ? '请选择不超过 16 MiB 的 PSD。' : 'Choose a PSD file up to 16 MiB.');
       return;
     }
     setFailure(undefined);
+    checkingRecoveryRef.current = true;
     setCheckingRecovery(true);
     try {
       const bytes = await file.arrayBuffer();
-      if (target !== frame.current?.contentWindow) return;
+      if (target !== frame.current?.contentWindow) {
+        checkingRecoveryRef.current = false;
+        setCheckingRecovery(false);
+        return;
+      }
       const id = ++recoverySequence.current;
       const timeout = window.setTimeout(() => {
         if (pendingRecovery.current?.id !== id) return;
         pendingRecovery.current = null;
+        checkingRecoveryRef.current = false;
         setCheckingRecovery(false);
         setFailure(
           zh ? '读取 PSD 草稿超时。请重试。' : 'Reading this PSD draft timed out. Try again.',
@@ -228,29 +356,35 @@ export function PaintWorkspace({
       );
     } catch {
       pendingRecovery.current = null;
+      checkingRecoveryRef.current = false;
       setCheckingRecovery(false);
       setFailure(zh ? '读取 PSD 失败。' : 'Could not read this PSD.');
     }
   };
 
   const requestClose = () => {
-    if (inFlight.current || checkingRecovery) return;
-    if (dirty === false && !unsavedRecovery) onClose();
+    if (inFlight.current || checkingRecoveryRef.current || pendingSnapshot.current) return;
+    if (dirty === false && !unsavedRecovery && (!attempt.current || attempt.current.result))
+      onClose();
     else setDiscard(true);
   };
   const status = saving
     ? zh
       ? '\u6b63\u5728\u4fdd\u5b58'
       : 'Saving'
-    : dirty || unsavedRecovery
+    : saveFailure === 'unknown'
       ? zh
-        ? '\u753b\u7a3f\u6709\u672a\u4fdd\u5b58\u7684\u4fee\u6539'
-        : 'Unsaved painting changes'
-      : saved
+        ? '上次保存尚未确认'
+        : 'Previous save is unconfirmed'
+      : dirty || unsavedRecovery
         ? zh
-          ? '\u753b\u7a3f\u5df2\u4fdd\u5b58'
-          : 'Painting saved'
-        : '';
+          ? '\u753b\u7a3f\u6709\u672a\u4fdd\u5b58\u7684\u4fee\u6539'
+          : 'Unsaved painting changes'
+        : saved
+          ? zh
+            ? '\u753b\u7a3f\u5df2\u4fdd\u5b58'
+            : 'Painting saved'
+          : '';
 
   return (
     <section
@@ -263,7 +397,7 @@ export function PaintWorkspace({
           <Button
             size="sm"
             variant="outline"
-            disabled={saving || checkingRecovery}
+            disabled={saving || checkingRecovery || exportingDraft}
             onClick={requestClose}
           >
             {zh ? '\u7f16\u8f91\u5bf9\u8c61' : 'Edit objects'}
@@ -271,10 +405,30 @@ export function PaintWorkspace({
           <Button
             size="sm"
             variant="outline"
-            disabled={saving || checkingRecovery || dirty === null}
+            disabled={
+              saving ||
+              checkingRecovery ||
+              exportingDraft ||
+              dirty === null ||
+              saveFailure === 'unknown'
+            }
             onClick={() => picker.current?.click()}
           >
             {zh ? '打开 PSD 草稿' : 'Open PSD draft'}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={checkingRecovery || exportingDraft || dirty === null}
+            onClick={downloadDraft}
+          >
+            {exportingDraft
+              ? zh
+                ? '正在导出 PSD…'
+                : 'Exporting PSD…'
+              : zh
+                ? '下载 PSD 草稿'
+                : 'Download PSD draft'}
           </Button>
           <input
             ref={picker}
@@ -332,14 +486,26 @@ export function PaintWorkspace({
         {discard && (
           <div className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-md border bg-background p-2 text-sm shadow-sm">
             <span>
-              {zh
-                ? '\u653e\u5f03\u8fd9\u6b21\u672a\u4fdd\u5b58\u7684\u7ed8\u753b\uff1f'
-                : 'Discard any unsaved painting changes?'}
+              {saveFailure === 'unknown'
+                ? zh
+                  ? '上次保存可能已写入幻灯。返回前请下载当前 PSD；重新打开绘画后可恢复。仍要放弃当前画稿并返回？'
+                  : 'The previous save may already be on the slide. Download the current PSD before returning; reopen Paint to restore it. Discard the current painting and return?'
+                : zh
+                  ? '\u653e\u5f03\u8fd9\u6b21\u672a\u4fdd\u5b58\u7684\u7ed8\u753b\uff1f'
+                  : 'Discard any unsaved painting changes?'}
             </span>
             <Button size="sm" variant="ghost" onClick={() => setDiscard(false)}>
               {zh ? '\u7ee7\u7eed\u753b' : 'Keep painting'}
             </Button>
-            <Button size="sm" variant="outline" onClick={onClose}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={saving || checkingRecovery || exportingDraft}
+              onClick={() => {
+                if (!inFlight.current && !checkingRecoveryRef.current && !pendingSnapshot.current)
+                  onClose();
+              }}
+            >
               {zh ? '\u653e\u5f03\u5e76\u8fd4\u56de' : 'Discard and return'}
             </Button>
           </div>
@@ -350,9 +516,25 @@ export function PaintWorkspace({
             className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-md border bg-background p-2 text-sm text-destructive shadow-sm"
           >
             <span>{failure}</span>
-            {recovery.current && (
-              <Button size="sm" variant="outline" onClick={downloadDraft}>
-                {zh ? '\u4e0b\u8f7d PSD \u8349\u7a3f' : 'Download PSD draft'}
+            {saveFailure && (
+              <span className="max-w-xl">
+                {saveFailure === 'unknown'
+                  ? zh
+                    ? '上次保存结果尚未确认。可重试确认；下载 PSD 会保留当前最新画稿。确认前不能替换画稿。'
+                    : 'The previous save is unconfirmed. Retry to check it; Download PSD keeps the latest painting. Confirm the save before replacing the painting.'
+                  : zh
+                    ? '保存被拒绝，当前画稿仍在。如幻灯已更改，请下载 PSD，返回对象编辑并重新打开绘画，再导入草稿。'
+                    : 'Save was rejected; your painting is still here. If the slide changed, download PSD, return to objects, reopen Paint, then import the draft.'}
+              </span>
+            )}
+            {saveFailure === 'unknown' && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={saving || exportingDraft}
+                onClick={retrySave}
+              >
+                {zh ? '确认上次保存' : 'Retry previous save'}
               </Button>
             )}
           </div>

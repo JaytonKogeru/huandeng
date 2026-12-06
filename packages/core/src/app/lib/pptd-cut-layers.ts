@@ -9,6 +9,7 @@ import {
 import type { PageSize, PptdElement } from '../../pptd/types';
 
 export type CutEditScope = 'shared' | 'span' | 'page';
+export type CutSpanTarget = { id?: string; from: string; to: string };
 export const cutBoundKeys = ['x', 'y', 'width', 'height'] as const;
 
 export function nativeCutLayer(element: PptdElement, size: PageSize): CutLayer | null {
@@ -150,6 +151,7 @@ export function patchCutLayer(
   occurrence: string,
   positions: ReadonlyMap<string, number>,
   change: CutStyle,
+  targetSpan?: CutSpanTarget,
 ): CutGroup {
   if (scope === 'shared') {
     return {
@@ -183,11 +185,13 @@ export function patchCutLayer(
     else overrides[index] = entry;
     return { ...group, overrides };
   }
-  const spans = [...(group.spans ?? [])];
-  const old = cutSpansAt(group, occurrence, positions).at(-1);
+  const spans = (group.spans ?? []).filter((span) => Object.keys(span.layers).length > 0);
+  const old = targetSpan
+    ? spans.find((span) => span.id === targetSpan.id)
+    : cutSpansAt(group, occurrence, positions).at(-1);
   const start = group.scope.kind === 'range' ? group.scope.from : occurrence;
   const next: NonNullable<CutGroup['spans']>[number] = {
-    id: crypto.randomUUID(),
+    id: targetSpan?.id ?? crypto.randomUUID(),
     from: start,
     to: group.scope.kind === 'range' ? group.scope.to : occurrence,
     layers: {},
@@ -195,6 +199,7 @@ export function patchCutLayer(
   const current = old ?? next;
   const entry = {
     ...current,
+    ...(targetSpan ? { from: targetSpan.from, to: targetSpan.to } : {}),
     layers: { ...current.layers, [layerId]: mergeStyle(current.layers[layerId], change) },
   };
   if (old) spans[spans.indexOf(old)] = entry;

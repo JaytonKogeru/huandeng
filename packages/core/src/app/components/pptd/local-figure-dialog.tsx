@@ -10,6 +10,7 @@ import { PptdPageRenderer } from './renderer';
 export type LocalFigureCandidate = ReturnType<typeof readLocalFigure> & {
   source?: File;
   pageId: string;
+  recognizing?: boolean;
 };
 
 export function LocalFigureDialog({
@@ -18,12 +19,14 @@ export function LocalFigureDialog({
   close,
   insert,
   useOriginal,
+  stop,
 }: {
   candidate: LocalFigureCandidate;
   page: PageSnapshot;
   close: () => void;
   insert: () => void;
   useOriginal: () => void;
+  stop?: () => void;
 }) {
   const { locale } = useHuandengLocale();
   const zh = locale.startsWith('zh');
@@ -92,7 +95,10 @@ export function LocalFigureDialog({
               (candidate.elements.length - candidate.textCount) +
               ' shapes'}
         </p>
-        {candidate.needsReview && (
+        {candidate.recognizing && (
+          <p role="status">{zh ? '正在识别图形…' : 'Recognizing figure…'}</p>
+        )}
+        {candidate.needsReview && candidate.warnings.length > 0 && (
           <div role="status" className="rounded-lg border border-amber-600/40 p-3 text-sm">
             <strong>{zh ? '识别结果需要核对' : 'Recognition needs review'}</strong>
             <ul className="list-inside list-disc">
@@ -106,8 +112,17 @@ export function LocalFigureDialog({
           <Button variant="ghost" onClick={close}>
             {zh ? '取消' : 'Cancel'}
           </Button>
+          {candidate.recognizing && (
+            <Button variant="outline" onClick={stop}>
+              {zh ? '停止识别' : 'Stop recognition'}
+            </Button>
+          )}
           {candidate.source && (
-            <Button variant={candidate.needsReview ? 'default' : 'outline'} onClick={useOriginal}>
+            <Button
+              disabled={candidate.recognizing}
+              variant={candidate.needsReview ? 'default' : 'outline'}
+              onClick={useOriginal}
+            >
               {zh ? '插入原图' : 'Insert original'}
             </Button>
           )}

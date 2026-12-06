@@ -32,11 +32,9 @@ $desktopManifest = Get-Content -LiteralPath (Join-Path $project "packages\deskto
 $runtimeVersion = (Get-Content -LiteralPath (Join-Path $runtime "version") -Raw -Encoding UTF8).Trim()
 if ($runtimeVersion -ne $desktopManifest.devDependencies.electron) { throw "The selected Electron runtime does not match the pinned package version." }
 function Read-PackageSource {
-    $revision = & git -c core.fsmonitor=false -C $project rev-parse HEAD
-    if ($LASTEXITCODE -ne 0) { throw "Could not read the package source revision." }
-    $changes = @(& git -c core.fsmonitor=false -C $project status --porcelain)
-    if ($LASTEXITCODE -ne 0) { throw "Could not read package source status." }
-    return @{ Revision = $revision; Changes = ($changes -join [Environment]::NewLine) }
+    $identity = & node (Join-Path $PSScriptRoot "package-source.mjs") $project
+    if ($LASTEXITCODE -ne 0) { throw "Could not fingerprint package source content." }
+    return ($identity | ConvertFrom-Json)
 }
 $source = Read-PackageSource
 if ($Official) {
@@ -95,10 +93,10 @@ foreach ($name in @("Install-Huandeng.ps1", "Uninstall-Huandeng.ps1", "Windows-S
 }
 Copy-Item -LiteralPath (Join-Path $project "docs\WINDOWS-INSTALL.md") -Destination (Join-Path $stage "INSTALL.md")
 $afterBuild = Read-PackageSource
-if ($afterBuild.Revision -ne $source.Revision -or $afterBuild.Changes -cne $source.Changes) {
+if ($afterBuild.Revision -ne $source.Revision -or $afterBuild.Changes -cne $source.Changes -or $afterBuild.ContentSha256 -cne $source.ContentSha256) {
     throw "Source changed during packaging. Build again from the intended checkout."
 }
-$identityArguments = @((Join-Path $PSScriptRoot "write-desktop-build.mjs"), $stage)
+$identityArguments = @((Join-Path $PSScriptRoot "write-desktop-build.mjs"), $stage, "--source-content-sha256", $source.ContentSha256, "--source-revision", $source.Revision)
 if ($Official) { $identityArguments += "--official" }
 & node @identityArguments
 if ($LASTEXITCODE -ne 0) { throw "Writing the package identity and content manifest failed." }

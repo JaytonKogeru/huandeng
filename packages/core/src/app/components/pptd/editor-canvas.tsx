@@ -517,7 +517,7 @@ export function PptdEditorCanvas({
               setEditingId(selectedIds[0]);
               return;
             }
-            if (event.key === 'Escape' && !insertionTool) {
+            if (event.key === 'Escape' && !insertionTool && !markup) {
               event.preventDefault();
               event.stopPropagation();
               leaveCanvasOnTab.current = true;

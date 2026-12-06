@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useHuandengLocale } from '@/lib/huandeng-locale';
 import type { PptdBackend, TabletCompanionState } from '@/lib/pptd-backend';
 import type { RenderScope } from '../../../pptd/render-scope';
@@ -17,6 +17,8 @@ export function TabletCompanionDialog({ open, onOpenChange, backend, scope, page
   const [status, setStatus] = useState<TabletCompanionState>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  const requestSequence = useRef(0);
+  const mutating = useRef(false);
   useEffect(() => {
     if (!open) {
       setStatus(undefined);
@@ -24,35 +26,53 @@ export function TabletCompanionDialog({ open, onOpenChange, backend, scope, page
       return;
     }
     let active = true;
-    const refresh = () =>
+    const refresh = () => {
+      if (mutating.current) return;
+      const request = ++requestSequence.current;
       void backend.tabletCompanion('status').then(
         (next) => {
-          if (active)
+          if (active && request === requestSequence.current)
             setStatus((old) =>
-              next.running && old && next.origin === old.origin
+              next.running &&
+              old &&
+              next.origin === old.origin &&
+              next.pageId === old.pageId &&
+              next.mode === old.mode
                 ? { ...next, code: old.code, expiresAt: old.expiresAt }
                 : next,
             );
         },
         (error: unknown) => {
-          if (active) setFailure(error instanceof Error ? error.message : String(error));
+          if (active && request === requestSequence.current)
+            setFailure(error instanceof Error ? error.message : String(error));
         },
       );
+    };
     refresh();
     const poll = setInterval(refresh, 2000);
     return () => {
       active = false;
+      requestSequence.current++;
       clearInterval(poll);
     };
   }, [open, backend]);
   const perform = async (action: 'start' | 'invite' | 'stop', mode?: 'local' | 'private') => {
+    const request = ++requestSequence.current;
+    mutating.current = true;
     setBusy(true);
     setFailure('');
     try {
-      setStatus(await backend.tabletCompanion(action, action === 'stop' ? undefined : scope, mode));
+      const next = await backend.tabletCompanion(
+        action,
+        action === 'stop' ? undefined : scope,
+        mode,
+      );
+      if (request === requestSequence.current) setStatus(next);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      if (request === requestSequence.current)
+        setFailure(error instanceof Error ? error.message : String(error));
     } finally {
+      mutating.current = false;
       setBusy(false);
     }
   };

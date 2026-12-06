@@ -219,6 +219,7 @@ export interface RestorePageVersionRequest {
 }
 
 export interface DeckSnapshot {
+  capabilities?: string[];
   projectGuidance?: ProjectAuthoringGuidance;
   /** Current project assets used by the cut, separate from raw page snapshots/history. */
   cutAssetRevisions?: Record<string, Revision | null>;

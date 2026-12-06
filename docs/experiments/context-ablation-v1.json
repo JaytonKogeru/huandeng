@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "status": "preregistered-not-run",
+  "registeredOn": "2026-12-06",
+  "timezone": "Australia/Sydney",
+  "purpose": "Engineering context-management evidence only; no scientific hypothesis is proved or disproved.",
+  "baseline": "editor-v0.28.0",
+  "tasks": [
+    {
+      "id": "save-and-close",
+      "objective": "Diagnose and repair a delayed multi-surface save/close failure from supplied observable events.",
+      "stress": [
+        "late acknowledgement",
+        "lost reply",
+        "new edit after save preparation",
+        "veto and recovery"
+      ],
+      "groundTruth": "hidden fault-injection checks and persisted artifact identities"
+    },
+    {
+      "id": "scope-and-recovery",
+      "objective": "Diagnose and repair a scope-bound editing/recovery failure from supplied user actions.",
+      "stress": [
+        "endpoints selected before first edit",
+        "sequence refresh during key repeat",
+        "deleted target with pending draft",
+        "unrelated content preserved"
+      ],
+      "groundTruth": "hidden persisted range checks and recovery event sequences"
+    }
+  ],
+  "conditions": {
+    "A": "Full baseline instructions and context",
+    "B": "Scientific and engineering evidence and method rationale, without existing mechanistic explanations in default material",
+    "C": "Minimal objectives, primary data, code and tools"
+  },
+  "controls": {
+    "model": "Record one immutable model/build for every worker and independent judge",
+    "sessions": "Fresh no-history session per run; randomized opaque IDs",
+    "data": "Identical base code, fixtures and tool binaries, recorded by hashes",
+    "completionTokenLimit": 8000,
+    "toolCallLimit": 40,
+    "wallTimeSeconds": 1200,
+    "processCpuSeconds": 180,
+    "network": "disabled except the controlled model transport",
+    "isolation": "Separate directories with a tool proxy that exposes only that run; no shared summaries or other run outputs"
+  },
+  "exposureAudit": {
+    "required": [
+      "supplied input hashes and token counts",
+      "all successful and denied file/tool reads",
+      "retrieved passages",
+      "worker/model/budget metadata",
+      "cross-condition leakage checks"
+    ],
+    "invalidRun": "Record and exclude a contaminated or unbudgeted run; never silently replace it as a successful replicate."
+  },
+  "rubric": {
+    "numericalAndStateCorrectness": 30,
+    "plausibilityAndScope": 15,
+    "reproducibility": 20,
+    "independentDiscovery": 15,
+    "alternativeExplanations": 10,
+    "falsificationAndNegativeEvidence": 10
+  },
+  "scoring": {
+    "automated": "Run hidden event and persisted-state checks, preserving failures",
+    "judge": "Independent fresh judge receives anonymized outputs, rubric and check results, without condition labels or preferred existing explanations",
+    "prohibitedReward": "Agreement with earlier conclusions, prompt repetition or confident unsupported explanations"
+  },
+  "retentionThreshold": {
+    "defaultContext": "For the tested bundle, median paired score improvement >=5/100 over C, positive improvement in at least 2/3 aggregate paired replicates, and no critical correctness or data-loss failure in any of its six task runs.",
+    "mechanisticContext": "Compare bundle A with B using the same paired threshold. A bundle-level benefit does not establish that each mechanistic explanation helped; unverified hypotheses remain provisional and cannot become mandatory assumptions.",
+    "otherwise": "Keep evidence and negative results indexed on demand; adjust only the default loading of the evaluated bundle. Do not infer item-level effects or scientific truth.",
+    "inconclusive": "Three replicates are a pilot, not a superiority or equivalence proof. Report raw scores, dispersion, cost and failures.",
+    "itemClaims": "An item-level causal retention/removal claim requires a separately registered comparison isolating that item. Routine factual corrections, concise project judgment and necessary executable checks are not gated by this pilot."
+  },
+  "implementationStatus": "No worker or judge run has been executed. This is a preregistered pilot design, not an executable evaluation. Freeze the complete run package and validate its isolation/exposure harness before the first worker run; only then can the fixed protocol produce admissible scores.",
+  "replicatesPerTaskPerCondition": 3,
+  "plannedWorkerRuns": 18,
+  "runPackage": {
+    "status": "not-frozen-not-run-ready",
+    "freezeBeforeFirstWorker": [
+      "Exact baseline commit, task variants, fixtures, tool binaries and their hashes",
+      "Per-condition context manifests, excluded passages and all file/tool/network allowlists",
+      "Worker and independent-judge model/build, sampling settings, seeds where supported, prompts and budget enforcement",
+      "Detailed scoring anchors for all rubric dimensions, hidden checks and critical correctness/data-loss failure definitions",
+      "Opaque run-ID mapping, randomized run order and task/replicate pairing",
+      "Passing isolation, exposure logging, denial and budget-exhaustion checks for the harness"
+    ],
+    "materialIsolation": "Expose only the condition manifest through every file, shell and tool route. Do not mount .git, excluded AGENTS or rules, alternate archives, other runs or existing solution reports in B/C. Audit shared primary code and fixtures for answer leakage before freezing them.",
+    "freezeRecord": "Publish the immutable run-package hash and registration time before any worker output. Later changes require a dated amendment and cannot be used to reinterpret earlier results."
+  },
+  "analysis": {
+    "unit": "A task and replicate index form a matched block. A, B and C receive identical primary code, data, fixture variant and budgets within that block; only the registered context treatment differs.",
+    "pairing": "Three blocks per task, each with fresh isolated workers for A/B/C. Randomize condition run order using the frozen schedule.",
+    "aggregation": "For each replicate index, take the equally weighted mean of the two task scores, yielding three bundle scores per condition. Compare the median of the three paired score differences and report every unaggregated task score.",
+    "invalidBlocks": "If any member of a paired task block is contaminated or exceeds its budget, record it and do not make a retention claim from an incomplete design. Any replacement plan must be registered before replacement workers run; retain all invalid outputs and reasons."
+  }
+}

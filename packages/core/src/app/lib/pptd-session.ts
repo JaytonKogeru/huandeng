@@ -16,64 +16,258 @@ declare global {
   }
 }
 
+class ProjectSessionError extends Error {}
+
 let current: Promise<SessionCapability> | undefined;
 const resources = new Map<string, ResourceTicket>();
-const resourceDefaults = new Map<string, ResourceTicket>();
+const resourceDefaults = new Map<string, string>();
+const resourceLimit = 8192;
+let generation = 0;
+let resourceAbort = new AbortController();
+let resourceActive = true;
+let resourceApi: string | undefined;
+let sessionApi: string | undefined;
+const resourceRequests = new Map<
+  string,
+  { request: ResourceRequest; state: 'queued' | 'pending' | 'failed' }
+>();
+let resourceFlushScheduled = false;
+let resourceFlushRunning = false;
+let resourceRefillBlocked = false;
 const resourcePurpose = (value: ResourceRequest) =>
   JSON.stringify([value.route, value.path, value.size]);
 let renewing: ReturnType<typeof setTimeout> | undefined;
 const resourceKey = (value: ResourceRequest) =>
   JSON.stringify([value.route, value.path, value.size, value.revision]);
 
-export async function sessionCapability(api: string): Promise<SessionCapability> {
-  current ??= (async () => {
-    if (typeof window === 'undefined') throw new Error('Open the Project through HUANDENG.');
-    if (window.__HUANDENG_EXPORT_AUTH__) return window.__HUANDENG_EXPORT_AUTH__;
-    if (window.huandengDesktop?.session)
-      return { ...(await window.huandengDesktop.session()), role: 'ui' as const };
-    const storageKey = `huandeng:session:${window.location.origin}`;
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
-    const ticket = fragment.get('huandeng-launch');
-    if (ticket) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-      const response = await fetch(`${api}/auth/exchange`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ticket }),
-        cache: 'no-store',
-        redirect: 'error',
-      });
-      if (!response.ok)
-        throw new Error('This launch link expired. Open the Project from HUANDENG again.');
-      const capability = (await response.json()) as SessionCapability;
-      window.sessionStorage.setItem(storageKey, JSON.stringify(capability));
+async function readCapability(api: string): Promise<SessionCapability> {
+  if (typeof window === 'undefined')
+    throw new ProjectSessionError('Open the Project through HUANDENG.');
+  if (window.__HUANDENG_EXPORT_AUTH__) return window.__HUANDENG_EXPORT_AUTH__;
+  if (window.huandengDesktop?.session)
+    return { ...(await window.huandengDesktop.session()), role: 'ui' as const };
+  const storageKey = `huandeng:session:${window.location.origin}`;
+  const fragment = new URLSearchParams(window.location.hash.slice(1));
+  const ticket = fragment.get('huandeng-launch');
+  if (ticket) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    const response = await fetch(`${api}/auth/exchange`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket }),
+      cache: 'no-store',
+      redirect: 'error',
+    });
+    if (!response.ok)
+      throw new ProjectSessionError(
+        'This launch link expired. Open the Project from HUANDENG again.',
+      );
+    const capability = (await response.json()) as SessionCapability;
+    window.sessionStorage.setItem(storageKey, JSON.stringify(capability));
+    return capability;
+  }
+  try {
+    const saved = JSON.parse(
+      window.sessionStorage.getItem(storageKey) ?? 'null',
+    ) as SessionCapability | null;
+    if (saved?.token && saved.expiresAt > Date.now()) return saved;
+    window.sessionStorage.removeItem(storageKey);
+  } catch {}
+  throw new ProjectSessionError(
+    'Open this Project from HUANDENG or run huandeng open to establish a local session.',
+  );
+}
+
+function requestCapability(api: string): Promise<SessionCapability> {
+  const started = generation;
+  const pending = readCapability(api)
+    .then((capability) => {
+      if (started !== generation) throw new Error('The Project session was closed.');
       return capability;
-    }
-    try {
-      const saved = JSON.parse(
-        window.sessionStorage.getItem(storageKey) ?? 'null',
-      ) as SessionCapability | null;
-      if (saved?.token && saved.expiresAt > Date.now()) return saved;
-      window.sessionStorage.removeItem(storageKey);
-    } catch {}
-    throw new Error(
-      'Open this Project from HUANDENG or run huandeng open to establish a local session.',
-    );
-  })().catch((error: unknown) => {
-    current = undefined;
-    throw error;
-  });
-  const pending = current;
-  const capability = await pending;
+    })
+    .catch((error: unknown) => {
+      if (current === pending) current = undefined;
+      throw error;
+    });
+  sessionApi = api;
+  current = pending;
+  return pending;
+}
+
+export async function sessionCapability(api: string): Promise<SessionCapability> {
+  const started = generation;
+  const pending = sessionApi === api && current ? current : requestCapability(api);
+  let capability = await pending;
+  if (started !== generation) throw new Error('The Project session was closed.');
   if (
     !window.__HUANDENG_EXPORT_AUTH__ &&
     window.huandengDesktop?.session &&
     capability.expiresAt <= Date.now() + 60_000
   ) {
-    if (current === pending) current = undefined;
-    return sessionCapability(api);
+    if (current === pending) requestCapability(api);
+    capability = await (current ?? requestCapability(api));
+  }
+  if (started !== generation) throw new Error('The Project session was closed.');
+  if (
+    !capability.token ||
+    !Number.isFinite(capability.expiresAt) ||
+    capability.expiresAt <= Date.now()
+  ) {
+    current = undefined;
+    try {
+      window.sessionStorage?.removeItem(`huandeng:session:${window.location.origin}`);
+    } catch {}
+    throw new ProjectSessionError(
+      'This Project session expired. Reopen the Project through HUANDENG.',
+    );
   }
   return capability;
+}
+
+function cachedResource(key: string): ResourceTicket | undefined {
+  const ticket = resources.get(key);
+  if (ticket) {
+    resources.delete(key);
+    resources.set(key, ticket);
+  }
+  return ticket;
+}
+
+function selectResource(request: ResourceRequest): void {
+  const purpose = resourcePurpose(request);
+  resourceDefaults.delete(purpose);
+  resourceDefaults.set(purpose, resourceKey(request));
+  while (resourceDefaults.size > resourceLimit)
+    resourceDefaults.delete(resourceDefaults.keys().next().value as string);
+}
+
+function cacheResource(ticket: ResourceTicket): void {
+  const key = resourceKey(ticket);
+  resources.delete(key);
+  resources.set(key, ticket);
+  while (resources.size > resourceLimit) {
+    const oldest = resources.entries().next().value;
+    if (!oldest) break;
+    const [oldKey, oldTicket] = oldest;
+    resources.delete(oldKey);
+    const purpose = resourcePurpose(oldTicket);
+    if (resourceDefaults.get(purpose) === oldKey) resourceDefaults.delete(purpose);
+  }
+}
+
+function resetResourceFailures(): void {
+  resourceRefillBlocked = false;
+  for (const [key, item] of resourceRequests)
+    if (item.state === 'failed') resourceRequests.delete(key);
+}
+
+function scheduleResourceRefill(api: string): void {
+  if (!resourceActive || resourceRefillBlocked || resourceFlushScheduled || resourceFlushRunning)
+    return;
+  if (![...resourceRequests.values()].some((item) => item.state === 'queued')) return;
+  const started = generation;
+  resourceFlushScheduled = true;
+  queueMicrotask(() => {
+    if (started !== generation) return;
+    resourceFlushScheduled = false;
+    if (!resourceActive || resourceRefillBlocked || resourceFlushRunning) return;
+    const pending = [...resourceRequests.entries()]
+      .filter(([, item]) => item.state === 'queued')
+      .slice(0, 900);
+    if (!pending.length) return;
+    resourceFlushRunning = true;
+    for (const [, item] of pending) item.state = 'pending';
+    void requestResources(
+      api,
+      pending.map(([, item]) => item.request),
+      started,
+    )
+      .then(
+        () => {
+          if (started !== generation) return;
+          for (const [key] of pending) resourceRequests.delete(key);
+          invalidateResourceUrls();
+          scheduleRenewal(api, started);
+        },
+        () => {
+          if (started !== generation) return;
+          resourceRefillBlocked = true;
+          for (const [, item] of pending) item.state = 'failed';
+        },
+      )
+      .finally(() => {
+        if (started !== generation) return;
+        resourceFlushRunning = false;
+        scheduleResourceRefill(api);
+      });
+  });
+}
+
+function refillResource(request: ResourceRequest): void {
+  if (!resourceActive || !resourceApi || resourceRefillBlocked) return;
+  const key = resourceKey(request);
+  if (!resourceRequests.has(key) && resourceRequests.size < resourceLimit)
+    resourceRequests.set(key, { request, state: 'queued' });
+  scheduleResourceRefill(resourceApi);
+}
+
+function scheduleRenewal(api: string, started = generation, retryDelay?: number): void {
+  if (
+    !resourceActive ||
+    resourceRefillBlocked ||
+    started !== generation ||
+    !resources.size ||
+    renewing
+  )
+    return;
+  renewing = setTimeout(
+    () => {
+      renewing = undefined;
+      if (!resourceActive || started !== generation) return;
+      const requests = [...resources.values()].map(({ route, path, revision, size }) => ({
+        route,
+        path,
+        revision,
+        size,
+      }));
+      void requestResources(api, requests, started).then(
+        () => scheduleRenewal(api, started),
+        (error: unknown) => {
+          if (started !== generation) return;
+          if (error instanceof ProjectSessionError) resourceRefillBlocked = true;
+          else scheduleRenewal(api, started, 60_000);
+        },
+      );
+    },
+    retryDelay ?? resourceRenewalDelay([...resources.values()].map((item) => item.expiresAt)),
+  );
+}
+
+export function startProjectResources(api: string): void {
+  if (resourceApi && resourceApi !== api) stopProjectResources();
+  resourceApi = api;
+  resourceActive = true;
+  resetResourceFailures();
+  scheduleResourceRefill(api);
+  scheduleRenewal(api);
+}
+
+export function stopProjectResources(): void {
+  generation++;
+  resourceActive = false;
+  resourceApi = undefined;
+  resourceAbort.abort();
+  resourceAbort = new AbortController();
+  if (renewing) clearTimeout(renewing);
+  renewing = undefined;
+  resources.clear();
+  resourceDefaults.clear();
+  resourceRequests.clear();
+  resourceFlushScheduled = false;
+  resourceFlushRunning = false;
+  resourceRefillBlocked = false;
+  current = undefined;
+  sessionApi = undefined;
 }
 
 export async function sessionHeaders(api: string): Promise<Record<string, string>> {
@@ -92,12 +286,26 @@ export function resourceUrl(url: string, revision?: string | null): string {
     size: parsed.searchParams.get('size') ?? undefined,
     revision: revision ?? parsed.searchParams.get('revision') ?? undefined,
   };
-  const exact = resources.get(resourceKey(request));
-  const candidate = request.revision
-    ? exact
-    : (resourceDefaults.get(resourcePurpose(request)) ?? exact);
+  const key = request.revision
+    ? resourceKey(request)
+    : (resourceDefaults.get(resourcePurpose(request)) ?? resourceKey(request));
+  const candidate = cachedResource(key);
   if (candidate && candidate.expiresAt > Date.now())
     parsed.searchParams.set('ticket', candidate.ticket);
+  else {
+    const [route, path, size, revision] = JSON.parse(key) as [
+      string,
+      string | null,
+      string | null,
+      string | null,
+    ];
+    refillResource({
+      route,
+      path: path ?? undefined,
+      size: size ?? undefined,
+      revision: revision ?? undefined,
+    });
+  }
   const refresh = resourceRefreshRevision();
   if (
     refresh &&
@@ -172,36 +380,37 @@ function exportLinks(
 async function requestResources(
   api: string,
   requests: ResourceRequest[],
-  selectDefaults = false,
+  started = generation,
 ): Promise<void> {
+  const signal = resourceAbort.signal;
   for (let index = 0; index < requests.length; index += 900) {
+    if (started !== generation || signal.aborted) return;
+    const headers = await sessionHeaders(api);
+    if (started !== generation || signal.aborted) return;
     const response = await fetch(`${api}/auth/resources`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(await sessionHeaders(api)) },
+      headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify({ resources: requests.slice(index, index + 900) }),
+      signal,
       cache: 'no-store',
       redirect: 'error',
     });
-    if (!response.ok)
-      throw new Error('The editor could not authorize project resources. Reopen the Project.');
-    const tickets = (await response.json()) as ResourceTicket[];
-    for (const item of tickets) {
-      resources.set(resourceKey(item), item);
-      const purpose = resourcePurpose(item);
-      const selected = resourceDefaults.get(purpose);
-      // Refresh/renewal may update a ticket, never select a different asset revision.
-      if (selectDefaults || (selected && resourceKey(selected) === resourceKey(item)))
-        resourceDefaults.set(purpose, item);
+    if (!response.ok) {
+      const message = 'The editor could not authorize project resources. Reopen the Project.';
+      if (response.status === 401 || response.status === 403)
+        throw new ProjectSessionError(message);
+      throw new Error(message);
     }
-  }
-  if (resources.size > 8192) {
-    for (const [key, item] of resources) if (item.expiresAt <= Date.now()) resources.delete(key);
-    for (const [key, item] of resourceDefaults)
-      if (item.expiresAt <= Date.now()) resourceDefaults.delete(key);
+    const tickets = (await response.json()) as ResourceTicket[];
+    if (started !== generation || signal.aborted) return;
+    for (const item of tickets) cacheResource(item);
   }
 }
 
 export async function refreshProjectResources(api: string): Promise<void> {
+  resetResourceFailures();
+  scheduleResourceRefill(api);
+  const started = generation;
   await requestResources(
     api,
     [...resources.values()].map(({ route, path, revision, size }) => ({
@@ -211,7 +420,7 @@ export async function refreshProjectResources(api: string): Promise<void> {
       size,
     })),
   );
-  invalidateResourceUrls();
+  if (started === generation) invalidateResourceUrls();
 }
 
 export async function prepareResources(
@@ -219,6 +428,9 @@ export async function prepareResources(
   value: unknown,
   exportId?: string,
 ): Promise<void> {
+  const started = generation;
+  resourceApi ??= api;
+  resetResourceFailures();
   const found = new Map<string, string | null | undefined>();
   collect(value, found);
   const requests: ResourceRequest[] = [];
@@ -231,9 +443,9 @@ export async function prepareResources(
           { route: '/asset-preview', path, revision, size: '320' },
           { route: '/asset-preview', path, revision, size: '640' },
         ]) {
-      const cached = resources.get(resourceKey(request));
+      const cached = cachedResource(resourceKey(request));
+      selectResource(request);
       if (!cached || cached.expiresAt < Date.now() + 60_000) requests.push(request);
-      else resourceDefaults.set(resourcePurpose(request), cached);
     }
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -250,30 +462,14 @@ export async function prepareResources(
       });
   }
   exportLinks(value, (_record, _key, route) => requests.push({ route }));
-  if (requests.length) await requestResources(api, requests, true);
+  for (const request of requests) selectResource(request);
+  if (requests.length) await requestResources(api, requests, started);
+  if (started !== generation) return;
   exportLinks(value, (record, key) => {
     record[key] = resourceUrl(record[key] as string);
   });
-  if (!renewing && !exportId && resources.size) {
-    const renew = (retryDelay?: number) => {
-      renewing = setTimeout(
-        () => {
-          const pending = [...resources.values()].map(({ route, path, revision, size }) => ({
-            route,
-            path,
-            revision,
-            size,
-          }));
-          void requestResources(api, pending).then(
-            () => renew(),
-            () => renew(60_000),
-          );
-        },
-        retryDelay ?? resourceRenewalDelay([...resources.values()].map((item) => item.expiresAt)),
-      );
-    };
-    renew();
-  }
+  if (!exportId) scheduleRenewal(api, started);
+  scheduleResourceRefill(api);
 }
 
 export function subscribeAuthenticated(
@@ -286,6 +482,7 @@ export function subscribeAuthenticated(
   let retry: ReturnType<typeof setTimeout> | undefined;
   const connect = async () => {
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    let retryAllowed = true;
     try {
       const response = await fetch(`${api}${route}`, {
         headers: await sessionHeaders(api),
@@ -293,6 +490,10 @@ export function subscribeAuthenticated(
         cache: 'no-store',
         redirect: 'error',
       });
+      if (response.status === 401 || response.status === 403)
+        throw new ProjectSessionError(
+          'This Project session expired. Reopen the Project through HUANDENG.',
+        );
       if (!response.ok || !response.body) throw new Error('Event connection failed.');
       reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -320,13 +521,14 @@ export function subscribeAuthenticated(
         }
         if (buffered.length > 2 * 1024 * 1024) throw new Error('Event packet exceeded its limit.');
       }
-    } catch {
+    } catch (error: unknown) {
+      retryAllowed = !(error instanceof ProjectSessionError);
       if (!abort.signal.aborted) onConnection(false);
     } finally {
       await reader?.cancel().catch(() => {});
       if (!abort.signal.aborted) {
         onConnection(false);
-        retry = setTimeout(() => void connect(), 1000);
+        if (retryAllowed) retry = setTimeout(() => void connect(), 1000);
       }
     }
   };

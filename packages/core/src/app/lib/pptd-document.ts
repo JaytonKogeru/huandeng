@@ -995,14 +995,18 @@ export class PptdDocumentClient {
         undoStack: result.noOp
           ? this.state.undoStack
           : pending.history?.kind === 'undo'
-            ? this.state.undoStack.slice(0, -1)
+            ? this.state.undoStack.filter(
+                (operationId) => operationId !== pending.history?.operationId,
+              )
             : [...this.state.undoStack, result.operationId],
         redoStack: result.noOp
           ? this.state.redoStack
           : pending.history?.kind === 'undo'
             ? [...this.state.redoStack, result.operationId]
             : pending.history?.kind === 'redo'
-              ? this.state.redoStack.slice(0, -1)
+              ? this.state.redoStack.filter(
+                  (operationId) => operationId !== pending.history?.operationId,
+                )
               : [],
         lastSaved: Date.now(),
       });

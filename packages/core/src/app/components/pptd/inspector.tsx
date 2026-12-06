@@ -228,7 +228,7 @@ export function PptdInspector({
     >
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-4">
         <h2 className="text-sm font-medium">{t('Inspector')}</h2>
-        <span className="folio">
+        <span className="folio min-w-0 truncate">
           {selected.length
             ? t('已选 {value0} 项', { value0: selected.length })
             : `${t('Slide ID')} ${page.shortCode ?? page.pageId}`}
@@ -248,7 +248,7 @@ export function PptdInspector({
       <div
         role="tablist"
         aria-label={t('Inspector views')}
-        className="flex shrink-0 flex-nowrap gap-1 overflow-x-auto border-b border-border px-1.5 py-1 [scrollbar-width:thin]"
+        className="flex shrink-0 flex-wrap gap-1 border-b border-border px-1.5 py-1"
       >
         {tabs.map((item, index) => (
           <button

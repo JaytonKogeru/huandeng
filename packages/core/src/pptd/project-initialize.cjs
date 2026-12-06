@@ -1,7 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-async function initializeProject(directory, options = {}) {
+async function writeInitialProject(directory, options = {}) {
   const root = path.resolve(directory);
   const title = options.title === undefined ? path.basename(root) : options.title;
   if (typeof title !== 'string' || !title.trim() || title.length > 240 || title.includes('\0'))
@@ -23,6 +23,30 @@ async function initializeProject(directory, options = {}) {
   await fs.writeFile(path.join(root, '.gitignore'), 'Exports/\n', { flag: 'wx' });
   await fs.writeFile(path.join(root, 'AGENTS.md'), guidance, { flag: 'wx' });
   return { root, entry, title: title.trim() };
+}
+
+async function initializeProject(directory, options = {}) {
+  const root = path.resolve(directory);
+  const title = options.title === undefined ? path.basename(root) : options.title;
+  const staging = await fs.mkdtemp(path.join(path.dirname(root), '.huandeng-create-'));
+  const stagedRoot = path.join(staging, 'project');
+  let claimed = false;
+  try {
+    const prepared = await writeInitialProject(stagedRoot, { title });
+    await options.prepare?.(stagedRoot);
+    await fs.mkdir(root);
+    claimed = true;
+    const entries = await fs.readdir(stagedRoot);
+    // Publish the manifest last, after every source and template file is present.
+    for (const name of [...entries.filter((name) => name !== 'deck.pptd'), 'deck.pptd'])
+      await fs.rename(path.join(stagedRoot, name), path.join(root, name));
+    return { root, entry: path.join(root, 'deck.pptd'), title: prepared.title };
+  } catch (error) {
+    if (claimed) await fs.rm(root, { recursive: true, force: true });
+    throw error;
+  } finally {
+    await fs.rm(staging, { recursive: true, force: true });
+  }
 }
 
 module.exports = { initializeProject };

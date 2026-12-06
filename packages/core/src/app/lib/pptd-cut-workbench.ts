@@ -65,6 +65,7 @@ export function cutAxisDestination(
 export function cutIntentAllowed(command: EditorKeyboardCommand): boolean {
   return [
     'help',
+    'save',
     'focus-region',
     'cancel',
     'undo',
@@ -75,4 +76,23 @@ export function cutIntentAllowed(command: EditorKeyboardCommand): boolean {
     'presentation-blackout',
     'presentation-fullscreen',
   ].includes(command.type);
+}
+
+export function cutColumnWindow(
+  count: number,
+  scrollLeft: number,
+  width: number,
+  columnWidth: number,
+  sidebarWidth: number,
+) {
+  if (count <= 0 || columnWidth <= 0) return { start: 0, end: 0 };
+  const start = Math.max(
+    0,
+    Math.min(count, Math.floor((scrollLeft - sidebarWidth) / columnWidth) - 2),
+  );
+  const end = Math.max(
+    start,
+    Math.min(count, Math.ceil((scrollLeft + width - sidebarWidth) / columnWidth) + 2),
+  );
+  return { start, end };
 }

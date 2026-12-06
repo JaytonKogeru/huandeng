@@ -57,7 +57,7 @@ async function startEditor() {
               </Routes>
             </Suspense>
           </TooltipProvider>
-          <Toaster />
+          <Toaster position="bottom-center" closeButton />
         </BrowserRouter>
       </ThemeProvider>
     </StrictMode>,

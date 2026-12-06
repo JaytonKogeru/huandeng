@@ -575,6 +575,41 @@ async function fixture() {
 }
 
 describe('durable project organization transactions', () => {
+  it('deletes the owned Cut sheet with its Presentation and restores both on undo', async () => {
+    const { store, model, commit } = await fixture();
+    await commit([{ op: 'project.replace', project: model }]);
+    const sheet = {
+      schemaVersion: 1 as const,
+      sequenceId: 'talk',
+      groups: [
+        {
+          id: 'watermark',
+          title: 'Watermark',
+          scope: { kind: 'all' as const },
+          layers: [
+            {
+              id: 'caption',
+              element: {
+                elementId: 'caption',
+                elementType: 'text',
+                bounds: [0.01, 0.01, 0.08, 0.02] as [number, number, number, number],
+                text: 'Evidence',
+              },
+            },
+          ],
+        },
+      ],
+    };
+    await commit([{ op: 'cut.replace', sheet }]);
+    const removed = await commit([
+      { op: 'project.replace', project: { ...model, presentations: [] } },
+    ]);
+    expect(store.getSnapshot().metadata.cutSheets ?? []).toEqual([]);
+    await store.undo(removed.operationId);
+    expect(readProjectModel(store.getSnapshot().metadata).presentations).toHaveLength(1);
+    expect(store.getSnapshot().metadata.cutSheets).toEqual([sheet]);
+  });
+
   it('retains first-Slide Section identity through insertion, removal, restore and reopen', async () => {
     const { root, entryPath, store, model, first, second, commit } = await fixture();
     model.sections[0].startPageId = first.pageId;

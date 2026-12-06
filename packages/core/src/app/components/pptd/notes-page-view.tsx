@@ -85,7 +85,10 @@ export function NotesPageView({
           </div>
           <div className="hd-notes-page-editor">
             <h2 className="border-b px-3 py-2 text-sm font-medium">{t('Speaker notes')}</h2>
-            <NotesEditor {...notes} />
+            <NotesEditor
+              key={`${page.pageId}:${page.occurrenceId ?? ''}:${page.versionId ?? ''}`}
+              {...notes}
+            />
           </div>
         </div>
       ) : (

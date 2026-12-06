@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, BookmarkPlus, Check, History, Loader2, RotateCcw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { desktopHost } from '@/lib/huandeng-desktop';
 import { getUiLocale, uiText as t, useHuandengLocale } from '@/lib/huandeng-locale';
 import type { PptdBackend } from '@/lib/pptd-backend';
@@ -88,6 +88,19 @@ export function PageHistoryWorkspace({
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [checkpointFailures, setCheckpointFailures] = useState<
+    { versionId: string; message: string }[]
+  >([]);
+  const compositionOwner = useRef<typeof onCompositionChange>(undefined);
+  const releaseComposition = useCallback(() => {
+    const owner = compositionOwner.current;
+    compositionOwner.current = undefined;
+    owner?.(false);
+  }, []);
+  useEffect(() => releaseComposition, [releaseComposition]);
+  useEffect(() => {
+    if (disabled || pinned || projectReadonly) releaseComposition();
+  }, [disabled, pinned, projectReadonly, releaseComposition]);
   const [view, setView] = useState<'checkpoints' | 'operations'>('checkpoints');
   const [label, setLabel] = useState('');
   const [recording, setRecording] = useState(false);
@@ -119,10 +132,14 @@ export function PageHistoryWorkspace({
     let active = true;
     setLoading(true);
     setError(null);
-    void backend
-      .pageHistory(page.pageId, view)
-      .then((items) => {
+    const load =
+      view === 'checkpoints'
+        ? backend.checkpointDiagnostics(page.pageId)
+        : backend.pageHistory(page.pageId, view).then((versions) => ({ versions, failures: [] }));
+    void load
+      .then(({ versions: items, failures }) => {
         if (!active) return;
+        setCheckpointFailures(failures);
         setHistoryList({ view, items });
         setSelectedId((current) => {
           const preferred = current ?? (view === 'checkpoints' ? initialVersionId : undefined);
@@ -300,8 +317,12 @@ export function PageHistoryWorkspace({
           value={label}
           disabled={mutationBlocked || recording || restoring}
           maxLength={200}
-          onCompositionStart={() => onCompositionChange?.(true)}
-          onCompositionEnd={() => onCompositionChange?.(false)}
+          onCompositionStart={() => {
+            compositionOwner.current = onCompositionChange;
+            onCompositionChange?.(true);
+          }}
+          onCompositionEnd={releaseComposition}
+          onBlur={releaseComposition}
           onChange={(event) => setLabel(event.target.value)}
           className="ml-auto h-8 max-w-sm text-xs"
           onKeyDown={(event) => {
@@ -320,6 +341,21 @@ export function PageHistoryWorkspace({
           {recording ? t('记录中…') : t(inDialog ? 'Record source version' : '记录页面版本')}
         </Button>
       </div>
+      {view === 'checkpoints' && checkpointFailures.length > 0 && (
+        <details className="shrink-0 border-b border-warning/40 px-5 py-2 text-xs" role="alert">
+          <summary>
+            {t('Some saved versions could not be read. Healthy versions remain available.')} (
+            {checkpointFailures.length})
+          </summary>
+          <ul>
+            {checkpointFailures.map((failure) => (
+              <li key={failure.versionId}>
+                {failure.versionId}: {failure.message}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <div className="flex min-h-0 flex-1">
         <div className="flex w-56 shrink-0 flex-col border-r border-border bg-sidebar/50">
           <div className="flex h-10 shrink-0 items-center gap-1 border-b px-3">

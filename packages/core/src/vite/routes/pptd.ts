@@ -37,6 +37,7 @@ import { ProposalInbox } from '../../pptd/proposal-inbox.ts';
 import { readRasterArt, saveRasterArt } from '../../pptd/raster-art.ts';
 import { parseRenderScope } from '../../pptd/render-scope.ts';
 import { ExportManager } from '../../pptd/runtime-export.ts';
+import { SelectionLeases } from '../../pptd/selection-leases';
 import { type ResourceRequest, SessionAuthority } from '../../pptd/session-authority.ts';
 import { discoveryPath } from '../../pptd/session-files.cjs';
 import type { SnapshotCursor } from '../../pptd/snapshot-delta.ts';
@@ -99,6 +100,12 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
     readOnly: process.env.HUANDENG_READ_ONLY === '1',
   });
   const initial = store.getSnapshot();
+  const capabilities = [
+    'live-drawing',
+    'proposals',
+    'selection-leases',
+    ...(server.desktopCompanionAssets ? ['tablet-companion'] : []),
+  ];
   const activity = await ProjectActivity.open(
     path.join(
       runtimeRoot(),
@@ -127,6 +134,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
   const activityClients = new Set<ServerResponse>();
   const liveDrawingClients = new Set<ServerResponse>();
   const drawing = new LiveDrawingSession(randomUUID);
+  let drawingCommit: TransactionRequest | undefined;
   const shareDrawing = () => {
     const message = `event: drawing\ndata: ${JSON.stringify(drawing.read())}\n\n`;
     for (const client of liveDrawingClients) client.write(message);
@@ -138,20 +146,13 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       else client.write(data);
     }
   });
+  const unsubscribeProposals = proposals.subscribe(() => {
+    const message = `event: proposals\ndata: ${JSON.stringify({ epoch: initial.epoch })}\n\n`;
+    for (const client of clients) client.write(message);
+  });
   const exports = new ExportManager(root, authority);
   const assetPreviews = new AssetPreviewManager(root);
-  let selection: {
-    pageId: string | null;
-    elementIds: string[];
-    clientId?: string;
-    presentationId?: string;
-    occurrenceId?: string;
-    versionId?: string;
-    readOnly?: boolean;
-  } = {
-    pageId: null,
-    elementIds: [],
-  };
+  const selections = new SelectionLeases();
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   const refreshPaths = new Set<string>();
   let closed = false;
@@ -236,6 +237,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       pid: process.pid,
       epoch: initial.epoch,
       protocol: 2,
+      capabilities,
       agentToken: authority.agentToken,
       launcherToken: authority.launcherToken,
     };
@@ -285,6 +287,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       server.watcher.off('all', watch);
       unsubscribe();
       unsubscribeActivity();
+      unsubscribeProposals();
       for (const client of clients) client.end();
       for (const client of activityClients) client.end();
       for (const client of liveDrawingClients) client.end();
@@ -337,7 +340,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       const method = req.method ?? 'GET';
       const route = url.pathname.slice('/__pptd'.length);
       if (method === 'GET' && route === '/health')
-        return json(res, 200, { ready: true, desktopProtocol: 2 });
+        return json(res, 200, { ready: true, desktopProtocol: 2, capabilities });
       if (method === 'POST' && (route === '/auth/ui' || route === '/auth/launch')) {
         if (!authority.isLauncher(req.headers['x-huandeng-launcher']))
           return json(res, 403, {
@@ -565,6 +568,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
           entry: path.join(root, snapshot.entry),
           sessionToken: token,
           desktopProtocol: 2,
+          capabilities,
         });
       }
       if (method === 'GET' && route === '/changes') {
@@ -579,9 +583,14 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
         } as SnapshotCursor);
         return json(res, 200, {
           ...update,
-          snapshot: { ...update.snapshot, entry: path.join(root, update.snapshot.entry) },
+          snapshot: {
+            ...update.snapshot,
+            capabilities,
+            entry: path.join(root, update.snapshot.entry),
+          },
           sessionToken: token,
           desktopProtocol: 2,
+          capabilities,
         });
       }
       if (method === 'GET' && route === '/proposals') return json(res, 200, await proposals.list());
@@ -700,7 +709,9 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
             ? await store.readPageVersion(pageId, decodeURIComponent(versionRoute[2]))
             : url.searchParams.get('view') === 'operations'
               ? await store.pageHistory(pageId)
-              : await store.pageCheckpoints(pageId),
+              : url.searchParams.get('view') === 'diagnostics'
+                ? await store.pageCheckpointListing(pageId)
+                : await store.pageCheckpoints(pageId),
         );
       }
       if (method === 'GET' && /^\/pages\/[^/]+$/.test(route)) {
@@ -733,6 +744,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
               : {}),
           }),
         );
+      if (route === '/live-drawing' && method === 'GET') return json(res, 200, drawing.read());
       if (route === '/live-drawing/events' && method === 'GET') {
         if (capability?.role !== 'ui') return json(res, 403, { message: 'Editor only.' });
         res.writeHead(200, { 'content-type': 'text/event-stream', connection: 'keep-alive' });
@@ -746,47 +758,73 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
         const input = readLiveDrawingWrite(await readBody(req, 1024));
         if (input.action !== 'cancel' || !drawing.stop(input.sessionId))
           throw new PptdError('INVALID_REQUEST', 'This drawing has already ended.');
+        drawingCommit = undefined;
         shareDrawing();
         return json(res, 200, { cancelled: true });
       }
       if (route === '/live-drawing' && method === 'POST') {
         if (capability?.role !== 'agent') return json(res, 403, { message: 'Agent only.' });
         const input = readLiveDrawingWrite(await readBody(req, 16 * 1024));
+        if (input.action === 'finish') {
+          const receipt = drawing.receipt(capability.token, input.sessionId);
+          if (receipt) return json(res, 200, receipt);
+        }
         const snap = store.getSnapshot();
         if (!snap.writable) throw new PptdError('READ_ONLY', 'This project is read-only.');
         const current = drawing.read();
         const pageId = input.action === 'start' ? input.scope.pageId : current?.pageId;
         const page = snap.pages.find((item) => item.pageId === pageId && item.state === 'active');
-        const draft = drawing.write(capability.token, input, page ?? null);
-        if (input.action === 'finish' && draft) {
-          try {
-            const elements = liveDrawingElements(draft, snap.size);
-            const receipt = await commit({
-              requestId: draft.sessionId,
-              deckId: snap.deckId,
-              actor: 'canvas-agent',
-              expected: { pages: { [draft.pageId]: draft.pageRevision } },
-              operations: elements.map((element) => ({
-                op: 'element.add' as const,
-                pageId: draft.pageId,
-                element,
-              })),
-            });
-            const message = `event: drawing-complete\ndata: ${JSON.stringify({ pageId: draft.pageId, operationId: receipt.operationId })}\n\n`;
-            for (const client of liveDrawingClients) client.write(message);
+        try {
+          if (input.action === 'finish') {
+            let committedHere = false;
+            const receipt = await drawing.finish(
+              capability.token,
+              input.sessionId,
+              page ?? null,
+              async (draft) => {
+                if (!drawingCommit) {
+                  const elements = liveDrawingElements(draft, snap.size);
+                  drawingCommit = {
+                    requestId: draft.sessionId,
+                    deckId: snap.deckId,
+                    actor: 'canvas-agent',
+                    expected: { pages: { [draft.pageId]: draft.pageRevision } },
+                    operations: elements.map((element) => ({
+                      op: 'element.add' as const,
+                      pageId: draft.pageId,
+                      element,
+                    })),
+                  };
+                }
+                if (drawingCommit.requestId !== draft.sessionId)
+                  throw new PptdError(
+                    'INVALID_REQUEST',
+                    'The pending drawing commit belongs to another session.',
+                  );
+                const transaction = await commit(drawingCommit);
+                committedHere = true;
+                return transaction;
+              },
+            );
+            drawingCommit = undefined;
+            if (committedHere) {
+              const message = `event: drawing-complete\ndata: ${JSON.stringify({ pageId, operationId: receipt.operationId, transaction: receipt })}\n\n`;
+              for (const client of liveDrawingClients) client.write(message);
+            }
             return json(res, 200, receipt);
-          } finally {
-            shareDrawing();
           }
+          const draft = drawing.write(capability.token, input, page ?? null);
+          if (input.action === 'start' || input.action === 'cancel') drawingCommit = undefined;
+          return json(
+            res,
+            200,
+            draft
+              ? { sessionId: draft.sessionId, strokeCount: draft.strokes.length }
+              : { cancelled: true },
+          );
+        } finally {
+          shareDrawing();
         }
-        shareDrawing();
-        return json(
-          res,
-          200,
-          draft
-            ? { sessionId: draft.sessionId, strokeCount: draft.strokes.length }
-            : { cancelled: true },
-        );
       }
       if (method === 'GET' && route === '/activity') return json(res, 200, activity.snapshot());
       if (method === 'GET' && route === '/activity/events') {
@@ -798,7 +836,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
         req.on('close', () => activityClients.delete(res));
         return;
       }
-      if (method === 'GET' && route === '/selection') return json(res, 200, selection);
+      if (method === 'GET' && route === '/selection') return json(res, 200, selections.read());
       if (method === 'GET' && route === '/events') {
         res.writeHead(200, { 'content-type': 'text/event-stream', connection: 'keep-alive' });
         const snapshot = await store.getSnapshot();
@@ -975,6 +1013,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
           entry: path.join(root, snapshot.entry),
           sessionToken: token,
           desktopProtocol: 2,
+          capabilities,
         });
       }
       if (route === '/assets/convert-gif') {
@@ -1060,6 +1099,9 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
         );
       }
       if (route === '/selection') {
+        if (capability?.role !== 'ui') return json(res, 403, { message: 'Editor selection only.' });
+        const reservation = selections.reserve(capability.token, body);
+        if (!reservation) return json(res, 200, selections.read());
         if (body.pageId !== null && typeof body.pageId !== 'string')
           throw new PptdError('INVALID_REQUEST', 'Invalid pageId.');
         const ids = body.elementIds;
@@ -1093,7 +1135,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
             throw new PptdError('TARGET_NOT_FOUND', 'Selected element no longer exists.');
           }
         }
-        selection = {
+        selections.commit(reservation, {
           pageId: body.pageId,
           elementIds: ids,
           ...(typeof body.clientId === 'string' ? { clientId: body.clientId } : {}),
@@ -1105,8 +1147,8 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
                 readOnly: typeof body.versionId === 'string' || !store.getSnapshot().writable,
               }
             : {}),
-        };
-        return json(res, 200, selection);
+        });
+        return json(res, 200, selections.read());
       }
       if (route === '/render' || route === '/export') {
         const previewScope =

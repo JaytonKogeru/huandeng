@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import { discoverInstallation, discoverSessions, installationAt } from './discovery.mjs';
-import { resolveRuntime } from './runtime.mjs';
+import { resolveMcpRuntime, resolveRuntime } from './runtime.mjs';
 
 const roots = [];
 afterEach(async () =>
@@ -192,4 +192,24 @@ test('keeps one discoverable Project and prefers a real writer over its readers'
     (await discoverSessions(f.environment, settings)).map(({ url, writable }) => [url, writable]),
     [['http://127.0.0.1:12346', false]],
   );
+});
+
+test('MCP launcher resolves its executable with zero or multiple Projects without preselecting one', async () => {
+  for (const count of [0, 2]) {
+    const f = await fixture();
+    for (let index = 0; index < count; index++) await session(f, 'project-' + index);
+    let calls = 0;
+    const runtime = await resolveMcpRuntime({}, path.join(f.root, 'cache'), f.environment, {
+      running: [f.app],
+      locations: [],
+      fetch: async () => {
+        calls++;
+        throw new Error('Must not discover before MCP initialization.');
+      },
+    });
+    assert.equal(runtime.entry, undefined);
+    assert.equal(runtime.env.HUANDENG_ENTRY, undefined);
+    assert.ok(runtime.cli);
+    assert.equal(calls, 0);
+  }
 });

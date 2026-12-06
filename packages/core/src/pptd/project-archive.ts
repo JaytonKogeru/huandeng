@@ -7,7 +7,7 @@ import { isRecord } from './codec';
 import { cutSources } from './cut-sheet';
 import { PageCheckpointArchive } from './page-checkpoints';
 import { hashBytes } from './persistence';
-import { assertPresentationReady } from './project-model';
+import { assertPresentationReady, readProjectModel } from './project-model';
 import { type DeckSnapshot, PptdError, type Revision } from './types';
 
 const CHUNK_BYTES = 256 * 1024;
@@ -286,7 +286,16 @@ async function validateCapture(capture: ProjectArchiveCapture, signal: AbortSign
       requireFile(source);
   }
   for (const source of requiredSources(snapshot.manifest)) requireFile(source);
-  for (const source of cutSources(snapshot.metadata))
+  const presentations = new Set(
+    readProjectModel(snapshot.metadata).presentations.map((item) => item.id),
+  );
+  const activeCuts = {
+    ...snapshot.metadata,
+    cutSheets: snapshot.metadata.cutSheets?.filter(
+      (sheet) => sheet.sequenceId === null || presentations.has(sheet.sequenceId),
+    ),
+  };
+  for (const source of cutSources(activeCuts))
     requireFile(source, snapshot.cutAssetRevisions?.[source] ?? null);
   const checkpoints = new PageCheckpointArchive(directory, true);
   const knownVersions = new Set<string>();

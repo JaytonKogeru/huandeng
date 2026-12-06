@@ -81,14 +81,27 @@ async function existingService(entryPath, readOnly) {
     } catch {
       continue;
     }
-    if (snapshot.desktopProtocol !== 2) throw new Error(legacyMessage());
+    if (
+      snapshot.desktopProtocol !== 2 ||
+      !['live-drawing', 'proposals', 'selection-leases'].every((value) =>
+        snapshot.capabilities?.includes(value),
+      )
+    )
+      throw new Error(legacyMessage());
     if (snapshot.writable === readOnly) {
       // Earlier builds wrote a reader into the shared writer record. Leave that reader intact.
       if (!readOnly && file === discoveryPath(entryPath))
         throw new Error(desktopText('这个项目已经以另一种读写模式打开。请先关闭原会话。'));
       continue;
     }
-    return { entryPath, url: record.url, readOnly, owned: false, title: snapshot.title };
+    return {
+      entryPath,
+      url: record.url,
+      readOnly,
+      owned: false,
+      title: snapshot.title,
+      capabilities: snapshot.capabilities,
+    };
   }
   return null;
 }
@@ -183,6 +196,7 @@ async function startService(entry, options = {}) {
         const snapshot = await readSession(await recordAt(url, entryPath, readOnly), entryPath);
         if (snapshot.desktopProtocol !== 2) throw new Error(desktopText('文档服务需要重新构建。'));
         service.title = snapshot.title;
+        service.capabilities = snapshot.capabilities ?? [];
         return service;
       } catch (error) {
         if (error.message === desktopText('文档服务需要重新构建。')) throw error;

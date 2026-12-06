@@ -83,6 +83,44 @@ function projectCheckpoint(store: PptdStore): CreateProjectCheckpointsRequest {
 }
 
 describe('one-click Project checkpoints', () => {
+  it('keeps healthy checkpoints visible when a sibling is corrupt, and rejects corrupt restore', async () => {
+    const { store, root } = await fixture();
+    const first = await store.createPageCheckpoint(checkpoint(store, 'Healthy'));
+    const pageId = first.pageId;
+    await edit(store, [{ op: 'page.notes.set', pageId, text: 'Second' }]);
+    const broken = await store.createPageCheckpoint(checkpoint(store, 'Corrupt'));
+    const directory = path.join(root, '.huandeng/checkpoints');
+    const files = await fs.readdir(directory, { recursive: true });
+    const file = files.find((name) => name.endsWith(broken.versionId.slice(11) + '.json'))!;
+    await fs.writeFile(path.join(directory, file), '{truncated');
+    const result = await store.pageCheckpointListing(pageId);
+    expect(result.versions.map((item) => item.versionId)).toEqual([first.versionId]);
+    expect(result.failures).toEqual([{ versionId: broken.versionId, message: expect.any(String) }]);
+    expect(await store.pageCheckpoints(pageId)).toHaveLength(1);
+    await expect(store.readPageVersion(pageId, broken.versionId)).rejects.toThrow();
+  });
+
+  it('isolates malformed checkpoint summaries before sorting healthy versions', async () => {
+    const { store, root } = await fixture();
+    const healthy = await store.createPageCheckpoint(checkpoint(store));
+    const directory = path.join(root, '.huandeng/checkpoints');
+    const files = await fs.readdir(directory, { recursive: true });
+    const file = files.find((name) => name.endsWith(healthy.versionId.slice(11) + '.json'))!;
+    const bad = JSON.parse(await fs.readFile(path.join(directory, file), 'utf8'));
+    bad.summary.versionId = 'checkpoint:' + 'f'.repeat(32);
+    bad.summary.createdAt = 7;
+    const malformed = path.join(directory, path.dirname(file), 'f'.repeat(32) + '.json');
+    await fs.writeFile(malformed, JSON.stringify(bad));
+    const result = await store.pageCheckpointListing(healthy.pageId);
+    expect(result.versions).toHaveLength(1);
+    expect(result.failures).toEqual([
+      {
+        versionId: bad.summary.versionId,
+        message: expect.stringContaining('Invalid saved page checkpoint'),
+      },
+    ]);
+    await expect(store.readPageVersion(healthy.pageId, bad.summary.versionId)).rejects.toThrow();
+  });
   it('establishes a first baseline, then takes checkpoints only for changed Main Slides', async () => {
     const { store } = await fixture();
     const [first, second] = store.getSnapshot().pages;

@@ -14,7 +14,7 @@ import { hashBytes } from './persistence';
 import { projectTestDirectory } from './project-directory.test-utils';
 import { discoveryPath } from './session-files.cjs';
 import { createPptdStaticServer } from './static-server';
-import { openPptdStore } from './store';
+import { openPptdStore, PptdStore } from './store';
 import type { DeckSnapshot, DocumentEvent, PptdElement, TransactionRequest } from './types';
 
 const temporary: string[] = [];
@@ -100,6 +100,172 @@ function eventReader(reader: ReadableStreamDefaultReader<Uint8Array>) {
 }
 
 describe('HUANDENG production document server', () => {
+  // Cold writer startup plus durable commit/undo can exceed 5s under Windows filesystem contention.
+  it('commits live ink once across concurrent and lost finish replies and undoes it as one operation', async () => {
+    const { entryPath, session } = await fixture();
+    const client = await connectClient({ entry: entryPath });
+    const page = session.pages[0];
+    const drawing = await client.request<{ sessionId: string }>('/live-drawing', {
+      action: 'start',
+      pageId: page.pageId,
+      pageRevision: page.pageRevision,
+    });
+    await client.request('/live-drawing', {
+      action: 'append',
+      sessionId: drawing.sessionId,
+      stroke: {
+        color: '#147a7c',
+        width: 0.003,
+        points: [
+          [0.2, 0.2],
+          [0.4, 0.5],
+        ],
+      },
+    });
+    const finish = { action: 'finish', sessionId: drawing.sessionId };
+    const [first, second] = await Promise.all([
+      client.request<{ operationId: string }>('/live-drawing', finish),
+      client.request<{ operationId: string }>('/live-drawing', finish),
+    ]);
+    expect(second.operationId).toBe(first.operationId);
+    expect(await client.request('/live-drawing', finish)).toEqual(first);
+    expect(await client.request('/live-drawing')).toBeNull();
+    const after = await client.session();
+    expect(
+      after.pages[0].data.elements.filter((element) => element.inkAuthor === 'agent'),
+    ).toHaveLength(1);
+    const history = await client.request<unknown[]>('/history');
+    expect(history).toHaveLength(1);
+    await client.request('/undo', { operationId: first.operationId, requestId: randomUUID() });
+    expect((await client.session()).pages[0].data.elements).toEqual(page.data.elements);
+  }, 15_000);
+  it('replays the exact live drawing transaction after a lost durable receipt and changed canvas size', async () => {
+    const { entryPath, session } = await fixture();
+    const client = await connectClient({ entry: entryPath });
+    const page = session.pages[0];
+    const drawing = await client.request<{ sessionId: string }>('/live-drawing', {
+      action: 'start',
+      pageId: page.pageId,
+      pageRevision: page.pageRevision,
+    });
+    await client.request('/live-drawing', {
+      action: 'append',
+      sessionId: drawing.sessionId,
+      stroke: {
+        color: '#147a7c',
+        width: 0.003,
+        points: [
+          [0.2, 0.2],
+          [0.4, 0.5],
+        ],
+      },
+    });
+    const requests: TransactionRequest[] = [];
+    const original = PptdStore.prototype.commit;
+    vi.spyOn(PptdStore.prototype, 'commit').mockImplementation(async function (
+      this: PptdStore,
+      request,
+      previewHash,
+    ) {
+      if (request.actor === 'canvas-agent') requests.push(structuredClone(request));
+      const receipt = await original.call(this, request, previewHash);
+      if (request.actor === 'canvas-agent' && requests.length === 1)
+        throw new Error('Lost durable receipt');
+      return receipt;
+    });
+    const finish = { action: 'finish', sessionId: drawing.sessionId };
+    await expect(client.request('/live-drawing', finish)).rejects.toThrow('Lost durable receipt');
+    const manifest = await fs.readFile(entryPath, 'utf8');
+    await fs.writeFile(entryPath, manifest.replace('size: [960, 540]', 'size: [1920, 1080]'));
+    expect((await client.session()).size).toEqual([1920, 1080]);
+    await expect(client.request('/live-drawing', finish)).resolves.toMatchObject({
+      operationId: expect.any(String),
+    });
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+    expect(await client.request('/live-drawing')).toBeNull();
+  });
+  it('keeps conflicted live ink readable and explicitly discardable', async () => {
+    const { entryPath, session } = await fixture();
+    const client = await connectClient({ entry: entryPath });
+    const page = session.pages[0];
+    const drawing = await client.request<{ sessionId: string }>('/live-drawing', {
+      action: 'start',
+      pageId: page.pageId,
+      pageRevision: page.pageRevision,
+    });
+    await client.request('/live-drawing', {
+      action: 'append',
+      sessionId: drawing.sessionId,
+      stroke: {
+        color: '#147a7c',
+        width: 0.003,
+        points: [
+          [0.2, 0.2],
+          [0.4, 0.5],
+        ],
+      },
+    });
+    await client.apply({
+      requestId: randomUUID(),
+      deckId: session.deckId,
+      actor: 'human',
+      expected: { pages: { [page.pageId]: page.pageRevision } },
+      operations: [{ op: 'page.notes.set', pageId: page.pageId, text: 'Changed while drawing' }],
+    });
+    await expect(
+      client.request('/live-drawing', { action: 'finish', sessionId: drawing.sessionId }),
+    ).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+    expect(await client.request('/live-drawing')).toMatchObject({
+      sessionId: drawing.sessionId,
+      status: 'conflicted',
+      strokes: [expect.any(Object)],
+    });
+    await client.request('/live-drawing', { action: 'cancel', sessionId: drawing.sessionId });
+    expect(await client.request('/live-drawing')).toBeNull();
+  });
+  it('accepts foreground selection only from UI capabilities and reports competing editors', async () => {
+    const { server, entryPath, session } = await fixture();
+    const client = await connectClient({ entry: entryPath });
+    const selection = {
+      pageId: session.pages[0].pageId,
+      elementIds: [],
+      clientId: 'a',
+      sequence: 1,
+      foreground: true,
+    };
+    await expect(client.request('/selection', selection)).rejects.toThrow();
+    const discovery = await readSessionDiscovery({ entry: entryPath });
+    const credentials = await Promise.all(
+      ['a', 'b'].map(async (clientId) => {
+        const response = await nativeFetch(server.url + '/__pptd/auth/ui', {
+          method: 'POST',
+          headers: { 'x-huandeng-launcher': discovery.launcherToken },
+        });
+        return { clientId, token: (await response.json()).token as string };
+      }),
+    );
+    const post = (owner: (typeof credentials)[number], body: unknown) =>
+      nativeFetch(server.url + '/__pptd/selection', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-huandeng-token': owner.token },
+        body: JSON.stringify(body),
+      });
+    for (const owner of credentials)
+      expect((await post(owner, { ...selection, clientId: owner.clientId })).status).toBe(200);
+    expect(await client.request('/selection')).toMatchObject({
+      status: 'ambiguous',
+      pageId: null,
+      candidates: ['a', 'b'],
+    });
+    await post(credentials[1], { ...selection, clientId: 'b', sequence: 2, foreground: false });
+    expect(await client.request('/selection')).toMatchObject({
+      status: 'selected',
+      clientId: 'a',
+      pageId: selection.pageId,
+    });
+  });
+
   it('keeps the writer discoverable while separate read-only sessions open and close', async () => {
     const { clientRoot, entryPath, server: writer, session } = await fixture();
     const writerFile = discoveryPath(await fs.realpath(entryPath));
@@ -148,6 +314,92 @@ describe('HUANDENG production document server', () => {
       /No authenticated local session/,
     );
   });
+
+  for (const count of [0, 2]) {
+    it.runIf(process.env.HUANDENG_MCP_REOPEN === '1')(
+      `initializes the real stdio bridge with ${count} Projects and recovers explicit selection errors`,
+      async () => {
+        const first = await fixture();
+        if (!count) await first.server.close();
+        let selectedEntry = first.entryPath;
+        let selectedDeckId = first.session.deckId;
+        if (count === 2) {
+          const project = path.join(first.directory, 'other-project');
+          await fs.mkdir(path.join(project, 'pages'), { recursive: true });
+          selectedEntry = path.join(project, 'other.pptd');
+          await fs.writeFile(
+            selectedEntry,
+            'title: Other Project\nsize: [960, 540]\npages: [pages/one.page]\n',
+          );
+          await fs.writeFile(path.join(project, 'pages/one.page'), 'elements: []\n');
+          vi.stubEnv('HUANDENG_DECK', selectedEntry);
+          const other = await createPptdStaticServer({ clientRoot: first.clientRoot, port: 0 });
+          servers.push(other);
+          selectedDeckId = (await (await connectClient({ entry: selectedEntry })).session()).deckId;
+        }
+        const launcher = fileURLToPath(
+          new URL('../../../../plugins/huandeng/scripts/launch-mcp.mjs', import.meta.url),
+        );
+        const bridge = new Client({ name: 'startup-regression', version: '1' });
+        await bridge.connect(
+          new StdioClientTransport({
+            command: process.execPath,
+            args: [launcher],
+            env: {
+              HUANDENG_ENTRY: '',
+              HUANDENG_URL: '',
+              HUANDENG_CLI:
+                process.env.HUANDENG_MCP_REOPEN_CLI ??
+                fileURLToPath(new URL('../../huandeng.js', import.meta.url)),
+              HUANDENG_RUNTIME_DIR: process.env.HUANDENG_RUNTIME_DIR ?? '',
+            },
+          }),
+        );
+        try {
+          const data = (result: Awaited<ReturnType<typeof bridge.callTool>>) =>
+            JSON.parse((result.content as { text: string }[])[0].text);
+          expect(bridge.getServerVersion()?.name).toBe('HUANDENG Plugin');
+          expect(
+            data(await bridge.callTool({ name: 'huandeng_projects_list', arguments: {} })),
+          ).toHaveLength(count);
+          expect((await bridge.callTool({ name: 'huandeng_context', arguments: {} })).isError).toBe(
+            true,
+          );
+          expect(
+            (
+              await bridge.callTool({
+                name: 'huandeng_project_select',
+                arguments: { entry: path.join(first.directory, 'missing.pptd') },
+              })
+            ).isError,
+          ).toBe(true);
+          expect(
+            (
+              await bridge.callTool({
+                name: 'huandeng_project_select',
+                arguments: { url: 'https://external.invalid' },
+              })
+            ).isError,
+          ).toBe(true);
+          expect(
+            data(await bridge.callTool({ name: 'huandeng_projects_list', arguments: {} })),
+          ).toHaveLength(count);
+          if (count) {
+            const selected = await bridge.callTool({
+              name: 'huandeng_project_select',
+              arguments: { entry: selectedEntry },
+            });
+            expect(selected.isError, JSON.stringify(selected.content)).not.toBe(true);
+            expect(
+              data(await bridge.callTool({ name: 'huandeng_context', arguments: {} })).deckId,
+            ).toBe(selectedDeckId);
+          }
+        } finally {
+          await bridge.close();
+        }
+      },
+    );
+  }
 
   it.runIf(process.env.HUANDENG_MCP_REOPEN === '1')(
     'keeps the same Agent bridge pinned while its Project writer closes and reopens',
@@ -383,6 +635,7 @@ describe('HUANDENG production document server', () => {
     expect(await (await nativeFetch(`${server.url}/__pptd/health`)).json()).toEqual({
       ready: true,
       desktopProtocol: 2,
+      capabilities: ['live-drawing', 'proposals', 'selection-leases'],
     });
     expect(
       (

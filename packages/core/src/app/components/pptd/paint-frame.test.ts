@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { paintCanvasSize, paintFrameMessage } from './paint-frame';
+import { PptdClientError } from '@/lib/pptd-backend';
+import { paintCanvasSize, paintFrameMessage, paintSaveWasRejected } from './paint-frame';
 
 describe('Klecks paint frame bridge', () => {
   it('fits the page to the upstream limit without cropping or changing normal sizes', () => {
@@ -66,7 +67,12 @@ describe('Klecks paint frame bridge', () => {
       send({ type: 'huandeng-paint:save', png: new ArrayBuffer(0), psd: new ArrayBuffer(1) }),
     ).toBeNull();
     expect(
-      send({ type: 'huandeng-paint:save', png: new ArrayBuffer(1), psd: new ArrayBuffer(1) })?.type,
+      send({
+        type: 'huandeng-paint:save',
+        id: '00000000-0000-4000-8000-000000000001',
+        png: new ArrayBuffer(1),
+        psd: new ArrayBuffer(1),
+      })?.type,
     ).toBe('huandeng-paint:save');
   });
 });
@@ -79,5 +85,41 @@ it('requires correlated recovery validation from the exact paint frame', () => {
   expect(
     paintFrameMessage({ source: frame, origin, data: { ...data, id: '7' } }, frame, origin),
   ).toBeNull();
+  expect(paintFrameMessage({ source: {} as Window, origin, data }, frame, origin)).toBeNull();
+});
+
+it('only releases known rejected writes and keeps uncertain earlier results pinned', () => {
+  expect(paintSaveWasRejected(new PptdClientError('REVISION_CONFLICT', 'Changed', 409))).toBe(true);
+  expect(paintSaveWasRejected(new PptdClientError('INVALID_REQUEST', 'Invalid', 400))).toBe(true);
+  expect(paintSaveWasRejected(new PptdClientError('READ_ONLY', 'Read-only', 403))).toBe(true);
+  for (const error of [
+    new Error('Lost response'),
+    new PptdClientError('NETWORK_ERROR', 'Offline'),
+    new PptdClientError('REVISION_CONFLICT', 'Gateway', 503),
+    new PptdClientError('PENDING_RECOVERY', 'Incomplete write', 409),
+    new PptdClientError('RECOVERY_REQUIRED', 'Unknown write', 409),
+    new PptdClientError('SAVE_FAILED', 'Write failed', 400),
+    new PptdClientError('UNRECOGNIZED', 'Unknown response', 400),
+  ])
+    expect(paintSaveWasRejected(error)).toBe(false);
+  expect(paintSaveWasRejected(new PptdClientError('REVISION_CONFLICT', 'Changed', 409), true)).toBe(
+    false,
+  );
+});
+
+it('accepts only correlated PSD snapshot data or a correlated error from the current frame', () => {
+  const frame = {} as Window;
+  const origin = 'http://localhost';
+  const psd = new ArrayBuffer(12);
+  const data = { type: 'huandeng-paint:snapshot-result', id: 3, psd };
+  const parse = (data: unknown) =>
+    paintFrameMessage({ source: frame, origin, data }, frame, origin);
+  expect(parse(data)).toEqual(data);
+  expect(parse({ ...data, id: '3' })).toBeNull();
+  expect(parse({ ...data, psd: new ArrayBuffer(0) })).toBeNull();
+  expect(parse({ ...data, error: 'Both data and error' })).toBeNull();
+  expect(parse({ type: data.type, id: 3, error: 'Failed snapshot' })).toMatchObject({
+    error: 'Failed snapshot',
+  });
   expect(paintFrameMessage({ source: {} as Window, origin, data }, frame, origin)).toBeNull();
 });

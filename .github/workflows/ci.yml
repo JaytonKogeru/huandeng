@@ -23,10 +23,18 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:release
+      - run: pnpm check:context
       - run: pnpm check
       - run: pnpm --filter @open-slide/core typecheck
       - run: pnpm exec vitest run --project unit
       - run: pnpm --filter @open-slide/core build
+      - name: Verify MCP startup, project selection and writer restart
+        env:
+          HUANDENG_MCP_REOPEN: "1"
+        run: pnpm exec vitest run --project unit packages/core/src/pptd/static-server.test.ts
+      - run: node --test plugins/huandeng/scripts/discovery.test.mjs
+      - run: pnpm --filter @open-slide/core exec playwright install --with-deps chromium
+      - run: pnpm test:reliability
       - run: pnpm test:native
 
   offline-figure:

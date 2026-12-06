@@ -1,3 +1,5 @@
+import { PptdClientError } from '@/lib/pptd-backend';
+
 export { paintCanvasSize } from '../../../pptd/paint-canvas-size';
 
 export type PaintFrameMessage =
@@ -5,7 +7,9 @@ export type PaintFrameMessage =
   | { type: 'huandeng-paint:dirty'; dirty: boolean }
   | { type: 'huandeng-paint:open-error'; error: string }
   | { type: 'huandeng-paint:recovery-validated'; id: number; error?: string }
-  | { type: 'huandeng-paint:save'; png: ArrayBuffer; psd: ArrayBuffer };
+  | { type: 'huandeng-paint:snapshot-result'; id: number; psd: ArrayBuffer; error?: never }
+  | { type: 'huandeng-paint:snapshot-result'; id: number; error: string; psd?: never }
+  | { type: 'huandeng-paint:save'; id: string; png: ArrayBuffer; psd: ArrayBuffer };
 
 export function paintFrameMessage(
   event: Pick<MessageEvent, 'source' | 'origin' | 'data'>,
@@ -13,8 +17,15 @@ export function paintFrameMessage(
   origin: string,
 ): PaintFrameMessage | null {
   if (!frame || event.source !== frame || event.origin !== origin || !event.data) return null;
-  const { type, png, psd } = event.data;
+  const { type, id, png, psd } = event.data;
   if (type === 'huandeng-paint:ready') return { type };
+  if (type === 'huandeng-paint:snapshot-result' && Number.isSafeInteger(id)) {
+    if (typeof event.data.error === 'string' && psd === undefined)
+      return { type, id, error: event.data.error };
+    if (event.data.error === undefined && psd instanceof ArrayBuffer && psd.byteLength)
+      return { type, id, psd };
+    return null;
+  }
   if (
     type === 'huandeng-paint:recovery-validated' &&
     Number.isSafeInteger(event.data.id) &&
@@ -27,12 +38,14 @@ export function paintFrameMessage(
     return { type, error: event.data.error };
   if (
     type === 'huandeng-paint:save' &&
+    typeof id === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) &&
     png instanceof ArrayBuffer &&
     psd instanceof ArrayBuffer &&
     png.byteLength &&
     psd.byteLength
   )
-    return { type, png, psd };
+    return { type, id, png, psd };
   return null;
 }
 
@@ -49,4 +62,29 @@ export function decodePaintBytes(base64: string): ArrayBuffer {
   const bytes = new Uint8Array(binary.length);
   for (let offset = 0; offset < bytes.length; offset++) bytes[offset] = binary.charCodeAt(offset);
   return bytes.buffer;
+}
+
+const rejectedSaveCodes = new Set([
+  'REVISION_CONFLICT',
+  'MISSING_PRECONDITION',
+  'TARGET_NOT_FOUND',
+  'AMBIGUOUS_ID',
+  'INVALID_DOCUMENT',
+  'INVALID_REQUEST',
+  'UNSUPPORTED_SOURCE_EDIT',
+  'REQUEST_ID_REUSE',
+  'READ_ONLY',
+  'WRITER_LOCKED',
+  'PATH_OUTSIDE_PROJECT',
+]);
+
+export function paintSaveWasRejected(error: unknown, previouslyAmbiguous = false): boolean {
+  // A later rejection cannot establish whether an earlier, unanswered request committed.
+  return (
+    !previouslyAmbiguous &&
+    error instanceof PptdClientError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    rejectedSaveCodes.has(error.code)
+  );
 }

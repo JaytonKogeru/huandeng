@@ -1,6 +1,51 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const leaveHandlers = new Set();
+let frozen = false;
+let previousInert = false;
+let previousFocus;
+const blockedEvents = [
+  'keydown',
+  'keyup',
+  'beforeinput',
+  'input',
+  'pointerdown',
+  'pointerup',
+  'pointermove',
+  'click',
+  'dblclick',
+  'contextmenu',
+  'drop',
+  'paste',
+  'cut',
+  'wheel',
+];
+const blockInput = (event) => {
+  if (!frozen) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+};
+for (const type of blockedEvents)
+  window.addEventListener(type, blockInput, { capture: true, passive: false });
+function freezeInput(value) {
+  if (value === frozen) return;
+  if (value) {
+    previousFocus = document.activeElement;
+    previousInert = document.documentElement.inert;
+    previousFocus?.blur();
+    window.dispatchEvent(new Event('blur'));
+    document.documentElement.inert = true;
+  } else {
+    document.documentElement.inert = previousInert;
+  }
+  frozen = value;
+  if (!value && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+}
+ipcRenderer.on('huandeng:closing-changed', (_event, value) => freezeInput(value === true));
+ipcRenderer.on('huandeng:prepare-close', (_event, requestId) => {
+  freezeInput(true);
+  ipcRenderer.send('huandeng:before-leave-result', { requestId, ok: true });
+});
 
 ipcRenderer.on('huandeng:before-leave', async (_event, requestId) => {
   try {

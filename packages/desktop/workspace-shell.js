@@ -209,11 +209,10 @@ function render(state) {
     if (dragState.layoutKey !== layoutKey) finishDrag();
     return;
   }
+  const focusedElement = document.hasFocus() ? document.activeElement : null;
+  const requestedFocus = focusIntent;
   const focusedId =
-    focusIntent ??
-    (document.hasFocus()
-      ? document.activeElement?.closest('[data-project-id]')?.dataset.projectId
-      : null);
+    requestedFocus ?? focusedElement?.closest('[data-project-id]')?.dataset.projectId;
   focusIntent = null;
   document.documentElement.lang = locale;
   document.body.dataset.orientation = layout.orientation;
@@ -290,7 +289,12 @@ function render(state) {
     close.tabIndex = selected ? 0 : -1;
     if (tabs.children[index] !== tab) tabs.insertBefore(tab, tabs.children[index] ?? null);
   }
-  if (focusedId) tabNodes.get(focusedId)?.focus({ preventScroll: true });
+  if (requestedFocus) tabNodes.get(requestedFocus)?.focus({ preventScroll: true });
+  else if (focusedElement?.isConnected) {
+    if (document.activeElement !== focusedElement) focusedElement.focus({ preventScroll: true });
+  } else if (focusedId) {
+    (tabNodes.get(state.activeId) ?? home)?.focus({ preventScroll: true });
+  }
   if (renderedActive !== state.activeId || renderedLayout !== layoutKey || focusedId)
     (tabNodes.get(focusedId) ?? tabNodes.get(state.activeId))?.scrollIntoView({
       block: 'nearest',

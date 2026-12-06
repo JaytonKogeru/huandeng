@@ -7,7 +7,11 @@ let pending;
 let opened = false;
 let hostSize;
 let checkingRecovery = false;
+let preparingArtwork = false;
 let lastDirty;
+let hostLocale = typeof navigator === 'undefined' ? 'en' : navigator.language;
+let updateInspectorLabels = () => {};
+let referenceLabel;
 const emitDirty = (dirty) => {
   if (lastDirty === dirty) return;
   lastDirty = dirty;
@@ -20,20 +24,56 @@ const showError = (message) => {
   status.textContent = message;
   status.hidden = false;
 };
-const settle = (ok, error) => {
-  if (!pending) return;
-  const { succeed, fail, timer } = pending;
-  pending = undefined;
-  clearTimeout(timer);
+const settle = (id, ok, error, rejected = false) => {
+  if (!pending || pending.id !== id) return;
+  const current = pending;
+  clearTimeout(current.timer);
   if (ok) {
+    pending = undefined;
     status.hidden = true;
-    succeed();
+    current.succeed();
   } else {
-    showError(error || 'Save failed. Your work is still open.');
-    fail();
+    if (rejected) pending = undefined;
+    showError(error || 'Save failed. Retry Save to confirm the same artwork.');
+    if (!current.failed) current.fail();
+    current.failed = true;
+  }
+};
+const sendAttempt = (current) => {
+  clearTimeout(current.timer);
+  current.timer = setTimeout(
+    () =>
+      settle(current.id, false, 'Save did not respond. Retry Save to confirm the same artwork.'),
+    60000,
+  );
+  // Keep the exact bytes and original success callback until this request is acknowledged.
+  send({ type: 'huandeng-paint:save', id: current.id, png: current.png, psd: current.psd });
+};
+const captureArtwork = async (includePNG = false) => {
+  if (preparingArtwork) throw new Error('Paint is still preparing another snapshot.');
+  preparingArtwork = true;
+  const wasInert = document.body.inert;
+  document.body.inert = true;
+  try {
+    const [png, psd] = await Promise.all([
+      includePNG ? editor.getPNG() : undefined,
+      editor.getPSD(),
+    ]);
+    const [pngBytes, psdBytes] = await Promise.all([png?.arrayBuffer(), psd.arrayBuffer()]);
+    return { png: pngBytes, psd: psdBytes };
+  } finally {
+    document.body.inert = wasInert;
+    preparingArtwork = false;
   }
 };
 const applyHostTheme = (request) => {
+  if (typeof request.locale === 'string') {
+    hostLocale = request.locale;
+    document.documentElement.lang = hostLocale;
+    updateInspectorLabels();
+    if (referenceLabel)
+      referenceLabel.textContent = hostLocale.startsWith('zh') ? '幻灯参考' : 'Slide reference';
+  }
   if (typeof request.dark !== 'boolean') return;
   const root = document.documentElement;
   const dark = request.dark;
@@ -58,6 +98,7 @@ const applyHostTheme = (request) => {
     const value = request.colors?.[token];
     if (typeof value === 'string' && CSS.supports('color', value))
       root.style.setProperty('--hd-paint-' + token, value);
+    else root.style.removeProperty('--hd-paint-' + token);
   }
   // The pinned embed already listens for this preference. Drive its own renderer too,
   // rather than only changing the CSS class and leaving the pasteboard in the OS theme.
@@ -79,7 +120,7 @@ const mountInspectorLabels = () => {
   const tabs = sidebar?.querySelector('.tabrow');
   if (!actions || !tabs || sidebar.dataset.hdInspector) return false;
   sidebar.dataset.hdInspector = 'true';
-  const zh = navigator.language.startsWith('zh');
+  const zh = hostLocale.startsWith('zh');
   const heading = document.createElement('h1');
   heading.className = 'hd-paint-inspector-title';
   heading.textContent = zh ? '\u7ed8\u753b' : 'Paint';
@@ -101,6 +142,7 @@ const mountInspectorLabels = () => {
   group.className = 'hd-paint-inspector-group';
   tabs.after(group);
   const updateGroup = () => {
+    const zh = hostLocale.startsWith('zh');
     const active = tabs.querySelector('.tabrow__tab--opened, .tabrow__tab--opened-accented');
     group.textContent =
       active === brush
@@ -118,7 +160,21 @@ const mountInspectorLabels = () => {
     attributes: true,
     attributeFilter: ['class'],
   });
-  updateGroup();
+  updateInspectorLabels = () => {
+    const zh = hostLocale.startsWith('zh');
+    heading.textContent = zh ? '绘画' : 'Paint';
+    for (const [tab, label] of [
+      [brush, zh ? '画笔' : 'Brush'],
+      [layers, zh ? '图层' : 'Layers'],
+    ]) {
+      if (!tab) continue;
+      tab.dataset.hdTextTab = label;
+      const caption = tab.querySelector('.hd-paint-tab-label');
+      if (caption) caption.textContent = label;
+    }
+    updateGroup();
+  };
+  updateInspectorLabels();
   return true;
 };
 
@@ -130,11 +186,43 @@ window.addEventListener('message', async (event) => {
     return;
   }
   if (request?.type === 'huandeng-paint:saved') {
-    settle(request.ok === true, typeof request.error === 'string' ? request.error : undefined);
+    settle(
+      request.id,
+      request.ok === true,
+      typeof request.error === 'string' ? request.error : undefined,
+      request.rejected === true,
+    );
+    return;
+  }
+  if (request?.type === 'huandeng-paint:retry-save') {
+    if (pending?.id === request.id && pending.png && pending.psd) sendAttempt(pending);
+    return;
+  }
+  if (request?.type === 'huandeng-paint:snapshot') {
+    if (!editor || !hostSize || !Number.isSafeInteger(request.id)) return;
+    try {
+      const { psd } = await captureArtwork();
+      send({ type: 'huandeng-paint:snapshot-result', id: request.id, psd }, [psd]);
+    } catch (cause) {
+      send({
+        type: 'huandeng-paint:snapshot-result',
+        id: request.id,
+        error: cause instanceof Error ? cause.message : 'Could not prepare the current PSD.',
+      });
+    }
     return;
   }
   if (request?.type === 'huandeng-paint:validate-recovery') {
-    if (!editor || !hostSize || pending || !Number.isSafeInteger(request.id)) return;
+    if (!editor || !hostSize || !Number.isSafeInteger(request.id)) return;
+    if (pending) {
+      send({
+        type: 'huandeng-paint:recovery-validated',
+        id: request.id,
+        error:
+          'Confirm the previous save before replacing this painting. Download the current PSD to keep newer changes.',
+      });
+      return;
+    }
     if (checkingRecovery) {
       send({
         type: 'huandeng-paint:recovery-validated',
@@ -224,10 +312,9 @@ window.addEventListener('message', async (event) => {
           new CustomEvent('huandeng-paint:reference-visibility', { detail: toggle.checked }),
         ),
       );
-      bottomBar.append(
-        toggle,
-        navigator.language.startsWith('zh') ? '幻灯参考' : 'Slide reference',
-      );
+      referenceLabel = document.createElement('span');
+      referenceLabel.textContent = hostLocale.startsWith('zh') ? '幻灯参考' : 'Slide reference';
+      bottomBar.append(toggle, referenceLabel);
     }
     editor = new window.Klecks({
       slideReference,
@@ -237,23 +324,22 @@ window.addEventListener('message', async (event) => {
       logoImg: new URL('/paint/huandeng-paint.svg', origin).href,
       enableImageDropperImport: false,
       onSubmit: async (succeed, fail) => {
-        if (pending) return;
-        const current = {
-          succeed,
-          fail,
-          timer: setTimeout(
-            () => settle(false, 'Save did not respond. Your work is still open.'),
-            60000,
-          ),
-        };
+        if (pending) {
+          fail();
+          if (pending.png && pending.psd) sendAttempt(pending);
+          return;
+        }
+        const current = { id: crypto.randomUUID(), succeed, fail, failed: false };
         pending = current;
         try {
-          const png = await (await editor.getPNG()).arrayBuffer();
-          const psd = await (await editor.getPSD()).arrayBuffer();
-          if (pending !== current) return;
-          send({ type: 'huandeng-paint:save', png, psd }, [png, psd]);
+          const snapshot = await captureArtwork(true);
+          current.png = snapshot.png;
+          current.psd = snapshot.psd;
+          if (pending === current) sendAttempt(current);
         } catch {
-          settle(false, 'Paint could not prepare the artwork for saving.');
+          if (pending === current) pending = undefined;
+          showError('Paint could not prepare the artwork for saving.');
+          fail();
         }
       },
     });

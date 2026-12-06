@@ -10,7 +10,7 @@ function createProjectRestore({ schedule, loadProject, showHome, onError = () =>
       stopped = true;
     },
     async run({ projects, entry, readOnly }) {
-      for (const item of projects.slice(0, 12)) {
+      for (const item of projects) {
         if (stopped) break;
         if (typeof item?.entryPath !== 'string') continue;
         await schedule(() =>
