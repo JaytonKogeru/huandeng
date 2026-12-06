@@ -775,8 +775,50 @@ try {
       assert.equal(current.pages[0].pageId, originalPage);
     },
   );
+  await check('public Desktop commands restore an actually minimized native window', async () => {
+    const windowId = await application.evaluate(({ BrowserWindow }) => {
+      const hosts = BrowserWindow.getAllWindows().filter((candidate) =>
+        candidate.webContents.getURL().endsWith('/workspace-shell.html'),
+      );
+      if (hosts.length !== 1) throw new Error('Expected one acceptance host window.');
+      return hosts[0].id;
+    });
+    const nativeState = () =>
+      application.evaluate(({ BrowserWindow }, id) => {
+        const host = BrowserWindow.fromId(id);
+        if (!host || host.isDestroyed()) throw new Error('Acceptance host closed.');
+        return {
+          visible: host.isVisible(),
+          minimized: host.isMinimized(),
+          contentSize: host.getContentSize(),
+        };
+      }, windowId);
+    await control({ type: 'desktop', action: 'minimize' });
+    const minimized = await until(
+      nativeState,
+      (value) => value.minimized,
+      'The public minimize command did not minimize its native window',
+    );
+    assert.equal((await state()).desktop.window.minimized, true);
+    const restoredReceipt = await control({ type: 'desktop', action: 'restore' });
+    const restored = await until(
+      nativeState,
+      (value) => value.visible && !value.minimized && value.contentSize.every((size) => size > 0),
+      'The public restore command did not restore a usable native window',
+    );
+    assert.equal(restoredReceipt.result.visible, true);
+    assert.equal(restoredReceipt.result.minimized, false);
+    assert.ok(restoredReceipt.result.contentSize.every((size) => size > 0));
+    const observed = (await state()).desktop.window;
+    assert.equal(observed.visible, restored.visible);
+    assert.equal(observed.minimized, restored.minimized);
+    assert.deepEqual(observed.contentSize, restored.contentSize);
+    await page.waitForFunction(() => innerWidth > 0 && innerHeight > 0);
+    await page.locator('[data-hd-editor-canvas]').waitFor({ state: 'visible' });
+    report.nativeWindowTransitions = { minimized, restored };
+  });
   await check(
-    'native bounds, project creation and tab switching use the existing Desktop handlers',
+    'native bounds, guide creation and tab switching use the existing Desktop handlers',
     async () => {
       const original = await state();
       await control({ type: 'desktop', action: 'bounds', bounds: { width: 1200, height: 800 } });
@@ -789,7 +831,7 @@ try {
         action: 'create',
         directory: secondDirectory,
         title: 'Agent-created second project',
-        template: 'blank',
+        template: 'guide',
       });
       const after = await state();
       assert.equal(after.desktop.projects.length, 2);
@@ -810,6 +852,19 @@ try {
           ),
         'The newly created Editor did not become ready',
       );
+      assert.equal((await cli('--entry', second.entryPath, 'inspect')).pages.length, 3);
+      const guide = await until(
+        async () => {
+          for (const candidate of application.context().pages()) {
+            if (!candidate.url().includes('/huandeng')) continue;
+            const target = await candidate.evaluate(() => window.huandengDesktop.getContext());
+            if (target.entryPath === second.entryPath) return candidate;
+          }
+        },
+        Boolean,
+        'The new guide renderer did not appear',
+      );
+      await guide.locator('[data-hd-editor-canvas]').waitFor({ state: 'visible' });
       await control({ type: 'desktop', action: 'activate-project', projectId: first.id });
       const active = await state();
       assert.equal(active.desktop.activeId, first.id);

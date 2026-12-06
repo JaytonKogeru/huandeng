@@ -33,7 +33,11 @@ const {
   createProject,
   projectLocation,
 } = require('./project.cjs');
-const { createNativeControl } = require('./agent-control.cjs');
+const {
+  createNativeControl,
+  nativeWindowVisibility,
+  restoreNativeWindow,
+} = require('./agent-control.cjs');
 const { chooseNewProject } = require('./new-project.cjs');
 const { startService, stopService, readUiSession, controlServiceClose } = require('./service.cjs');
 const { resolveProjectEntry } = require('./project-entry.cjs');
@@ -1131,9 +1135,9 @@ const executeNativeControl = createNativeControl({
     projectId: sender.project?.id ?? null,
     version: editorVersion,
     window: {
+      ...nativeWindowVisibility(window),
       bounds: window.getBounds(),
       normalBounds: window.getNormalBounds(),
-      minimized: window.isMinimized(),
       maximized: window.isMaximized(),
       fullscreen: window.isFullScreen(),
       zoom: sender.contents.getZoomLevel(),
@@ -1193,10 +1197,7 @@ const executeNativeControl = createNativeControl({
     window.minimize();
     return { minimized: window.isMinimized() };
   },
-  restore: () => {
-    window.restore();
-    return { minimized: window.isMinimized() };
-  },
+  restore: () => restoreNativeWindow(window),
   fullscreen: (command, sender) => {
     if (requireProject(sender).id !== tabs.activeId)
       throw new Error('Only the active Project can change fullscreen.');

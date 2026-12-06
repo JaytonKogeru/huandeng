@@ -57,6 +57,8 @@ The result is a receipt. `queued` and `running` are intermediate states. Read it
 
 Writer commits and live renderer updates are separate acknowledgements. Before a live command depends on newly written objects, observe the renderer's page revision through `state.read` and bind the command's optional `expected.pageId`/`expected.pageRevision` to that state. A mismatch fails before dispatch.
 
+Native window state includes actual visibility and content dimensions. An explicit Desktop `restore` waits for a visible, non-minimized window with a nonzero content area; failure to reach that state is reported, not acknowledged as completion. A saved window rectangle alone does not establish that its renderer is visible.
+
 Ordinary live commands acknowledge committed UI state. Closing another Project waits for the actual guarded result. A terminal close of the calling Project or whole window returns acceptance before destroying its renderer; confirm completion using project discovery or the native process. Acceptance alone does not mean a draft guard allowed closure. Read `ready`, `loading`, `blockers` and `uiError` for availability and any deferred refusal.
 
 Editor command receipts are retained in memory for the current writer epoch; they are separate from the durable document operation journal. Input queues, leases, retained results and command payloads are bounded. Large result bodies may expire while their receipt identity, status and digest remain. The broker refuses excess work rather than evicting an old request identity and allowing replay.

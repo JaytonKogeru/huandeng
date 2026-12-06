@@ -154,9 +154,10 @@
       "checks": [
         "packages/core/src/app/lib/editor-control-commit.browser.test.ts",
         "packages/core/src/app/lib/use-agent-control.test.ts",
+        "packages/desktop/agent-control.test.ts",
         "scripts/verify-agent-parity.mjs"
       ],
-      "invariant": "Ordinary acknowledgements describe committed UI state. Terminal close acknowledges acceptance before destruction and its eventual completion is observed separately."
+      "invariant": "Ordinary acknowledgements describe committed UI state. Native restore observes visible, non-minimized, nonzero content before success and fails within a bounded wait otherwise. Terminal close acknowledges acceptance before destruction and its eventual completion is observed separately."
     },
     {
       "id": "paint-programmatic-parity",

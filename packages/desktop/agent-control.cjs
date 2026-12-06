@@ -86,6 +86,38 @@ function validateNativeControl(value) {
   return structuredClone(value);
 }
 
+function nativeWindowVisibility(window) {
+  return {
+    visible: window.isVisible(),
+    minimized: window.isMinimized(),
+    contentSize: window.getContentSize(),
+  };
+}
+
+async function restoreNativeWindow(window) {
+  if (!window || window.isDestroyed()) throw new Error('The native Editor window is closed.');
+  if (window.isMinimized()) window.restore();
+  window.show();
+  const deadline = Date.now() + 2000;
+  while (true) {
+    if (window.isDestroyed()) throw new Error('The native Editor window closed while restoring.');
+    const state = nativeWindowVisibility(window);
+    if (state.visible && !state.minimized && state.contentSize[0] > 0 && state.contentSize[1] > 0)
+      return state;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0)
+      throw Object.assign(
+        new Error(
+          `The native Editor window did not become ready within 2 seconds: ${JSON.stringify(state)}`,
+        ),
+        { code: 'WINDOW_NOT_READY' },
+      );
+    // Native show/restore can return before the OS publishes usable content bounds.
+    // Observe the result; do not repeat mutations or assume that a delay means success.
+    await new Promise((resolve) => setTimeout(resolve, Math.min(25, remaining)));
+  }
+}
+
 function createNativeControl(handlers) {
   return async function execute(value, sender) {
     const command = validateNativeControl(value);
@@ -94,4 +126,9 @@ function createNativeControl(handlers) {
     return handler(command, sender);
   };
 }
-module.exports = { validateNativeControl, createNativeControl };
+module.exports = {
+  validateNativeControl,
+  createNativeControl,
+  nativeWindowVisibility,
+  restoreNativeWindow,
+};

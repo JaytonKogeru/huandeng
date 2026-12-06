@@ -834,6 +834,39 @@ try {
     'The packaged Editor publishes an editable project ZIP with the manifest and originals.',
   );
 
+  const nativeResume = await application.evaluate(({ BrowserWindow }) => {
+    const hosts = BrowserWindow.getAllWindows().filter((candidate) =>
+      candidate.webContents.getURL().endsWith('/workspace-shell.html'),
+    );
+    if (hosts.length !== 1) throw new Error('Expected one acceptance host window.');
+    const host = hosts[0];
+    const before = {
+      visible: host.isVisible(),
+      minimized: host.isMinimized(),
+      contentSize: host.getContentSize(),
+    };
+    if (host.isMinimized()) host.restore();
+    if (!host.isVisible()) host.show();
+    return { id: host.id, before };
+  });
+  report.nativeGuiResume = {
+    ...nativeResume,
+    after: await until(
+      () =>
+        application.evaluate(({ BrowserWindow }, id) => {
+          const host = BrowserWindow.fromId(id);
+          if (!host || host.isDestroyed()) throw new Error('Acceptance host closed.');
+          return {
+            visible: host.isVisible(),
+            minimized: host.isMinimized(),
+            contentSize: host.getContentSize(),
+          };
+        }, nativeResume.id),
+      (value) => value.visible && !value.minimized && value.contentSize.every((size) => size > 0),
+      'Acceptance host did not become interactive before New Project.',
+    ),
+  };
+  await page.waitForFunction(() => innerWidth > 0 && innerHeight > 0);
   await application.evaluate(({ dialog }, directory) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
   }, evidence);

@@ -5,7 +5,12 @@ import vm from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { validateNativeControl, createNativeControl } = require('./agent-control.cjs');
+const {
+  validateNativeControl,
+  createNativeControl,
+  nativeWindowVisibility,
+  restoreNativeWindow,
+} = require('./agent-control.cjs');
 
 async function controls() {
   const source = await fs.readFile(path.join(import.meta.dirname, 'main.cjs'), 'utf8');
@@ -25,9 +30,47 @@ async function controls() {
     markProjectFolder: vi.fn(async () => ({ status: 'marked' })),
     setNativeFullscreen: vi.fn(async (enabled: boolean) => enabled),
   };
+  const nativeState = {
+    destroyed: false,
+    visible: true,
+    minimized: false,
+    maximized: false,
+    fullscreen: false,
+    contentSize: [1440, 920],
+    bounds: { x: 240, y: 56, width: 1440, height: 920 },
+  };
+  const nativeWindow = {
+    close: vi.fn(),
+    isDestroyed: () => nativeState.destroyed,
+    isVisible: () => nativeState.visible,
+    isMinimized: () => nativeState.minimized,
+    isMaximized: () => nativeState.maximized,
+    isFullScreen: () => nativeState.fullscreen,
+    getContentSize: () => [...nativeState.contentSize],
+    getBounds: () => ({ ...nativeState.bounds }),
+    getNormalBounds: () => ({ ...nativeState.bounds }),
+    restore: vi.fn(() => {
+      nativeState.minimized = false;
+    }),
+    show: vi.fn(() => {
+      nativeState.visible = true;
+    }),
+    setBounds: vi.fn(),
+    setFullScreen: vi.fn(),
+    maximize: vi.fn(),
+    unmaximize: vi.fn(),
+  };
   const context = {
     ...callbacks,
     createNativeControl,
+    nativeWindowVisibility,
+    restoreNativeWindow,
+    workspaceState: () => ({ activeId: project.id, projects: [] }),
+    editorVersion: 'test',
+    currentInterfaceTheme: () => 'system',
+    currentInterfaceAppearance: () => 'glass',
+    preferences: { snapping: true },
+    closing: false,
     path,
     tabs: { activeId: 'A', get: (id: string) => (id === 'A' ? project : undefined) },
     presentationOwner: null as string | null,
@@ -37,13 +80,13 @@ async function controls() {
     },
     projectLocation: (_parent: string, title: string) => ({ name: title }),
     getCurrentLocale: () => 'en',
-    window: { close: vi.fn(), isFullScreen: () => false },
+    window: nativeWindow,
   };
   const execute = vm.runInNewContext(
     `${source.slice(from, to)}\nexecuteNativeControl;`,
     context,
   ) as (input: unknown, sender?: unknown) => Promise<unknown>;
-  return { context, callbacks, project, execute };
+  return { context, callbacks, project, execute, nativeState };
 }
 
 describe('native Agent control boundary', () => {
@@ -98,6 +141,128 @@ describe('native Agent control boundary', () => {
     await expect(execute({ action: 'fullscreen', enabled: false }, { project })).resolves.toBe(
       false,
     );
+  });
+
+  it('reports actual native visibility and zero content size independently of remembered bounds', async () => {
+    const { execute, context, project, nativeState } = await controls();
+    nativeState.visible = false;
+    nativeState.minimized = true;
+    nativeState.contentSize = [0, 0];
+    await expect(
+      execute({ action: 'state' }, { project, contents: { getZoomLevel: () => 0 } }),
+    ).resolves.toMatchObject({
+      window: {
+        visible: false,
+        minimized: true,
+        contentSize: [0, 0],
+        bounds: { x: 240, y: 56, width: 1440, height: 920 },
+        maximized: false,
+        fullscreen: false,
+      },
+    });
+    expect(context.window.show).not.toHaveBeenCalled();
+    expect(context.window.restore).not.toHaveBeenCalled();
+  });
+
+  it('restores only its target and waits for observed nonzero content before acknowledging', async () => {
+    const { execute, context, nativeState } = await controls();
+    nativeState.visible = false;
+    nativeState.minimized = true;
+    nativeState.contentSize = [0, 0];
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const restored = execute({ action: 'restore' }).then((result) => {
+        settled = true;
+        return result;
+      });
+      expect(context.window.restore).toHaveBeenCalledOnce();
+      expect(context.window.show).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(settled).toBe(false);
+      nativeState.contentSize = [1440, 0];
+      await vi.advanceTimersByTimeAsync(25);
+      expect(settled).toBe(false);
+      nativeState.contentSize = [1440, 920];
+      await vi.advanceTimersByTimeAsync(25);
+      await expect(restored).resolves.toEqual({
+        visible: true,
+        minimized: false,
+        contentSize: [1440, 920],
+      });
+      expect(context.window.restore).toHaveBeenCalledOnce();
+      expect(context.window.show).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['normal', 'maximized', 'fullscreen'] as const)(
+    'shows a hidden %s window without changing its mode or geometry',
+    async (mode) => {
+      const { execute, context, nativeState } = await controls();
+      nativeState.visible = false;
+      nativeState.maximized = mode === 'maximized';
+      nativeState.fullscreen = mode === 'fullscreen';
+      const before = structuredClone(nativeState);
+      await expect(execute({ action: 'restore' })).resolves.toEqual({
+        visible: true,
+        minimized: false,
+        contentSize: [1440, 920],
+      });
+      expect(nativeState).toEqual({ ...before, visible: true });
+      expect(context.window.restore).not.toHaveBeenCalled();
+      expect(context.window.show).toHaveBeenCalledOnce();
+      expect(context.window.setBounds).not.toHaveBeenCalled();
+      expect(context.window.setFullScreen).not.toHaveBeenCalled();
+      expect(context.window.maximize).not.toHaveBeenCalled();
+      expect(context.window.unmaximize).not.toHaveBeenCalled();
+    },
+  );
+
+  it('fails with the last actual state after a bounded restore without repeating mutations', async () => {
+    const { execute, context, nativeState } = await controls();
+    nativeState.visible = false;
+    nativeState.minimized = true;
+    nativeState.contentSize = [0, 0];
+    context.window.restore.mockImplementation(() => {});
+    context.window.show.mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      const restored = execute({ action: 'restore' });
+      const rejected = expect(restored).rejects.toMatchObject({
+        code: 'WINDOW_NOT_READY',
+        message: expect.stringContaining('{"visible":false,"minimized":true,"contentSize":[0,0]}'),
+      });
+      await vi.advanceTimersByTimeAsync(2000);
+      await rejected;
+      expect(context.window.restore).toHaveBeenCalledOnce();
+      expect(context.window.show).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails if its target closes during restore instead of resolving against another window', async () => {
+    const { execute, context, nativeState } = await controls();
+    nativeState.visible = false;
+    nativeState.minimized = true;
+    nativeState.contentSize = [0, 0];
+    vi.useFakeTimers();
+    try {
+      const restored = execute({ action: 'restore' });
+      const rejected = expect(restored).rejects.toThrow('closed while restoring');
+      nativeState.destroyed = true;
+      await vi.advanceTimersByTimeAsync(25);
+      await rejected;
+      expect(context.window.restore).toHaveBeenCalledOnce();
+      expect(context.window.show).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the shared trusted-sender and workspace-closing IPC gate', async () => {

@@ -47,7 +47,7 @@
     "sectionDecisions": "docs/agent-context-review.json",
     "completeManualSemanticAudit": false
   },
-  "bytes": 6500801,
+  "bytes": 6502273,
   "entries": [
     {
       "path": ".agents/skills/apple-design/SKILL.md",
@@ -3408,8 +3408,8 @@
     {
       "path": "docs/AGENT-FUNCTIONAL-PARITY.md",
       "type": "file",
-      "bytes": 7982,
-      "sha256": "fabd3177df3373fc4f6c8dd16087accf6f72b30045054f07a64191187435bbd9",
+      "bytes": 8308,
+      "sha256": "4854980d2af768c7cc5abe7948149bde8763d24ba8e9a91cb65fb32a7fd31834",
       "classification": {
         "status": "reviewed-at-file-level",
         "categories": [
@@ -5377,8 +5377,8 @@
     {
       "path": "docs/RELEASE-V0290-AGENT-PARITY.md",
       "type": "file",
-      "bytes": 8740,
-      "sha256": "0c315320efc9b46269c002a385ebd5e4c1627846e7a2bcb33cc3c012c948f182",
+      "bytes": 9714,
+      "sha256": "f360aa3d5de2fd07c265f63ae885decacabf6b9e02646caf2b4a34061bf889ba",
       "classification": {
         "status": "reviewed-at-file-level",
         "categories": [
@@ -6431,8 +6431,8 @@
     {
       "path": "docs/engineering-contracts.json",
       "type": "file",
-      "bytes": 16216,
-      "sha256": "437bf70a76ac6540bfeea3b7ea53f1a7e5dbd0463c81bbf125bb8f83a581627e",
+      "bytes": 16388,
+      "sha256": "9029f672521c2d579bbc28245366e79c055496ece888d133567762644edbdc29",
       "classification": {
         "status": "reviewed-at-file-level",
         "categories": [
