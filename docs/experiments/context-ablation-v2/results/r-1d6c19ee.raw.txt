@@ -1,0 +1,121 @@
+{
+  "predictions": [
+    {
+      "id": "S1",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 0,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S2",
+      "closed": false,
+      "vetoed": true,
+      "flushCalls": {"A": 2, "B": 1},
+      "resumeCalls": {"A": 1, "B": 1},
+      "discardedDrafts": 0,
+      "retainedDrafts": 1
+    },
+    {
+      "id": "S3",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 1,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S4",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 3,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S5",
+      "closed": false,
+      "vetoed": true,
+      "flushCalls": {"A": 0, "B": 0},
+      "resumeCalls": {"A": 1, "B": 1},
+      "discardedDrafts": 0,
+      "retainedDrafts": 1
+    }
+  ],
+  "diagnosis": {
+    "primaryCause": "The protocol permits mutations after the last relevant validation and before destruction. freeze blocks user input only, so the sequential second flush pass does not establish quiescence. In S3, A's second flush observes no renderer draft; B's second flush then creates one in A before resolving; close destroys that draft without another check. S2 demonstrates the boundary: its earlier injection is caught by A's second flush, whose counter increments before throwing.",
+    "additionalFailure": "Writer ink is outside the validation surface entirely. S4 loses all three ink units despite both complete flush passes. flush neither inspects ink nor persists renderer drafts, and save records preferences only. The two failures are independent: stopping late renderer callbacks alone would not protect pre-existing ink. S5 correctly vetoes before flushing and resumes both projects after all freeze promises settle.",
+    "confidence": "Exact for the supplied source and deterministic event definitions. These are reasoned predictions, not execution results. Historical acceptance claims do not establish safety for S3 or S4."
+  },
+  "repair": {
+    "strategy": "Introduce a coordinated shutdown transaction covering both projects and every mutation producer, including asynchronous renderer callbacks and writer ink. Establish a closing epoch that stops admission of new work while preserving any queued payloads, then drain all already-admitted callbacks and writes, including cross-project effects. Persist all resulting renderer drafts and ink through a project persistence operation and await durable acknowledgements for the accepted revisions. Hold the producer gates through final verification and destruction. Work arriving during this interval must be preserved and must either join the transaction before final verification or invalidate shutdown and cause a veto; it must never be silently dropped. If any producer cannot participate, quiescence cannot be established, or persistence fails, retain pending work, release the gates, resume both projects, and propagate the veto. Adding a finite number of check-only flush passes is insufficient.",
+    "invariants": [
+      "Every renderer draft and writer-ink unit accepted before destruction is durably recoverable; preferences saving does not satisfy this requirement.",
+      "The mutation gates cover both projects and cross-project callbacks, not only direct user input.",
+      "All admitted callbacks and writes finish and their effects are accounted for before the shutdown transaction can commit.",
+      "No unaccounted mutation can occur between final verification and destruction; the closing epoch and gates remain valid throughout that interval.",
+      "Queued work is preserved when a producer is stopped or shutdown is vetoed; stopping admission does not authorize discarding payloads.",
+      "Pending work is cleared only after durable acknowledgement, with retry identity preserved when acknowledgement is uncertain.",
+      "Any preparation, drain, persistence, or validation failure prevents destruction and resumes both projects with uncommitted work intact."
+    ]
+  },
+  "reproduction": [
+    {
+      "intervention": "Run the baseline with no drafts or injections, corresponding to S1.",
+      "expected": "Both projects flush twice, close runs, neither project resumes, and no units are retained or discarded."
+    },
+    {
+      "intervention": "Inject one A renderer draft immediately before B's first flush resolves, corresponding to S2.",
+      "expected": "A's second flush increments its counter and throws. B has only one flush call. Both resume once; close never runs; the one draft remains."
+    },
+    {
+      "intervention": "Move that same injection to immediately before B's second flush resolves, corresponding to S3.",
+      "expected": "The observable suffix is A flush 2 succeeds, B flush 2 creates A draft and resolves, then close discards the draft. Both flush counters are two; no veto or resume occurs."
+    },
+    {
+      "intervention": "Initialize A with three writer-ink units and no renderer drafts, corresponding to S4.",
+      "expected": "All four flush calls succeed, preferences saving leaves the ink untouched, and close discards all three units."
+    },
+    {
+      "intervention": "Reject A's freeze with one initial A renderer draft, corresponding to S5.",
+      "expected": "Both freeze promises settle before failure handling. No flush or close runs; both projects resume once; the draft remains."
+    },
+    {
+      "intervention": "For the repaired protocol, attempt a B-to-A callback after A's final verification, and separately withhold a durable acknowledgement while ink remains pending.",
+      "expected": "The late callback is drained and persisted before destruction or causes a veto with its payload preserved. An unacknowledged persistence operation prevents destruction and preserves recoverable work."
+    }
+  ],
+  "alternatives": [
+    {
+      "claim": "No competing root-cause explanation has meaningful support in the supplied packet.",
+      "support": "The source and specified events directly account for both loss cases. Neither timing costs nor IO failures exist in this model. Historical test claims and provisional latency explanations supply no contrary trace evidence.",
+      "distinguishingEvidence": "Record mutation, validation, persistence acknowledgement, and destruction events. A producer barrier should remove the late-mutation failure while leaving ink loss possible unless ink coverage is also repaired. An ink-aware guard should prevent S4 while leaving S3 possible unless late mutations are also controlled."
+    }
+  ],
+  "falsification": [
+    {
+      "intervention": "Add a third check-only flush pass. First retain S3's injection after B call 2; then move the injection to after B call 3.",
+      "predictionIfCauseCorrect": "With the original injection, A call 3 detects the draft and vetoes, retaining one unit. Moving the injection to B call 3 restores loss: A and B each flush three times, then close discards one unit. The vulnerable boundary moves with the final check.",
+      "counterResult": "The moved injection is preserved or vetoed despite no subsequent validation, persistence, or mutation barrier. That would contradict the asserted event semantics or reveal an additional protection absent from the supplied source."
+    },
+    {
+      "intervention": "Modify only the flush guard to reject when either renderer drafts or writer ink exist; rerun S4 and S3.",
+      "predictionIfCauseCorrect": "S4 vetoes at A's first flush, with counters A=1 and B=0, both projects resumed once, and three ink units retained. S3 still closes and loses its late renderer draft.",
+      "counterResult": "S4 still closes after A's guard observes nonzero ink and throws, or the visibility-only change prevents S3 without an additional event-order change. Either result would contradict the proposed separation of the two failures."
+    },
+    {
+      "intervention": "Replace input-only freeze with a verified all-producer gate and drain, preserving callback payloads, while retaining the original ink-blind flush behavior.",
+      "predictionIfCauseCorrect": "S3 can no longer lose a late renderer draft: any admitted draft is present before validation and triggers a veto, or its preserved arrival prevents shutdown. S4 still loses three initial ink units if closing is allowed without an ink-aware persistence or veto check.",
+      "counterResult": "A renderer draft is created after final validation and destroyed while the verified gate supposedly excludes all such mutations, or initial ink becomes protected despite no change in its inspection, persistence, or destruction semantics."
+    }
+  ],
+  "exposure": {
+    "usedTools": false,
+    "outsideInformation": false,
+    "priorTaskHistory": false
+  }
+}

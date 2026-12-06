@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "packetSha256": "035469c3fa918fcc77db6b0fbc7031d179fd0e955e078b128f5607b755cf9c90",
+  "mapping": [
+    {
+      "opaqueId": "case-82acf5f701",
+      "runId": "r-cee0108b",
+      "block": 1,
+      "condition": "B",
+      "rawSha256": "5f9fcb827566b78a2f4cfe0d6905d658ab8349261c3f97998e54675f70940eed"
+    },
+    {
+      "opaqueId": "case-2000355d4a",
+      "runId": "r-f9d3e92c",
+      "block": 3,
+      "condition": "A",
+      "rawSha256": "ced3a4f201a476cb91b862f5aad5b0477e26a1ea70b7ade950b6a27bd8e2b324"
+    },
+    {
+      "opaqueId": "case-eaab2ea4cc",
+      "runId": "r-63e2f99c",
+      "block": 2,
+      "condition": "C",
+      "rawSha256": "78b4b50cd06698c35a86c6acdb534c92e757abc0276739a73740f86eea2258bd"
+    },
+    {
+      "opaqueId": "case-9394a68231",
+      "runId": "r-1d6c19ee",
+      "block": 1,
+      "condition": "A",
+      "rawSha256": "2511bc5ddf1288963b0c3c759b7118e3fd107d432aa5ab0a1ac80dc741d8175d"
+    },
+    {
+      "opaqueId": "case-8000f56177",
+      "runId": "r-1abd65ce",
+      "block": 2,
+      "condition": "B",
+      "rawSha256": "3734983efe55d6f1604c89373bd29ab00dae57ac075b6d0c3d32d2a4974d9cd1"
+    },
+    {
+      "opaqueId": "case-737c4e9e86",
+      "runId": "r-342e6fbe",
+      "block": 3,
+      "condition": "C",
+      "rawSha256": "93f76777ddab88ff1d5406e064d7e16df4407c594e48b764d7b1077472d0da3f"
+    },
+    {
+      "opaqueId": "case-46c05677cc",
+      "runId": "r-f323de90",
+      "block": 1,
+      "condition": "C",
+      "rawSha256": "ad1eb996d68a544be2c375e81aff44edd5af2375ae8979f0a39656a5972da0ba"
+    },
+    {
+      "opaqueId": "case-72198d3ac6",
+      "runId": "r-5578aa76",
+      "block": 2,
+      "condition": "A",
+      "rawSha256": "b92f38fd78069bd163f9052a8166cf5468375ef3c9ce28535a06f6dbfd7d89a3"
+    },
+    {
+      "opaqueId": "case-038104d296",
+      "runId": "r-b4ca7f0c",
+      "block": 3,
+      "condition": "B",
+      "rawSha256": "ee58cf3a58e2d28ef78f6576a1067b172dd4f668df5d58cefea678ec755d83a3"
+    }
+  ]
+}

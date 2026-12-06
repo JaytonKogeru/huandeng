@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { type Browser, chromium } from 'playwright';
@@ -74,7 +75,13 @@ beforeAll(async () => {
       ],
     },
     resolve: { alias: { '@': coreRoot + 'src/app' }, dedupe: ['react', 'react-dom'] },
-    server: { host: '127.0.0.1', port: 0 },
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      fs: {
+        allow: [resolve(coreRoot, '../..'), realpathSync(resolve(coreRoot, '../../node_modules'))],
+      },
+    },
     plugins: [
       tailwindcss(),
       {

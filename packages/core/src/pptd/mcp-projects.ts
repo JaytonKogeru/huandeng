@@ -15,10 +15,13 @@ export function mcpProjects(initial: Target = {}) {
       throw new Error(
         'Select the intended Project with huandeng_projects_list and huandeng_project_select.',
       );
-    binding ??= bindMcpClient(target).catch((error: unknown) => {
-      binding = undefined;
-      throw error;
-    });
+    if (!binding) {
+      const requested = bindMcpClient(target).catch((error: unknown) => {
+        if (binding === requested) binding = undefined;
+        throw error;
+      });
+      binding = requested;
+    }
     return (await binding)();
   };
   return {

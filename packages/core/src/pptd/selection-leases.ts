@@ -24,6 +24,7 @@ type Reservation = { key: string; sequence: number };
 
 export class SelectionLeases {
   private leases = new Map<string, Lease>();
+  private sequences = new Map<string, number>();
   constructor(private now: () => number = Date.now) {}
 
   reserve(owner: string, input: Record<string, unknown>): Reservation | undefined {
@@ -31,7 +32,8 @@ export class SelectionLeases {
     const clientId = input.clientId ?? 'legacy';
     const key = owner + ':' + clientId;
     const previous = this.leases.get(key);
-    const sequence = input.sequence ?? (previous?.sequence ?? 0) + 1;
+    const watermark = this.sequences.get(key) ?? 0;
+    const sequence = input.sequence ?? watermark + 1;
     const foreground = input.foreground ?? true;
     if (
       typeof clientId !== 'string' ||
@@ -43,9 +45,12 @@ export class SelectionLeases {
       typeof foreground !== 'boolean'
     )
       throw new PptdError('INVALID_REQUEST', 'Invalid selection lease.');
-    if (previous && sequence <= previous.sequence) return undefined;
+    if (sequence <= watermark) return undefined;
+    if (!this.sequences.has(key) && this.sequences.size >= 4096)
+      throw new PptdError('INVALID_REQUEST', 'Too many selection clients in this writer session.');
     if (!previous && this.leases.size >= 256)
       throw new PptdError('INVALID_REQUEST', 'Too many active selection clients.');
+    this.sequences.set(key, sequence);
     this.leases.set(key, {
       clientId,
       sequence,

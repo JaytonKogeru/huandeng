@@ -147,6 +147,8 @@ export function InlineTextElement({
     selectionRef.current = range.cloneRange();
     return () => latest.current.onComposition(false);
   }, []);
+  // These callbacks read refs, including latest props; global listeners last for this editor.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: All changing values are read from refs.
   useEffect(() => {
     document.addEventListener('selectionchange', captureSelection);
     const focus = (event: FocusEvent) => {
@@ -165,7 +167,7 @@ export function InlineTextElement({
       document.removeEventListener('selectionchange', captureSelection);
       document.removeEventListener('focusin', focus);
     };
-  });
+  }, []);
 
   const colorItems = (kind: 'text' | 'highlight') => (
     <>

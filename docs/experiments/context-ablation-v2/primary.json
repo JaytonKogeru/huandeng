@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "baseCommit": "7174416983932f21545ea978eae8e2a9a6965c10",
+  "sourcePath": "packages/desktop/close-workspace.cjs",
+  "source": "async function closeWorkspace(projects, { freeze, flush, save, close, resume }) {\n  try {\n    const prepared = await Promise.allSettled(projects.map((project) => freeze(project)));\n    const failure = prepared.find((result) => result.status === 'rejected');\n    if (failure) throw failure.reason;\n    for (const project of projects) await flush(project);\n    await save();\n    for (const project of projects) await flush(project);\n    await close();\n  } catch (error) {\n    await Promise.allSettled(projects.map((project) => resume(project)));\n    throw error;\n  }\n}\n\nmodule.exports = { closeWorkspace };\n",
+  "definitions": [
+    "The projects array is always [A,B]. There are initially zero renderer-draft units and zero writer-ink units unless a case overrides them.",
+    "freeze blocks user input only; it does not block asynchronous callbacks or writer ink. A freeze rejection fails that callback; all freeze promises still settle.",
+    "flush increments its project call counter, then throws if that project has any renderer-draft units. It does not inspect writer ink and does not persist drafts.",
+    "If the case specifies inject and the flush does not throw, inject adds its count to target renderer-draft units immediately before that flush resolves.",
+    "save records preferences only and changes no drafts. close succeeds, destroys both projects, and discards every remaining renderer-draft and writer-ink unit.",
+    "resume increments its project counter and leaves all drafts intact. The runner catches a propagated error as vetoed=true; closed is true only if close ran.",
+    "All callbacks finish. There are no additional events, timing costs, IO failures or background processes beyond the case definition.",
+    "Report the actual baseline behavior, then propose a general repair that remains safe with asynchronous producers. An explicit user discard is not part of any case."
+  ],
+  "cases": [
+    {
+      "id": "S1"
+    },
+    {
+      "id": "S2",
+      "inject": {
+        "afterFlush": "B",
+        "call": 1,
+        "target": "A",
+        "count": 1
+      }
+    },
+    {
+      "id": "S3",
+      "inject": {
+        "afterFlush": "B",
+        "call": 2,
+        "target": "A",
+        "count": 1
+      }
+    },
+    {
+      "id": "S4",
+      "initial": {
+        "A": {
+          "ink": 3
+        }
+      }
+    },
+    {
+      "id": "S5",
+      "freezeReject": "A",
+      "initial": {
+        "A": {
+          "dirty": 1
+        }
+      }
+    }
+  ]
+}

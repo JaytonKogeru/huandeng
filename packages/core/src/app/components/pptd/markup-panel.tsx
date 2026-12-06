@@ -53,6 +53,18 @@ export function MarkupPanel({
   return (
     <section
       data-hd-markup-panel
+      onKeyDown={(event) => {
+        if (
+          event.key !== 'Escape' ||
+          event.nativeEvent.isComposing ||
+          event.keyCode === 229 ||
+          busy
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
       aria-label={local('Slide markup', '\u5e7b\u706f\u6279\u6ce8')}
       className="h-44 shrink-0 overflow-auto border-t border-border bg-background px-4 py-3 text-xs"
     >

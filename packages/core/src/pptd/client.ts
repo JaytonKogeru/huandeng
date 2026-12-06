@@ -45,7 +45,9 @@ async function withSessionRecord<T>(
   const entry = options.entry ? await resolveProjectEntry(options.entry) : undefined;
   const url = options.url ? loopbackOrigin(options.url) : undefined;
   let rejected: unknown;
-  for (let attempt = 0; attempt < 40; attempt++) {
+  const attempted = new Set<string>();
+  const deadline = Date.now() + 5000;
+  for (let attempt = 0; attempt < 40 && Date.now() < deadline; attempt++) {
     for (const file of await discoveryFiles({
       entry,
       url,
@@ -72,14 +74,29 @@ async function withSessionRecord<T>(
       } catch {
         continue;
       }
+      const identity = JSON.stringify([
+        record.entry,
+        record.url,
+        record.pid,
+        record.epoch,
+        record.agentToken,
+        record.launcherToken,
+      ]);
+      if (Date.now() >= deadline) break;
+      if (attempted.has(identity)) continue;
       try {
         return await accept(record, entry);
       } catch (error) {
         rejected ??= error;
+        const failure = error as { name?: string; status?: number } | null;
+        const transient =
+          error instanceof TypeError ||
+          failure?.name === 'TimeoutError' ||
+          (typeof failure?.status === 'number' && failure.status >= 500);
+        if (!transient) attempted.add(identity);
       }
     }
-    if (rejected) break;
-    await delay(25);
+    if (attempt < 39) await delay(25);
   }
   if (url && rejected instanceof Error) throw rejected;
   throw new Error(
@@ -127,6 +144,7 @@ export class HuandengClient {
       const error = Object.assign(
         new Error(data.message ?? data.error ?? response.statusText),
         data,
+        { status: response.status },
       );
       throw error;
     }

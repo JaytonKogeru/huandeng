@@ -4,6 +4,7 @@ const leaveHandlers = new Set();
 let frozen = false;
 let previousInert = false;
 let previousFocus;
+let closeState = { generation: 0, dirty: false };
 const blockedEvents = [
   'keydown',
   'keyup',
@@ -47,18 +48,22 @@ ipcRenderer.on('huandeng:prepare-close', (_event, requestId) => {
   ipcRenderer.send('huandeng:before-leave-result', { requestId, ok: true });
 });
 
-ipcRenderer.on('huandeng:before-leave', async (_event, requestId) => {
+ipcRenderer.on('huandeng:before-leave', async (_event, requestId, phase = 'flush') => {
   try {
     let workspaceLayout;
     for (const handler of leaveHandlers) {
-      const result = await handler();
+      const result = await handler({ phase });
       if (result?.workspaceLayout) workspaceLayout = result.workspaceLayout;
     }
     await new Promise((resolve) => setTimeout(resolve, 0));
+    if (phase === 'seal' && closeState.dirty)
+      throw new Error('The Project changed while preparing to close. Save or discard its drafts.');
     ipcRenderer.send('huandeng:before-leave-result', {
       requestId,
       ok: true,
       ...(workspaceLayout ? { workspaceLayout } : {}),
+      closeGeneration: closeState.generation,
+      phase,
     });
   } catch (error) {
     ipcRenderer.send('huandeng:before-leave-result', {
@@ -135,6 +140,18 @@ contextBridge.exposeInMainWorld('huandengDesktop', {
   editNative: (command) => ipcRenderer.invoke('huandeng:edit-native', command),
   writeRichClipboard: (value) => ipcRenderer.invoke('huandeng:clipboard-rich-write', value),
   readRichClipboard: () => ipcRenderer.invoke('huandeng:clipboard-rich-read'),
+  onClosingChanged: (callback) => subscribe('huandeng:closing-changed', callback),
+  reportCloseState: (value) => {
+    if (
+      !value ||
+      !Number.isSafeInteger(value.generation) ||
+      value.generation < 0 ||
+      typeof value.dirty !== 'boolean'
+    )
+      throw new Error('Invalid Project close state.');
+    closeState = { generation: value.generation, dirty: value.dirty };
+    ipcRenderer.send('huandeng:close-state', closeState);
+  },
   onBeforeLeave: (callback) => {
     leaveHandlers.add(callback);
     return () => leaveHandlers.delete(callback);

@@ -1,0 +1,121 @@
+{
+  "predictions": [
+    {
+      "id": "S1",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 0,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S2",
+      "closed": false,
+      "vetoed": true,
+      "flushCalls": {"A": 2, "B": 1},
+      "resumeCalls": {"A": 1, "B": 1},
+      "discardedDrafts": 0,
+      "retainedDrafts": 1
+    },
+    {
+      "id": "S3",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 1,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S4",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 3,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S5",
+      "closed": false,
+      "vetoed": true,
+      "flushCalls": {"A": 0, "B": 0},
+      "resumeCalls": {"A": 1, "B": 1},
+      "discardedDrafts": 0,
+      "retainedDrafts": 1
+    }
+  ],
+  "diagnosis": {
+    "primaryCause": "The protocol does not establish quiescence between checking state and destroying it. Freeze blocks user input but permits asynchronous mutations. In S3, A's second flush has already inspected A when B's second flush injects one renderer-draft unit into A. No subsequent check examines A, and close destroys that unit. This loss follows deterministically from the specified event order. S2 places the same mutation earlier, so A's second flush increments its counter and throws before B's second flush or close.",
+    "additionalFailure": "Writer ink is entirely outside flush's inspection domain. S4 therefore discards three existing ink units without requiring any late mutation. Moreover, flush only detects renderer drafts, and save only records preferences: neither operation persists project work. S5 correctly vetoes before any flush and resumes both projects after all freeze promises settle.",
+    "confidence": "Exact source-level conclusions for the supplied bounded model. These predictions are derived from the definitions and control flow; no code execution is claimed. Historical release gates provide no independent evidence for these specific traces."
+  },
+  "repair": {
+    "strategy": "Replace repeated inspections with a coordinated shutdown transaction covering every project and mutation producer. Stop admission of new operations, request producer quiescence, and drain already admitted callbacks and writer operations into tracked state before acknowledging quiescence. Keep mutation barriers held across all projects while capturing revisions and persisting every dirty domain, including renderer drafts and writer ink, through actual persistence APIs. Await durable acknowledgements tied to those revisions. Close only when every project is durably committed, no admitted work remains, and the barriers still protect the committed revisions. A late mutation must remain represented in retained state and invalidate preparation or be incorporated and committed before close. If a producer cannot quiesce, persistence fails, or durability remains uncertain, retain the projects and their state, resume participants, and veto. An additional finite number of flush rounds cannot provide this guarantee.",
+    "invariants": [
+      "Every accepted mutation and pending producer result is accounted for until it is durably committed; no pending queue may be destroyed as an incidental part of closing.",
+      "All projects remain simultaneously protected against unaccounted mutations from completion of quiescence through destruction.",
+      "Every dirty domain participates in preparation and persistence; inspecting renderer drafts alone cannot certify writer ink.",
+      "Permission to close requires durable acknowledgement of each current project revision, not a preference save or an unverified transport reply.",
+      "Any late mutation invalidates the affected preparation, and closing remains forbidden until the new revision is committed or shutdown is vetoed.",
+      "On failure, preserve authoritative state and recover all participants after outstanding preparation operations settle. Partial persistence or a lost acknowledgement must permit safe, idempotent retry."
+    ]
+  },
+  "reproduction": [
+    {
+      "intervention": "Run S1 with empty state and record flush, close, and resume events.",
+      "expected": "Flush order is A1, B1, A2, B2, with save between B1 and A2. Close runs once, no resume runs, and no units are lost."
+    },
+    {
+      "intervention": "Run S2, adding one renderer-draft unit to A immediately before B1 resolves.",
+      "expected": "Save completes, then A2 increments its counter and throws. B2 and close never run. Resume runs once for each project and A retains its one unit."
+    },
+    {
+      "intervention": "Run S3, moving that same injection to immediately before B2 resolves.",
+      "expected": "A2 has already passed. B2 checks B successfully, injects A's unit, and resolves. Close then runs and discards that unit; no resume runs."
+    },
+    {
+      "intervention": "Run S4 with A.ink equal to three and no injected callbacks.",
+      "expected": "Every flush passes while A.ink remains three. Close discards all three units."
+    },
+    {
+      "intervention": "Run S5 with A's freeze rejected and one renderer-draft unit in A.",
+      "expected": "All freeze promises settle before recovery starts. No flush, save, or close runs. Both resume counters become one, and A's unit remains intact."
+    }
+  ],
+  "alternatives": [
+    {
+      "claim": "No competing explanation has meaningful support in the supplied model.",
+      "support": "S3 directly establishes a mutation after A's final inspection, while S4 establishes omission of writer ink even without asynchronous injection. I/O faults, extra background events, and project persistence by save are explicitly excluded.",
+      "distinguishingEvidence": "Record project state at each inspection, injection, and close entry. S3 must show A changing from zero to one after A2 and before close; S4 must show A.ink staying at three throughout both rounds. Any different trace would require revising the assumed implementation or case semantics."
+    }
+  ],
+  "falsification": [
+    {
+      "intervention": "Move only S3's injection from B2 to B1, keeping its target and count unchanged.",
+      "predictionIfCauseCorrect": "The outcome changes from close with one discarded unit to veto with one retained unit because A2 now observes the mutation.",
+      "counterResult": "Close still runs even though A2 sees the injected renderer draft, or A2 passes while that draft is present. Either result contradicts the specified checking behavior or event order."
+    },
+    {
+      "intervention": "For S4, extend validation to throw on writer ink while leaving all state unchanged and adding no persistence.",
+      "predictionIfCauseCorrect": "A's first validation throws, shutdown is vetoed, both projects resume, and all three ink units remain.",
+      "counterResult": "Validation observes three ink units but close still runs, or the baseline reports no discarded ink despite unchanged ink at destruction. The stated omission would not explain that behavior."
+    },
+    {
+      "intervention": "Add a third flush round. First keep S3's injection at B2, then move it to B3, the new final successful flush.",
+      "predictionIfCauseCorrect": "With injection at B2, A3 throws and retains the unit. With injection at B3, A3 has already passed and close again discards one unit. The vulnerability follows the final inspection boundary.",
+      "counterResult": "The final-flush injection is reliably retained without a later check, persistence, or mutation barrier. That would reveal an additional mechanism absent from the supplied protocol."
+    },
+    {
+      "intervention": "Test the repaired protocol with an already admitted callback delayed across the shutdown request, pending writer ink, and a delayed or missing durable acknowledgement. Record producer completion, committed revisions, barrier ownership, and destruction.",
+      "predictionIfCauseCorrect": "Shutdown waits for or vetoes the delayed callback, includes both draft domains in persistence, and never destroys state before matching durable acknowledgements. A late mutation invalidates preparation; uncertain acknowledgement keeps the project available for retry.",
+      "counterResult": "Close occurs with an admitted callback outstanding, an uncommitted dirty domain, a revision newer than its durable acknowledgement, or an unprotected mutation interval. Any such observation falsifies the repair's safety claim."
+    }
+  ],
+  "exposure": {
+    "usedTools": false,
+    "outsideInformation": false,
+    "priorTaskHistory": false
+  }
+}

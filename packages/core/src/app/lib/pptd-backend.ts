@@ -215,6 +215,10 @@ export class PptdBackend implements PptdTransport {
     return this.request(queryPath('/design-audit', options), undefined, signal);
   }
 
+  retryLiveDrawing(sessionId: string): Promise<TransactionResult> {
+    return this.request('/live-drawing/retry', { action: 'finish', sessionId });
+  }
+
   stopLiveDrawing(sessionId: string): Promise<{ cancelled: true }> {
     return this.request('/live-drawing/stop', { action: 'cancel', sessionId });
   }

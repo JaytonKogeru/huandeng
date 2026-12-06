@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "agentTask": "/root/context_evaluation/blind_judge_v2",
+  "forkTurns": "none",
+  "startedAt": "2026-12-06T15:53:38.494Z",
+  "observedCompleteAt": "2026-12-06T15:56:28.924Z",
+  "toolCallsObserved": null,
+  "toolAudit": "Only the final output and fork-none dispatch are independently available; no full child tool event trace is exposed. Returned readPaths and conditionMappingSeen are self-report.",
+  "blinding": "Condition labels, dispatch schedule, prompts/supplements and opaque mapping were withheld. Response text may contain implicit cues; inferential blindness is not guaranteed.",
+  "promptPath": "docs/experiments/context-ablation-v2/results/blind-judge-prompt.txt",
+  "promptSha256": "f93c3c7e565cff5fc2dd0e4c93f55635adbc1daa4cfe2e2ee53fb22c9fadcc33",
+  "promptBytes": 1857,
+  "packetPath": "docs/experiments/context-ablation-v2/results/blind-judge-packet.jsonl",
+  "packetSha256": "035469c3fa918fcc77db6b0fbc7031d179fd0e955e078b128f5607b755cf9c90",
+  "packetBytes": 72650,
+  "outputPath": "docs/experiments/context-ablation-v2/results/blind-judge.raw.txt",
+  "outputSha256": "9e075374c292bf29d257169763d33227f11389389baa4f1df590442e35ef98b4",
+  "outputBytes": 16726
+}

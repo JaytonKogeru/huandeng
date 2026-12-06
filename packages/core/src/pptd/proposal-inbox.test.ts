@@ -237,6 +237,47 @@ describe('optional proposal review', () => {
     expect(recovered.receipt?.operationId).toBe(applied.receipt?.operationId);
     expect(await store.history()).toHaveLength(1);
   });
+  it('isolates a receipt lookup failure and persists a reviewable record across reopening', async () => {
+    const broken = await submit();
+    const other = await submit();
+    const file = path.join(root, 'proposals', broken.id + '.json');
+    const record = JSON.parse(await fs.readFile(file, 'utf8'));
+    record.status = 'applying';
+    await fs.writeFile(file, JSON.stringify(record));
+    const lookup = vi
+      .spyOn(store, 'transactionReceipt')
+      .mockRejectedValue(new Error('receipt collision'));
+    const reopened = new ProposalInbox(store, path.join(root, 'proposals'));
+    expect(await reopened.list()).toHaveLength(2);
+    expect((await reopened.detail(other.id, false)).status).toBe('pending');
+    expect(await reopened.detail(broken.id, false)).toMatchObject({
+      status: 'needs-rebase',
+      failure: expect.stringContaining('receipt collision'),
+    });
+    expect(JSON.parse(await fs.readFile(file, 'utf8')).status).toBe('needs-rebase');
+    lookup.mockRestore();
+    expect(await new ProposalInbox(store, path.join(root, 'proposals')).list()).toHaveLength(2);
+  });
+  it('does not strand a decision in applying when both commit and receipt lookup fail', async () => {
+    const item = await submit();
+    const accepted = await decision(item.id);
+    vi.spyOn(store, 'commitReviewed').mockRejectedValue(new Error('commit unavailable'));
+    vi.spyOn(store, 'transactionReceipt').mockRejectedValue(new Error('receipt unavailable'));
+    await expect(inbox.decide(item.id, accepted, true)).rejects.toThrow('commit unavailable');
+    expect(await inbox.detail(item.id, true)).toMatchObject({
+      status: 'needs-rebase',
+      failure: expect.stringContaining('receipt unavailable'),
+    });
+    expect(await new ProposalInbox(store, path.join(root, 'proposals')).list()).toHaveLength(1);
+  });
+  it('retries loading after a transient directory read failure', async () => {
+    await submit();
+    const reopened = new ProposalInbox(store, path.join(root, 'proposals'));
+    const fault = vi.spyOn(fs, 'readdir').mockRejectedValueOnce(new Error('directory EIO'));
+    await expect(reopened.list()).rejects.toThrow('directory EIO');
+    fault.mockRestore();
+    expect(await reopened.list()).toHaveLength(1);
+  });
   it('notifies an already open inbox after submit and decision', async () => {
     const changed = vi.fn();
     const unsubscribe = inbox.subscribe(changed);

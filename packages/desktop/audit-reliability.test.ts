@@ -367,7 +367,7 @@ describe('desktop view state and writer attachment', () => {
   );
 
   it('attaches a current CLI writer without inventing Tablet availability', async () => {
-    const capabilities = ['live-drawing', 'proposals', 'selection-leases'];
+    const capabilities = ['live-drawing', 'proposals', 'selection-leases', 'close-guard'];
     const existing = await mainFunction(
       'async function existingService(',
       'async function coreLauncher(',

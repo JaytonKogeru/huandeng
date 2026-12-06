@@ -30,6 +30,83 @@ async function sessionFixture() {
 }
 
 describe('project session and resource lifetime', () => {
+  it('backs off omitted missing-resource tickets without invalidating every render', async () => {
+    const { session, fetcher } = await sessionFixture();
+    const { resourceRefreshRevision } = await import('./pptd-resource-refresh');
+    fetcher.mockResolvedValue({ ok: true, json: async () => [] });
+    session.startProjectResources('/__pptd');
+    const initial = resourceRefreshRevision();
+    const url = '/__pptd/asset?path=media%2Fmissing.png';
+    for (let render = 0; render < 8; render++) {
+      session.resourceUrl(url);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(resourceRefreshRevision()).toBe(initial);
+    await session.prepareResources('/__pptd', { src: 'media/missing.png' });
+    // Asset preview variants are separate requests; the original missing asset stays blocked.
+    expect(
+      fetcher.mock.calls
+        .flatMap(([, init]) => JSON.parse(String(init.body)).resources)
+        .filter((item: ResourceRequest) => item.route === '/asset'),
+    ).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5_001);
+    session.resourceUrl(url);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    session.stopProjectResources();
+  });
+
+  it('resolves a writer-generated revision for an unversioned resource once', async () => {
+    const { session, fetcher } = await sessionFixture();
+    const revision = 'sha256:' + 'a'.repeat(64);
+    fetcher.mockImplementation(async (_url, init) => ({
+      ok: true,
+      json: async () =>
+        (JSON.parse(String(init.body)).resources as ResourceRequest[]).map((request) =>
+          ticket({ ...request, revision: request.revision ?? revision }),
+        ),
+    }));
+    session.startProjectResources('/__pptd');
+    const url = '/__pptd/asset?path=media%2Fpresent.png';
+    session.resourceUrl(url);
+    await vi.advanceTimersByTimeAsync(0);
+    const authorized = new URL(session.resourceUrl(url), 'http://fixture');
+    expect(JSON.parse(authorized.searchParams.get('ticket') ?? 'null')?.revision).toBe(revision);
+    for (let render = 0; render < 8; render++) {
+      session.resourceUrl(url);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    session.stopProjectResources();
+  });
+
+  it('allows healthy assets beside omissions and lets explicit refresh recover repaired assets', async () => {
+    const { session, fetcher } = await sessionFixture();
+    let repaired = false;
+    fetcher.mockImplementation(async (_url, init) => ({
+      ok: true,
+      json: async () =>
+        (JSON.parse(String(init.body)).resources as ResourceRequest[])
+          .filter((request) => repaired || request.path !== 'media/missing.png')
+          .map(ticket),
+    }));
+    session.startProjectResources('/__pptd');
+    const missing = '/__pptd/asset?path=media%2Fmissing.png';
+    const healthy = '/__pptd/asset?path=media%2Fhealthy.png';
+    session.resourceUrl(missing);
+    session.resourceUrl(healthy);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.resourceUrl(missing)).not.toContain('ticket=');
+    expect(session.resourceUrl(healthy)).toContain('ticket=');
+    repaired = true;
+    await session.refreshProjectResources('/__pptd');
+    session.resourceUrl(missing);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.resourceUrl(missing)).toContain('ticket=');
+    session.stopProjectResources();
+  });
+
   it('stops renewal and SSE retries after cached authentication expires', async () => {
     const { session, fetcher } = await sessionFixture();
     vi.stubGlobal('window', { __HUANDENG_EXPORT_AUTH__: capability(100) });

@@ -28,7 +28,7 @@ const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const { pathKey, readPreferences, writePreferences } = require('./project.cjs');
 const { chooseNewProject } = require('./new-project.cjs');
-const { startService, stopService, readUiSession } = require('./service.cjs');
+const { startService, stopService, readUiSession, controlServiceClose } = require('./service.cjs');
 const { resolveProjectEntry } = require('./project-entry.cjs');
 const { markProjectFolder } = require('./project-folder.cjs');
 const { createProjectRestore, createNavigationController } = require('./project-restore.cjs');
@@ -83,7 +83,7 @@ let launchReady = false;
 const pendingLaunchRequests = [];
 const startupRestore = createProjectRestore({
   schedule: operate,
-  loadProject,
+  loadProject: openProjectInteractive,
   showHome,
   onError: (error) => log(`Restore Project: ${String(error)}\n`),
 });
@@ -396,9 +396,49 @@ async function flushBeforeLeave(project, phase = 'flush') {
     project.view.webContents.send(
       phase === 'freeze' ? 'huandeng:prepare-close' : 'huandeng:before-leave',
       requestId,
+      phase,
     );
   });
   if (result?.workspaceLayout) await project.layoutWriter.save(result.workspaceLayout);
+  return result;
+}
+async function freezeProjectClose(project) {
+  project.closeLease ??= randomUUID();
+  send(project.view.webContents, 'huandeng:closing-changed', true);
+  const prepared = await Promise.allSettled([
+    controlServiceClose(project.service, 'acquire', project.closeLease).then((result) => {
+      project.closeLeaseExpiresAt = result.expiresAt;
+    }),
+    flushBeforeLeave(project, 'freeze'),
+  ]);
+  const failure = prepared.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
+}
+async function sealProjectClose(project) {
+  const result = await controlServiceClose(project.service, 'acquire', project.closeLease);
+  project.closeLeaseExpiresAt = result.expiresAt;
+  return flushBeforeLeave(project, 'seal');
+}
+function validateProjectClose(project, acknowledgement) {
+  if (!(project.closeLeaseExpiresAt > Date.now() + 1000))
+    throw new Error('The close attempt expired. Try closing again.');
+  if (project.rendererLost) return;
+  if (
+    !project.closeState ||
+    project.closeState.dirty ||
+    acknowledgement?.closeGeneration !== project.closeState.generation
+  )
+    throw new Error('This Project changed while closing. Save or discard its pending drafts.');
+}
+async function resumeProjectClose(project) {
+  try {
+    if (project.closeLease)
+      await controlServiceClose(project.service, 'release', project.closeLease);
+  } finally {
+    project.closeLease = undefined;
+    project.closeLeaseExpiresAt = undefined;
+    send(project.view.webContents, 'huandeng:closing-changed', false);
+  }
 }
 async function rememberProject(service, preserveSelection = false) {
   preferences.recentProjects = [
@@ -679,10 +719,22 @@ async function newProject() {
   return entry ? loadProject(entry) : null;
 }
 async function closeProject(id) {
+  const project = tabs.get(id);
+  if (!project) return;
+  return closeWorkspace([project], {
+    freeze: freezeProjectClose,
+    flush: flushBeforeLeave,
+    save: async () => {},
+    seal: sealProjectClose,
+    validate: validateProjectClose,
+    close: () => disposeProject(id),
+    resume: resumeProjectClose,
+  });
+}
+async function disposeProject(id) {
   const activation = navigation.activation();
   const project = tabs.get(id);
   if (!project) return;
-  await flushBeforeLeave(project);
   if (presentationOwner === id) await setPresentationMode(project, false);
   const contents = project.view.webContents;
   if (!contents.isDestroyed())
@@ -721,6 +773,7 @@ async function closeProject(id) {
   publishWorkspace();
   if (activation()) activeContents()?.focus();
   await stopService(project.service);
+  if (!project.service.owned) await resumeProjectClose(project);
   await publisher.flush().catch((error) => {
     if (error.code !== 'ENOENT') log(`PPTX publish: ${String(error)}\n`);
   });
@@ -743,7 +796,13 @@ async function revealPath(relativePath, project = tabs.active) {
 }
 function menuAction(action, navigation = false) {
   return () => {
-    if (closing || !window?.isEnabled() || BrowserWindow.getFocusedWindow() !== window) return;
+    if (
+      closing ||
+      (navigation && presentationOwner !== null) ||
+      !window?.isEnabled() ||
+      BrowserWindow.getFocusedWindow() !== window
+    )
+      return;
     void (navigation ? navigate(action) : operate(action)).catch(showError);
   };
 }
@@ -1223,6 +1282,22 @@ function registerIpc() {
     if (!item) throw new Error(desktopText('这个项目不在最近项目中，请通过“打开项目”选择。'));
     return navigate((activate) => openProjectInteractive(item.entryPath, { activate }));
   });
+  ipcMain.on('huandeng:close-state', (event, value) => {
+    let project;
+    try {
+      project = requireProject(assertSender(event));
+    } catch {
+      return;
+    }
+    if (
+      !value ||
+      !Number.isSafeInteger(value.generation) ||
+      value.generation < 0 ||
+      typeof value.dirty !== 'boolean'
+    )
+      return;
+    project.closeState = { generation: value.generation, dirty: value.dirty };
+  });
   ipcMain.on('huandeng:before-leave-result', (event, result) => {
     try {
       assertSender(event);
@@ -1234,7 +1309,11 @@ function registerIpc() {
     if (!pending || pending.contentsId !== event.sender.id) return;
     clearTimeout(pending.timer);
     pendingLeaves.delete(result.requestId);
-    if (result.ok) pending.resolve({ workspaceLayout: result.workspaceLayout });
+    if (result.ok)
+      pending.resolve({
+        workspaceLayout: result.workspaceLayout,
+        closeGeneration: result.closeGeneration,
+      });
     else pending.reject(new Error(result.message || desktopText('页面仍有未保存的修改。')));
   });
 }
@@ -1314,8 +1393,10 @@ async function createWindow() {
         ...(tabs.active ? [tabs.active] : []),
       ];
       await closeWorkspace(ordered, {
-        freeze: (project) => flushBeforeLeave(project, 'freeze'),
+        freeze: freezeProjectClose,
         flush: flushBeforeLeave,
+        seal: sealProjectClose,
+        validate: validateProjectClose,
         save: async () => {
           preferences.windowBounds = window.getNormalBounds();
           await saveTabPreferences().catch((error) => log(`Preferences: ${String(error)}\n`));
@@ -1324,7 +1405,7 @@ async function createWindow() {
           allowClose = true;
           window.close();
         },
-        resume: (project) => send(project.view.webContents, 'huandeng:closing-changed', false),
+        resume: resumeProjectClose,
       });
     }).catch((error) => {
       closing = false;
@@ -1346,7 +1427,12 @@ async function createWindow() {
         project.view.webContents.close();
       }
     stopping = true;
-    void Promise.allSettled(tabs.list().map((project) => stopService(project.service)))
+    void Promise.allSettled(
+      tabs.list().map(async (project) => {
+        await stopService(project.service);
+        if (!project.service.owned) await resumeProjectClose(project);
+      }),
+    )
       .then(() => publisher.flush())
       .catch((error) => {
         if (error.code !== 'ENOENT') log(`PPTX publish: ${String(error)}\n`);

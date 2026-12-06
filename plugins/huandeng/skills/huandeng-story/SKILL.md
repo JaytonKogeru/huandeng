@@ -41,7 +41,7 @@ Visual acceptance: the user's explicit instructions and established Project styl
 
 ## Metadata and new-page identities
 
-The running operation guide is authoritative. Its metadata.patch writable roots are designIntent, elementRoles, components, themeOverride and hidden. All require metadata revision; elementRoles also requires the target page revision, and components also requires target page and manifest revisions. hidden accepts only a boolean at its root. Preserve existing nested schemas and unrelated fields. label, shortCode, path, state and lastAuthorReview are not writable; neither are derived positions. A legacy label is not a display-title setter.
+Read `huandeng://guide/operations` for `metadata.patch` writable fields, value shapes and required revisions. The running writer validates these contracts. Preserve existing nested schemas and unrelated fields.
 
 Change visible titles through the actual text object's content.text. Mark its existing element ID with elementRoles.<elementId>:"title" or "heading" for Outline/navigation. An existing page.data.title has precedence and cannot be changed through metadata.patch. New title objects can carry top-level role:"title" immediately; avoid duplicating that title in page.data.title.
 

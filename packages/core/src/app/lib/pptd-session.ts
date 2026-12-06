@@ -21,6 +21,7 @@ class ProjectSessionError extends Error {}
 let current: Promise<SessionCapability> | undefined;
 const resources = new Map<string, ResourceTicket>();
 const resourceDefaults = new Map<string, string>();
+const resourceMisses = new Map<string, { attempts: number; retryAt: number }>();
 const resourceLimit = 8192;
 let generation = 0;
 let resourceAbort = new AbortController();
@@ -183,10 +184,10 @@ function scheduleResourceRefill(api: string): void {
       started,
     )
       .then(
-        () => {
+        (changed) => {
           if (started !== generation) return;
           for (const [key] of pending) resourceRequests.delete(key);
-          invalidateResourceUrls();
+          if (changed) invalidateResourceUrls();
           scheduleRenewal(api, started);
         },
         () => {
@@ -206,6 +207,7 @@ function scheduleResourceRefill(api: string): void {
 function refillResource(request: ResourceRequest): void {
   if (!resourceActive || !resourceApi || resourceRefillBlocked) return;
   const key = resourceKey(request);
+  if ((resourceMisses.get(key)?.retryAt ?? 0) > Date.now()) return;
   if (!resourceRequests.has(key) && resourceRequests.size < resourceLimit)
     resourceRequests.set(key, { request, state: 'queued' });
   scheduleResourceRefill(resourceApi);
@@ -262,6 +264,7 @@ export function stopProjectResources(): void {
   renewing = undefined;
   resources.clear();
   resourceDefaults.clear();
+  resourceMisses.clear();
   resourceRequests.clear();
   resourceFlushScheduled = false;
   resourceFlushRunning = false;
@@ -381,16 +384,21 @@ async function requestResources(
   api: string,
   requests: ResourceRequest[],
   started = generation,
-): Promise<void> {
+): Promise<boolean> {
   const signal = resourceAbort.signal;
-  for (let index = 0; index < requests.length; index += 900) {
-    if (started !== generation || signal.aborted) return;
+  const eligible = requests.filter(
+    (request) => (resourceMisses.get(resourceKey(request))?.retryAt ?? 0) <= Date.now(),
+  );
+  let changed = false;
+  for (let index = 0; index < eligible.length; index += 900) {
+    if (started !== generation || signal.aborted) return false;
     const headers = await sessionHeaders(api);
-    if (started !== generation || signal.aborted) return;
+    if (started !== generation || signal.aborted) return false;
+    const batch = eligible.slice(index, index + 900);
     const response = await fetch(`${api}/auth/resources`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers },
-      body: JSON.stringify({ resources: requests.slice(index, index + 900) }),
+      body: JSON.stringify({ resources: batch }),
       signal,
       cache: 'no-store',
       redirect: 'error',
@@ -402,12 +410,53 @@ async function requestResources(
       throw new Error(message);
     }
     const tickets = (await response.json()) as ResourceTicket[];
-    if (started !== generation || signal.aborted) return;
-    for (const item of tickets) cacheResource(item);
+    if (started !== generation || signal.aborted) return false;
+    const byPurpose = new Map<string, ResourceTicket[]>();
+    for (const item of tickets) {
+      if (!item.ticket || item.expiresAt <= Date.now()) continue;
+      const purpose = resourcePurpose(item);
+      const matches = byPurpose.get(purpose) ?? [];
+      matches.push(item);
+      byPurpose.set(purpose, matches);
+    }
+    for (const request of batch) {
+      const key = resourceKey(request);
+      const purpose = resourcePurpose(request);
+      const item = byPurpose
+        .get(purpose)
+        ?.find((candidate) => !request.revision || candidate.revision === request.revision);
+      if (!item) {
+        const attempts = Math.min(5, (resourceMisses.get(key)?.attempts ?? 0) + 1);
+        resourceMisses.delete(key);
+        resourceMisses.set(key, {
+          attempts,
+          retryAt: Date.now() + Math.min(60_000, 5_000 * 2 ** (attempts - 1)),
+        });
+        while (resourceMisses.size > resourceLimit)
+          resourceMisses.delete(resourceMisses.keys().next().value as string);
+        continue;
+      }
+      resourceMisses.delete(key);
+      const resolvedKey = resourceKey(item);
+      const old = resources.get(resolvedKey);
+      changed ||= !old || old.ticket !== item.ticket || old.expiresAt <= Date.now();
+      cacheResource(item);
+      // The writer hashes an unversioned asset. Preserve that resolved identity without
+      // replacing a newer selection made while this authorization was in flight.
+      const selected = resourceDefaults.get(purpose);
+      if (!request.revision && (selected === undefined || selected === key)) {
+        resourceDefaults.delete(purpose);
+        resourceDefaults.set(purpose, resolvedKey);
+        while (resourceDefaults.size > resourceLimit)
+          resourceDefaults.delete(resourceDefaults.keys().next().value as string);
+      }
+    }
   }
+  return changed;
 }
 
 export async function refreshProjectResources(api: string): Promise<void> {
+  resourceMisses.clear();
   resetResourceFailures();
   scheduleResourceRefill(api);
   const started = generation;

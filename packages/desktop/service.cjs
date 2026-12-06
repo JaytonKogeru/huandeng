@@ -83,7 +83,7 @@ async function existingService(entryPath, readOnly) {
     }
     if (
       snapshot.desktopProtocol !== 2 ||
-      !['live-drawing', 'proposals', 'selection-leases'].every((value) =>
+      !['live-drawing', 'proposals', 'selection-leases', 'close-guard'].every((value) =>
         snapshot.capabilities?.includes(value),
       )
     )
@@ -241,4 +241,31 @@ async function readUiSession(service) {
   return capability;
 }
 
-module.exports = { startService, stopService, discoveryPath, runtimeRoot, readUiSession };
+async function controlServiceClose(service, action, leaseId) {
+  const record = await recordAt(service.url, service.entryPath, service.readOnly);
+  const response = await fetch(`${service.url}/__pptd/close-guard`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-huandeng-launcher': record.launcherToken,
+    },
+    body: JSON.stringify({ action, leaseId }),
+    signal: AbortSignal.timeout(15000),
+    redirect: 'error',
+  });
+  const result = await response.json();
+  if (!response.ok)
+    throw new Error(result.message || 'The document service could not confirm safe closing.');
+  if (result.epoch !== record.epoch)
+    throw new Error('The writer restarted while preparing to close. Try again.');
+  return result;
+}
+
+module.exports = {
+  startService,
+  stopService,
+  discoveryPath,
+  runtimeRoot,
+  readUiSession,
+  controlServiceClose,
+};

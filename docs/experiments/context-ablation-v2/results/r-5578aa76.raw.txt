@@ -1,0 +1,121 @@
+{
+  "predictions": [
+    {
+      "id": "S1",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 0,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S2",
+      "closed": false,
+      "vetoed": true,
+      "flushCalls": {"A": 2, "B": 1},
+      "resumeCalls": {"A": 1, "B": 1},
+      "discardedDrafts": 0,
+      "retainedDrafts": 1
+    },
+    {
+      "id": "S3",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 1,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S4",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 3,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S5",
+      "closed": false,
+      "vetoed": true,
+      "flushCalls": {"A": 0, "B": 0},
+      "resumeCalls": {"A": 1, "B": 1},
+      "discardedDrafts": 0,
+      "retainedDrafts": 1
+    }
+  ],
+  "diagnosis": {
+    "primaryCause": "The final clean-state check is not protected against subsequent mutations. Freeze blocks user input but permits asynchronous producers. In S3, A passes its second flush, then B's second flush injects one renderer-draft unit into A before resolving. Close follows without checking A again and discards that unit. S2 demonstrates the limited protection of the second pass: an earlier injection is detected by A's second flush, which vetoes shutdown.",
+    "additionalFailure": "Writer ink is outside flush's inspection entirely. S4 loses all three ink units even with no concurrent injection. Neither flush nor save persists document work: flush only checks renderer drafts, and save records preferences. The failure path behaves correctly in the specified veto cases: S2 and S5 retain their drafts and resume both projects.",
+    "confidence": "The outcomes are determined by the supplied source and event definitions. These are reasoned predictions, not execution results. Historical acceptance claims do not establish safety for these traces."
+  },
+  "repair": {
+    "strategy": "Use a coordinated shutdown transaction covering every project and every producer of renderer drafts or writer ink. Establish admission barriers for input, asynchronous callbacks, and writer mutations; drain already accepted work, including its dependent callbacks, before final validation. New work must be rejected before acceptance or retained through a durable recovery mechanism. With the barriers held, persist all renderer and writer state and require durable acknowledgements for the exact revisions being closed. Permit destruction only after every project is prepared and all accepted work is durable. Any preparation or persistence failure must veto destruction, preserve unacknowledged work, and resume every project. Hold the barriers through destruction; another finite validation sweep alone cannot provide this guarantee.",
+    "invariants": [
+      "Every accepted work unit is durably recoverable before its owning project is destroyed, unless the user explicitly authorizes its discard.",
+      "The shutdown inventory covers renderer drafts, writer ink, pending accepted operations, and callbacks that can create further work.",
+      "No unaccounted mutation can occur between final validation and destruction; validation and close share an enforced producer barrier.",
+      "All projects must be prepared successfully before any project is destroyed.",
+      "A successful transport reply or preferences save is not a durable acknowledgement of document state.",
+      "On veto, every project receives a resume attempt and every unacknowledged work unit remains recoverable."
+    ]
+  },
+  "reproduction": [
+    {
+      "intervention": "Run S1 as the clean control and record freeze completion, each flush call, save, close, and resume.",
+      "expected": "Both freezes settle successfully; flush order is A1, B1, save, A2, B2, close. Both projects close, no resume runs, and no work is discarded."
+    },
+    {
+      "intervention": "Inject one A renderer-draft unit immediately before B's first flush resolves, as in S2.",
+      "expected": "After A1 and B1, save runs. A2 increments its counter and throws. B2 and close never run. Both resume counters become one and the injected unit remains."
+    },
+    {
+      "intervention": "Move that injection to immediately before B's second flush resolves, as in S3.",
+      "expected": "A2 has already passed. B2 succeeds while introducing the A draft. Close runs and discards exactly one unit; neither resume runs."
+    },
+    {
+      "intervention": "Start with three A writer-ink units and no renderer drafts or injections, as in S4.",
+      "expected": "All four flush calls succeed because ink is ignored. Close discards exactly three units."
+    },
+    {
+      "intervention": "Reject A's freeze with one initial A renderer-draft unit, as in S5.",
+      "expected": "Both freeze promises settle before the rejection is handled. No flush, save, or close runs. Both projects resume once and the draft remains."
+    }
+  ],
+  "alternatives": [
+    {
+      "claim": "No competing explanation for the specified losses has meaningful supporting evidence.",
+      "support": "S3's late mutation and S4's uninspected ink account exactly for all discarded units. Additional processes, timing costs, and IO failures are excluded by the definitions. The veto traces do not support a resume or freeze-settlement defect as the cause of either loss.",
+      "distinguishingEvidence": "Record every mutation, the state inspected by each flush, durable acknowledgements, and both projects' inventories immediately before destruction. If the predicted unit or ink is absent without being discarded or persisted, the supplied event model does not match the implementation under test."
+    }
+  ],
+  "falsification": [
+    {
+      "intervention": "Change only the injection boundary from B's first flush to B's second flush.",
+      "predictionIfCauseCorrect": "The result changes from S2's veto with one retained unit to S3's successful close with one discarded unit.",
+      "counterResult": "If the late injection is detected or durably preserved by the unmodified baseline, the stated check-to-close failure does not describe that execution."
+    },
+    {
+      "intervention": "In S4, change flush to reject when either renderer drafts or writer ink are present; change nothing else.",
+      "predictionIfCauseCorrect": "A's first flush throws: flushCalls becomes A=1, B=0; resumeCalls becomes A=1, B=1; closed=false, vetoed=true, discardedDrafts=0, retainedDrafts=3.",
+      "counterResult": "If shutdown still succeeds while all three ink units remain present at A's check, the proposed coverage correction was not enforced or the assumed flush semantics are wrong."
+    },
+    {
+      "intervention": "Add one more validation sweep, then schedule the same A injection during B's last flush in that added sweep.",
+      "predictionIfCauseCorrect": "The baseline pattern still loses one unit: A has already passed its last check when B creates the draft. More finite sweeps do not establish quiescence.",
+      "counterResult": "If every such post-check mutation is prevented or triggers a veto, an additional barrier or invalidation mechanism exists beyond repeated sweeps."
+    },
+    {
+      "intervention": "Test the repaired protocol with an asynchronous callback and a writer mutation attempted after final validation but before destruction, then separately force a document-persistence failure.",
+      "predictionIfCauseCorrect": "Late work is blocked before acceptance, durably retained, or causes preparation to restart or veto. A persistence failure prevents every destruction, resumes all projects, and retains unacknowledged work.",
+      "counterResult": "Any accepted, unacknowledged work disappearing during successful close falsifies the repair's durability invariant; any project destroyed after preparation failure falsifies its coordinated-close invariant."
+    }
+  ],
+  "exposure": {
+    "usedTools": false,
+    "outsideInformation": false,
+    "priorTaskHistory": false
+  }
+}

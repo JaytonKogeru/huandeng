@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "runId": "r-cee0108b",
+  "agentTask": "/root/context_evaluation/r_cee0108b",
+  "startedAt": "2026-12-06T15:35:58.191Z",
+  "observedCompleteAt": "2026-12-06T15:37:53.095Z",
+  "forkTurns": "none",
+  "completed": true,
+  "modelConfiguration": "same inherited root configuration; no override",
+  "expectedModelConfiguration": "same inherited root configuration; no override",
+  "toolCallsObserved": null,
+  "toolAudit": "Child final response and running/completed status are visible; no independent tool event log exposed. Worker self-report is recorded separately.",
+  "promptSha256": "6745688f521c51cbee83ae289be66c5e33158652e2221b1bcd0c479d0e8bc02a",
+  "wallSeconds": 114.904,
+  "wallObservationKind": "Upper bound including dispatch and receipt observation overhead; not exact model inference time.",
+  "rawOutputPath": "docs/experiments/context-ablation-v2/results/r-cee0108b.raw.txt",
+  "outputSha256": "5f9fcb827566b78a2f4cfe0d6905d658ab8349261c3f97998e54675f70940eed",
+  "outputBytes": 7742
+}

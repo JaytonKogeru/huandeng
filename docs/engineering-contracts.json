@@ -15,7 +15,8 @@
       "checks": [
         "packages/core/src/app/components/pptd/paint-save-race.test.ts",
         "packages/core/src/app/components/pptd/audit-reliability.browser.test.ts",
-        "packages/core/src/app/components/pptd/paint-recovery.browser.test.ts"
+        "packages/core/src/app/components/pptd/paint-recovery.browser.test.ts",
+        "packages/core/src/pptd/raster-art-receipts.test.ts"
       ],
       "invariant": "Only the acknowledged artwork becomes clean; ambiguous retries retain request, bytes and base revision."
     },
@@ -24,14 +25,20 @@
       "source": "v0.28.0 E1",
       "checks": [
         "packages/desktop/audit-reliability.test.ts",
-        "scripts/verify-upgrade-workflows.mjs"
+        "scripts/verify-upgrade-workflows.mjs",
+        "packages/desktop/close-barrier.test.ts",
+        "packages/core/src/app/lib/pptd-close-tasks.test.ts",
+        "packages/core/src/pptd/static-server.test.ts"
       ],
-      "invariant": "Freeze every editor before prepare; validate again before destruction; resume every editor on veto."
+      "invariant": "Fence and drain draft producers through disposal; an earlier renderer acknowledgement cannot authorize destruction after a later mutation; resume all participants on veto."
     },
     {
       "id": "durable-drawing",
       "source": "v0.28.0 D1",
-      "checks": ["packages/core/src/pptd/live-drawing.test.ts"],
+      "checks": [
+        "packages/core/src/pptd/live-drawing.test.ts",
+        "packages/core/src/pptd/static-server.test.ts"
+      ],
       "invariant": "Keep recoverable strokes until durable acknowledgement; repeat finish does not apply twice."
     },
     {
@@ -104,6 +111,31 @@
       "source": "v0.28.0 checkpoint audit",
       "checks": ["packages/core/src/pptd/page-checkpoints.test.ts"],
       "invariant": "One damaged checkpoint cannot hide healthy siblings; invalid restoration remains a failure."
+    },
+    {
+      "id": "writer-discovery-generations",
+      "source": "v0.28.1 independent audit",
+      "checks": [
+        "packages/core/src/pptd/client-discovery.test.ts",
+        "packages/core/src/pptd/mcp-projects.test.ts"
+      ],
+      "invariant": "Retry transient authentication discovery failures within a finite budget; an obsolete rejected bind cannot clear a newer binding."
+    },
+    {
+      "id": "project-initialization-ownership",
+      "source": "v0.28.1 concurrent publication audit",
+      "checks": ["packages/core/src/pptd/project-initialize.test.ts"],
+      "invariant": "Rollback removes only entries owned by its creation attempt and preserves concurrent foreign content."
+    },
+    {
+      "id": "context-metadata-integrity",
+      "source": "v0.28.2 context audit",
+      "checks": [
+        "scripts/agent-context-contracts.test.mjs",
+        "scripts/agent-context-entry.test.mjs",
+        "scripts/context-ablation.test.mjs"
+      ],
+      "invariant": "Provisional claims stay optional; metadata and exact-byte evidence are validated; unknown exposure or exceeded evaluation budgets cannot be silently scored as a controlled run."
     }
   ],
   "provisional": [
@@ -116,10 +148,10 @@
     },
     {
       "id": "context-improves-maintenance",
-      "status": "untested",
+      "status": "provisional",
       "required": false,
       "question": "Which repository context improves independent fault finding and safe fixes?",
-      "nextEvidence": "Run the preregistered isolated evaluation; inventory bytes are not actual model exposure or quality evidence."
+      "nextEvidence": "v2 diagnostic pilot completed with a score ceiling and failed exposure/budget eligibility; run strict v1 controls and harder preregistered tasks before causal retention claims. See docs/CONTEXT-AUDIT-V0282.md."
     }
   ],
   "manualClassification": {
@@ -142,6 +174,67 @@
     ],
     "docs/engineering-contracts.json": ["mechanically-enforceable", "provisional-hypothesis"],
     "docs/RELEASE-V0281-RELIABILITY.md": ["evidence-rationale-history", "provisional-hypothesis"],
-    "docs/experiments/context-ablation-v1.json": ["provisional-hypothesis", "irreducible-judgment"]
+    "docs/experiments/context-ablation-v1.json": ["provisional-hypothesis", "irreducible-judgment"],
+    "WEBCHAT.md": ["irreducible-judgment", "evidence-rationale-history"],
+    "docs/BACKEND-DELIVERY.md": [
+      "mechanically-enforceable",
+      "evidence-rationale-history",
+      "irreducible-judgment"
+    ],
+    "packages/cli/template/AGENTS.md": [
+      "restates-code-or-configuration",
+      "mechanically-enforceable",
+      "irreducible-judgment"
+    ],
+    "docs/agent-context-review.json": ["evidence-rationale-history", "irreducible-judgment"],
+    "packages/core/src/pptd/editorial-guide.generated.json": [
+      "mechanically-enforceable",
+      "irreducible-judgment",
+      "restates-code-or-configuration",
+      "evidence-rationale-history"
+    ],
+    "packages/core/src/pptd/editorial-standard.json": [
+      "mechanically-enforceable",
+      "irreducible-judgment",
+      "evidence-rationale-history"
+    ],
+    "packages/core/src/pptd/project-initialize.cjs": [
+      "mechanically-enforceable",
+      "irreducible-judgment"
+    ],
+    "packages/core/src/pptd/agent-guide.ts": [
+      "mechanically-enforceable",
+      "irreducible-judgment",
+      "restates-code-or-configuration",
+      "evidence-rationale-history"
+    ],
+    "packages/core/src/pptd/mcp.ts": ["mechanically-enforceable", "irreducible-judgment"],
+    ".claude/skills/changelog-entry/SKILL.md": [
+      "restates-code-or-configuration",
+      "mechanically-enforceable",
+      "irreducible-judgment"
+    ],
+    "plugins/huandeng/skills/huandeng-story/SKILL.md": [
+      "restates-code-or-configuration",
+      "mechanically-enforceable",
+      "evidence-rationale-history",
+      "irreducible-judgment"
+    ],
+    "docs/CONTEXT-AUDIT-V0282.md": ["evidence-rationale-history", "provisional-hypothesis"],
+    "docs/experiments/context-ablation-v2/registration.json": [
+      "mechanically-enforceable",
+      "provisional-hypothesis",
+      "irreducible-judgment"
+    ]
+  },
+  "entryPointBudgetBytes": {
+    "WEBCHAT.md": 2000
+  },
+  "mixedSourceContext": {
+    "packages/core/src/pptd/editorial-guide.generated.json": "Generated editorial prose plus version/source-hash metadata; whole JSON file bytes, not measured model exposure.",
+    "packages/core/src/pptd/editorial-standard.json": "Canonical editorial rule registry, authoring rationale and machine-readable configuration; whole file includes data and judgment.",
+    "packages/core/src/pptd/project-initialize.cjs": "Embedded new-project AGENTS.md template and project-creation implementation; whole source bytes include executable code.",
+    "packages/core/src/pptd/agent-guide.ts": "Runtime Story and operations guide strings plus resource registration code; whole source bytes include executable code.",
+    "packages/core/src/pptd/mcp.ts": "Actual MCP tool descriptions, parameter schemas and dispatch implementation; whole source bytes include executable code."
   }
 }

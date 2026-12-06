@@ -248,7 +248,7 @@ export function PptdInspector({
       <div
         role="tablist"
         aria-label={t('Inspector views')}
-        className="flex shrink-0 flex-wrap gap-1 border-b border-border px-1.5 py-1"
+        className="grid shrink-0 grid-cols-5 gap-0.5 border-b border-border px-1.5 py-1"
       >
         {tabs.map((item, index) => (
           <button
@@ -260,8 +260,10 @@ export function PptdInspector({
             aria-selected={activeTab === item.id}
             tabIndex={activeTab === item.id ? 0 : -1}
             data-hd-inspector-tab={item.id}
+            aria-label={t(item.label)}
+            title={t(item.label)}
             className={cn(
-              'flex-[1_0_auto] whitespace-nowrap rounded px-1.5 py-2 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'min-w-0 truncate rounded px-0.5 py-2 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring',
               activeTab === item.id
                 ? 'bg-muted font-medium text-foreground'
                 : 'text-muted-foreground hover:bg-muted/60',
@@ -284,7 +286,9 @@ export function PptdInspector({
               document.getElementById(`${prefix}-${tabs[next].id}-tab`)?.focus();
             }}
           >
-            {t(item.label)}
+            <span data-hd-capsule-label className="block min-w-0 truncate">
+              {t(item.label)}
+            </span>
           </button>
         ))}
       </div>

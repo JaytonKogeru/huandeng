@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validateContextContract } from './agent-context-contracts.mjs';
 import { contextPath, indexedContextModes, readContextEntry } from './agent-context-entry.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -11,20 +12,14 @@ const output = 'docs/agent-context-inventory.json';
 const contract = JSON.parse(
   await fs.readFile(path.join(root, 'docs/engineering-contracts.json'), 'utf8'),
 );
-assert.equal(contract.schemaVersion, 1);
-const categories = new Set(contract.categories);
-assert.equal(categories.size, 5);
-for (const item of contract.provisional) {
-  assert.equal(item.required, false, 'A provisional explanation cannot be a mandatory assumption.');
-  assert.ok(['unmeasured', 'untested', 'provisional', 'refuted'].includes(item.status));
+validateContextContract(contract, root);
+for (const [relative, budget] of Object.entries(contract.entryPointBudgetBytes ?? {})) {
+  const bytes = await fs.readFile(contextPath(root, relative));
+  assert.ok(bytes.length <= budget, 'Context entry point exceeds its loading budget: ' + relative);
 }
-const ids = new Set();
+const categories = new Set(contract.categories);
 for (const item of contract.contracts) {
-  assert.ok(item.id && !ids.has(item.id), 'Contract IDs must be unique.');
-  ids.add(item.id);
-  assert.ok(item.invariant && item.source && item.checks.length);
   for (const check of item.checks) {
-    assert.ok(!path.isAbsolute(check) && !check.split('/').includes('..'));
     assert.ok(
       (await fs.stat(contextPath(root, check))).isFile(),
       'Missing executable check: ' + check,
@@ -61,7 +56,7 @@ const documentation = [...new Set([...repositoryFiles, ...manualPaths])]
         (indexedModes.get(file) === '120000' &&
           /(^|\/)(skills|rules|instructions|protocols)(\/|$)/i.test(file)) ||
         /\.(md|mdx|mdc|markdown|rst|txt|adoc)$/i.test(file) ||
-        /(^|\/)(docs|notes|research|protocols|rules|skills|instructions)\/.*\.(json|ya?ml|toml)$/i.test(
+        /(^|\/)(docs|notes|research|protocols|rules|skills|instructions)\/.*\.(jsonl?|ya?ml|toml)$/i.test(
           file,
         ) ||
         /(^|\/)(AGENTS|CLAUDE|GEMINI|WEBCHAT|SKILL|rules|instructions|protocol)(?:[-.][^/]*)?\.(json|ya?ml|toml)$/i.test(
@@ -120,6 +115,12 @@ for (const relative of candidates) {
     type,
     ...(type === 'symlink' ? { target } : {}),
     bytes: bytes.length,
+    ...(contract.mixedSourceContext?.[relative]
+      ? {
+          byteScope: 'whole-mixed-source-file',
+          contentScope: contract.mixedSourceContext[relative],
+        }
+      : {}),
     sha256: createHash('sha256').update(bytes).digest('hex'),
     classification: {
       status: manual
@@ -140,6 +141,17 @@ const document = {
   interpretation:
     'File byte sizes and hashes describe their exact contents without newline normalization. Symlink bytes and hashes describe the link target path, identically for native links and Git symlink placeholders; targets are not followed or counted again. Link type/target and entryPoint are repository metadata, not measured loading or agent exposure. Keyword categories do not prove semantic redundancy, enforceability or scientific validity. No automatic deletion is authorized.',
   files: files.length,
+  classificationCoverage: {
+    reviewedAtFileLevel: files.filter(
+      (file) => file.classification.status === 'reviewed-at-file-level',
+    ).length,
+    provisionalKeywordIndex: files.filter(
+      (file) => file.classification.status === 'provisional-keyword-index',
+    ).length,
+    linkReferences: files.filter((file) => file.classification.status === 'link-reference').length,
+    sectionDecisions: 'docs/agent-context-review.json',
+    completeManualSemanticAudit: false,
+  },
   bytes: files.reduce((sum, file) => sum + file.bytes, 0),
   entries: files,
 };

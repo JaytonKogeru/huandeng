@@ -87,7 +87,11 @@ export interface HuandengDesktop {
     capabilities?: string[];
   }>;
   onContextChanged(callback: () => void): () => void;
-  onBeforeLeave(callback: () => Promise<void> | Promise<DesktopLeaveData>): () => void;
+  onBeforeLeave(
+    callback: (request: { phase: 'flush' | 'seal' }) => Promise<void> | Promise<DesktopLeaveData>,
+  ): () => void;
+  onClosingChanged?(callback: (closing: boolean) => void): () => void;
+  reportCloseState?(value: { generation: number; dirty: boolean }): void;
   onEditCommand?(callback: (command: DesktopEditCommand) => void): () => void;
   editNative?(command: DesktopEditCommand): Promise<void>;
   writeRichClipboard?(value: {

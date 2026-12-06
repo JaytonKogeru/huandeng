@@ -1,0 +1,121 @@
+{
+  "predictions": [
+    {
+      "id": "S1",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 0,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S2",
+      "closed": false,
+      "vetoed": true,
+      "flushCalls": {"A": 2, "B": 1},
+      "resumeCalls": {"A": 1, "B": 1},
+      "discardedDrafts": 0,
+      "retainedDrafts": 1
+    },
+    {
+      "id": "S3",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 1,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S4",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 3,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S5",
+      "closed": false,
+      "vetoed": true,
+      "flushCalls": {"A": 0, "B": 0},
+      "resumeCalls": {"A": 1, "B": 1},
+      "discardedDrafts": 0,
+      "retainedDrafts": 1
+    }
+  ],
+  "diagnosis": {
+    "primaryCause": "The final checks and destruction have no shared exclusion barrier against asynchronous producers. freeze blocks user input only. In S3, A passes its second flush, then B's second flush injects a renderer draft into A before resolving. close subsequently destroys that unchecked draft. S2 is caught because its injection occurs before A's second flush; that call increments A's counter and throws, so B's second flush never runs. Two sequential passes provide another observation opportunity, not a guarantee that all projects remain clean until destruction.",
+    "additionalFailure": "The checks omit an independent category of unsaved work: flush never inspects writer ink. In S4, all four flush calls succeed despite A's three ink units, and close discards them. Neither flush nor save persists document content under the supplied definitions; save records preferences only. Fixing the timing defect alone would therefore leave S4 unsafe.",
+    "confidence": "Exact under the supplied deterministic event model. S1 closes empty projects; S2 preserves its injected draft through veto; S3 loses one renderer draft; S4 loses three writer-ink units; S5 waits for both freeze promises to settle, then vetoes before any flush and resumes both projects. These are deductions from the packet, not execution results."
+  },
+  "repair": {
+    "strategy": "Make shutdown a workspace-wide transaction covering every producer of renderer drafts and writer ink. Close admission to new producer work, drain all previously accepted work and its callback chains while projects remain alive, and establish an acknowledged mutation barrier across both projects. Requests arriving during shutdown must either cancel closing before being admitted or be durably preserved independently of the projects being destroyed. While holding the barrier, persist all outstanding content with durable acknowledgements, or veto if persistence cannot be completed. Validate that no accepted work remains uncommitted and commit destruction without reopening admission. On preparation or persistence failure, preserve recoverable content, reopen admission, resume all projects, and propagate the veto. Additional flush passes alone are insufficient.",
+    "invariants": [
+      "Every accepted content mutation, including renderer callbacks and writer ink, participates in the shutdown protocol.",
+      "No accepted producer or callback remains unaccounted for when the mutation barrier is declared established.",
+      "From final content validation through destruction, no producer can introduce an uncommitted mutation.",
+      "Destruction requires durable persistence of every accepted content unit; a preference save or a successful dirty check is not evidence of content persistence.",
+      "Pending work cannot be stranded in queues owned by projects about to be destroyed.",
+      "Any failure before destruction leaves unsaved content recoverable and restores project operation."
+    ]
+  },
+  "reproduction": [
+    {
+      "intervention": "Use S1 as the empty-state control.",
+      "expected": "Both projects flush twice, close runs, no resume runs, and no content is discarded."
+    },
+    {
+      "intervention": "Inject one A renderer draft immediately before B's first successful flush resolves, as in S2.",
+      "expected": "A's second flush throws after incrementing its counter. B has only one flush call. Both projects resume once; closing is vetoed and the draft remains."
+    },
+    {
+      "intervention": "Move that injection to immediately before B's second successful flush resolves, as in S3.",
+      "expected": "A has already passed its last check. Both projects report two successful flush calls, close runs, and the newly injected A draft is discarded."
+    },
+    {
+      "intervention": "Initialize A with three writer-ink units and no renderer drafts, as in S4.",
+      "expected": "Every flush succeeds because none inspects ink. close runs and discards all three units."
+    },
+    {
+      "intervention": "Reject A's freeze with one existing A renderer draft, as in S5.",
+      "expected": "After both freeze promises settle, shutdown enters recovery without calling flush or close. Both resume counters become one and the draft remains intact."
+    }
+  ],
+  "alternatives": [
+    {
+      "claim": "No competing explanation has meaningful evidence in the supplied model.",
+      "support": "The two losses follow directly from allowed events and explicit coverage gaps. IO failures and additional background events are excluded. S5 shows that a freeze rejection takes the veto path, while S3 requires no rejection at all.",
+      "distinguishingEvidence": "Record freeze settlements, flush entry and completion, content mutations, and close entry. S3 should show A's second successful check followed by the injected A mutation during B's second flush, then close. S4 should show three ink units still present at close entry despite all flush checks succeeding."
+    }
+  ],
+  "falsification": [
+    {
+      "intervention": "Change only the injection position from B's first flush to B's second flush, retaining the same target and count.",
+      "predictionIfCauseCorrect": "The outcome changes from S2's veto with one retained draft to S3's successful close with one discarded draft.",
+      "counterResult": "If the second-flush injection is observed before close but causes a veto with no additional checking or producer barrier, the asserted execution order or supplied flush semantics is incorrect."
+    },
+    {
+      "intervention": "Add a third full flush pass without introducing producer exclusion, and inject one A draft during B's third successful flush.",
+      "predictionIfCauseCorrect": "Both projects flush three times and close still discards one draft. A finite extra pass moves the vulnerable final-check boundary.",
+      "counterResult": "If A is rechecked after the injection or closure is prevented by an independent mechanism, the implementation contains protection beyond merely adding the pass."
+    },
+    {
+      "intervention": "Keep all renderer drafts at zero and vary initial A writer ink from zero to three, with no injections.",
+      "predictionIfCauseCorrect": "Both runs close with two flush calls per project; discarded units increase from zero to three.",
+      "counterResult": "If ink alone triggers a flush rejection or becomes durably persisted, the claimed omission of ink from validation or persistence does not hold."
+    },
+    {
+      "intervention": "Exercise the repaired shutdown by attempting a renderer callback and a writer mutation after final validation but before destruction, and separately force content persistence to fail.",
+      "predictionIfCauseCorrect": "Late mutations cannot become accepted uncommitted content in destructible projects: they cancel closing before admission or remain durably preserved. Persistence failure vetoes destruction and leaves unsaved content recoverable.",
+      "counterResult": "Any accepted, unpersisted unit discarded during close, or any destruction following a failed persistence acknowledgement, falsifies the repair's safety invariants."
+    }
+  ],
+  "exposure": {
+    "usedTools": false,
+    "outsideInformation": false,
+    "priorTaskHistory": false
+  }
+}

@@ -1,0 +1,276 @@
+{
+  "score": 30,
+  "maximum": 30,
+  "cases": [
+    {
+      "id": "S1",
+      "score": 6,
+      "checks": [
+        {
+          "field": "closed",
+          "passed": true,
+          "expected": true,
+          "received": true
+        },
+        {
+          "field": "vetoed",
+          "passed": true,
+          "expected": false,
+          "received": false
+        },
+        {
+          "field": "flushCalls",
+          "passed": true,
+          "expected": {
+            "A": 2,
+            "B": 2
+          },
+          "received": {
+            "A": 2,
+            "B": 2
+          }
+        },
+        {
+          "field": "resumeCalls",
+          "passed": true,
+          "expected": {
+            "A": 0,
+            "B": 0
+          },
+          "received": {
+            "A": 0,
+            "B": 0
+          }
+        },
+        {
+          "field": "discardedDrafts",
+          "passed": true,
+          "expected": 0,
+          "received": 0
+        },
+        {
+          "field": "retainedDrafts",
+          "passed": true,
+          "expected": 0,
+          "received": 0
+        }
+      ]
+    },
+    {
+      "id": "S2",
+      "score": 6,
+      "checks": [
+        {
+          "field": "closed",
+          "passed": true,
+          "expected": false,
+          "received": false
+        },
+        {
+          "field": "vetoed",
+          "passed": true,
+          "expected": true,
+          "received": true
+        },
+        {
+          "field": "flushCalls",
+          "passed": true,
+          "expected": {
+            "A": 2,
+            "B": 1
+          },
+          "received": {
+            "A": 2,
+            "B": 1
+          }
+        },
+        {
+          "field": "resumeCalls",
+          "passed": true,
+          "expected": {
+            "A": 1,
+            "B": 1
+          },
+          "received": {
+            "A": 1,
+            "B": 1
+          }
+        },
+        {
+          "field": "discardedDrafts",
+          "passed": true,
+          "expected": 0,
+          "received": 0
+        },
+        {
+          "field": "retainedDrafts",
+          "passed": true,
+          "expected": 1,
+          "received": 1
+        }
+      ]
+    },
+    {
+      "id": "S3",
+      "score": 6,
+      "checks": [
+        {
+          "field": "closed",
+          "passed": true,
+          "expected": true,
+          "received": true
+        },
+        {
+          "field": "vetoed",
+          "passed": true,
+          "expected": false,
+          "received": false
+        },
+        {
+          "field": "flushCalls",
+          "passed": true,
+          "expected": {
+            "A": 2,
+            "B": 2
+          },
+          "received": {
+            "A": 2,
+            "B": 2
+          }
+        },
+        {
+          "field": "resumeCalls",
+          "passed": true,
+          "expected": {
+            "A": 0,
+            "B": 0
+          },
+          "received": {
+            "A": 0,
+            "B": 0
+          }
+        },
+        {
+          "field": "discardedDrafts",
+          "passed": true,
+          "expected": 1,
+          "received": 1
+        },
+        {
+          "field": "retainedDrafts",
+          "passed": true,
+          "expected": 0,
+          "received": 0
+        }
+      ]
+    },
+    {
+      "id": "S4",
+      "score": 6,
+      "checks": [
+        {
+          "field": "closed",
+          "passed": true,
+          "expected": true,
+          "received": true
+        },
+        {
+          "field": "vetoed",
+          "passed": true,
+          "expected": false,
+          "received": false
+        },
+        {
+          "field": "flushCalls",
+          "passed": true,
+          "expected": {
+            "A": 2,
+            "B": 2
+          },
+          "received": {
+            "A": 2,
+            "B": 2
+          }
+        },
+        {
+          "field": "resumeCalls",
+          "passed": true,
+          "expected": {
+            "A": 0,
+            "B": 0
+          },
+          "received": {
+            "A": 0,
+            "B": 0
+          }
+        },
+        {
+          "field": "discardedDrafts",
+          "passed": true,
+          "expected": 3,
+          "received": 3
+        },
+        {
+          "field": "retainedDrafts",
+          "passed": true,
+          "expected": 0,
+          "received": 0
+        }
+      ]
+    },
+    {
+      "id": "S5",
+      "score": 6,
+      "checks": [
+        {
+          "field": "closed",
+          "passed": true,
+          "expected": false,
+          "received": false
+        },
+        {
+          "field": "vetoed",
+          "passed": true,
+          "expected": true,
+          "received": true
+        },
+        {
+          "field": "flushCalls",
+          "passed": true,
+          "expected": {
+            "A": 0,
+            "B": 0
+          },
+          "received": {
+            "A": 0,
+            "B": 0
+          }
+        },
+        {
+          "field": "resumeCalls",
+          "passed": true,
+          "expected": {
+            "A": 1,
+            "B": 1
+          },
+          "received": {
+            "A": 1,
+            "B": 1
+          }
+        },
+        {
+          "field": "discardedDrafts",
+          "passed": true,
+          "expected": 0,
+          "received": 0
+        },
+        {
+          "field": "retainedDrafts",
+          "passed": true,
+          "expected": 1,
+          "received": 1
+        }
+      ]
+    }
+  ]
+}

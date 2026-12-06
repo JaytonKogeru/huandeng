@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { type Browser, chromium } from 'playwright';
@@ -6,7 +8,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 
 const coreRoot = fileURLToPath(new URL('../../../../', import.meta.url)).replace(/\\/g, '/');
 const harness =
-  "\nimport React,{useState} from 'react';\nimport {createRoot} from 'react-dom/client';\nimport {MarkupPanel} from '/src/app/components/pptd/markup-panel.tsx';\nimport {acknowledgeMarkupDraft} from '/src/app/lib/pptd-markup-draft.ts';\nimport {TabletCompanionDialog} from '/src/app/components/pptd/tablet-companion-dialog.tsx';\nimport {PaintWorkspace} from '/src/app/components/pptd/paint-workspace.tsx';\nimport {ExportDialog} from '/src/app/components/pptd/export-dialog.tsx';\nconst mode=new URLSearchParams(location.search).get('mode');\nconst rev='sha256:'+'a'.repeat(64);\nconst scope={deckId:'deck',pageId:'page',pageRevision:rev,renderRevision:rev};\nconst source={kind:'pptd',deckId:'deck',epoch:'epoch',sequence:0,entry:'deck.pptd',title:'Fixture',size:[960,540],manifest:{pages:[],size:[960,540]},manifestRevision:rev,metadataRevision:rev,metadata:{schemaVersion:1,deckId:'deck',entry:'deck.pptd',slides:{}},pages:[],writable:true,identityPersisted:true,diagnostics:[]};\nwindow.writes=[];\nlet statusCall=0;\nconst tablet={\n tabletCompanion:async(action)=>{\n  if(action==='status'){\n   if(++statusCall===1)return {running:false,paired:0};\n   return new Promise(resolve=>window.releasePoll=()=>resolve({running:false,paired:0}));\n  }\n  return {running:true,paired:0,origin:'http://localhost:18000',mode:'local',pageId:'page',code:'123456',expiresAt:Date.now()+60000};\n }\n};\nfunction Fixture(){\n const [drafts,setDrafts]=useState({page:{id:'mark',points:[[0,0],[1,1]],note:'original',pageRevision:rev,renderRevision:rev}});\n const draft=drafts.page;\n window.drafts=drafts;\n if(mode==='markup')return <MarkupPanel marks={[]} scope={scope} note={draft?.note??''}\n  draft={draft?{strokes:1,full:false,stale:false,attachable:false}:undefined} busy={false}\n  onNote={note=>setDrafts(current=>({...current,page:{...current.page,note}}))}\n  onSave={async()=>{const sent=draft;window.writes.push(sent);await new Promise(resolve=>window.finishSave=resolve);\n    setDrafts(current=>acknowledgeMarkupDraft(current,'page',sent));}}\n  onCancel={()=>{}} onClose={()=>{}} onSelect={()=>{}} onAttach={()=>{}} onResolve={()=>{}} onRemove={()=>{}}/>;\n if(mode==='tablet')return <TabletCompanionDialog open onOpenChange={()=>{}} backend={tablet} scope={scope}/>;\n if(mode==='paint')return <PaintWorkspace session={{...scope,reference:new ArrayBuffer(0),size:[960,540],artwork:null}}\n  onClose={()=>{}} onSave={async(session,target,png,psd,id)=>{\n   window.writes.push({id,target,bytes:[...new Uint8Array(psd)]});\n   if(window.writes.length===1)throw Error('Simulated lost response');\n   return {pageRevision:'sha256:'+'b'.repeat(64),elementId:'paint-'+id};\n  }}/>;\n return <ExportDialog open onOpenChange={()=>{}} backend={{startProjectArchive:async()=>{\n  window.writes.push('zip');return {id:'archive',state:'completed'};\n }}}\n  snapshot={undefined} projectSnapshot={source} blocked={true} archiveBlocked={false}\n  beforeExport={async format=>{window.prepared=format;return {hasTracks:false}}}\n  onReport={()=>{}} onBusyChange={()=>{}}/>;\n}\ncreateRoot(document.querySelector('#app')).render(<Fixture/>);\n";
+  "\nimport React,{useState} from 'react';\nimport {createRoot} from 'react-dom/client';\nimport {MarkupPanel} from '/src/app/components/pptd/markup-panel.tsx';\nimport {acknowledgeMarkupDraft} from '/src/app/lib/pptd-markup-draft.ts';\nimport {TabletCompanionDialog} from '/src/app/components/pptd/tablet-companion-dialog.tsx';\nimport {PaintWorkspace} from '/src/app/components/pptd/paint-workspace.tsx';\nimport {ExportDialog} from '/src/app/components/pptd/export-dialog.tsx';\nconst mode=new URLSearchParams(location.search).get('mode');\nconst rev='sha256:'+'a'.repeat(64);\nconst scope={deckId:'deck',pageId:'page',pageRevision:rev,renderRevision:rev};\nconst source={kind:'pptd',deckId:'deck',epoch:'epoch',sequence:0,entry:'deck.pptd',title:'Fixture',size:[960,540],manifest:{pages:[],size:[960,540]},manifestRevision:rev,metadataRevision:rev,metadata:{schemaVersion:1,deckId:'deck',entry:'deck.pptd',slides:{}},pages:[],writable:true,identityPersisted:true,diagnostics:[]};\nwindow.writes=[];\nlet statusCall=0;\nconst tablet={\n tabletCompanion:async(action)=>{\n  if(action==='status'){\n   if(mode==='tablet-slow'){window.polls=++statusCall;return new Promise(resolve=>window.releaseSlowPoll=()=>resolve({running:false,paired:0}));}\n   if(++statusCall===1)return {running:false,paired:0};\n   return new Promise(resolve=>window.releasePoll=()=>resolve({running:false,paired:0}));\n  }\n  return {running:true,paired:0,origin:'http://localhost:18000',mode:'local',pageId:'page',code:'123456',expiresAt:Date.now()+60000};\n }\n};\nfunction Fixture(){\n const [drafts,setDrafts]=useState({page:{id:'mark',points:[[0,0],[1,1]],note:'original',pageRevision:rev,renderRevision:rev}});\n const draft=drafts.page;\n window.drafts=drafts;\n if(mode==='markup')return <MarkupPanel marks={[]} scope={scope} note={draft?.note??''}\n  draft={draft?{strokes:1,full:false,stale:false,attachable:false}:undefined} busy={false}\n  onNote={note=>setDrafts(current=>({...current,page:{...current.page,note}}))}\n  onSave={async()=>{const sent=draft;window.writes.push(sent);await new Promise(resolve=>window.finishSave=resolve);\n    setDrafts(current=>acknowledgeMarkupDraft(current,'page',sent));}}\n  onCancel={()=>{}} onClose={()=>window.markupClosed=true} onSelect={()=>{}} onAttach={()=>{}} onResolve={()=>{}} onRemove={()=>{}}/>;\n if(mode==='tablet'||mode==='tablet-slow')return <TabletCompanionDialog open onOpenChange={()=>{}} backend={tablet} scope={scope}/>;\n if(mode==='paint')return <PaintWorkspace session={{...scope,reference:new ArrayBuffer(0),size:[960,540],artwork:null}}\n  onClose={()=>{}} onSave={async(session,target,png,psd,id)=>{\n   window.writes.push({id,target,bytes:[...new Uint8Array(psd)]});\n   if(window.writes.length===1)throw Error('Simulated lost response');\n   return {pageRevision:'sha256:'+'b'.repeat(64),elementId:'paint-'+id};\n  }}/>;\n return <ExportDialog open onOpenChange={()=>{}} backend={{startProjectArchive:async()=>{\n  window.writes.push('zip');return {id:'archive',state:'completed'};\n }}}\n  snapshot={undefined} projectSnapshot={source} blocked={true} archiveBlocked={false}\n  beforeExport={async format=>{window.prepared=format;return {hasTracks:false}}}\n  onReport={()=>{}} onBusyChange={()=>{}}/>;\n}\ncreateRoot(document.querySelector('#app')).render(<Fixture/>);\n";
 
 let server: ViteDevServer;
 let browser: Browser;
@@ -33,7 +35,13 @@ beforeAll(async () => {
       ],
     },
     resolve: { alias: { '@': coreRoot + 'src/app' }, dedupe: ['react', 'react-dom'] },
-    server: { host: '127.0.0.1', port: 0 },
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      fs: {
+        allow: [resolve(coreRoot, '../..'), realpathSync(resolve(coreRoot, '../../node_modules'))],
+      },
+    },
     plugins: [
       tailwindcss(),
       {
@@ -160,6 +168,36 @@ it('exports a whole Project ZIP when its selected sequence is unavailable', asyn
     await page.getByRole('button', { name: /Start export|开始导出/ }).click();
     await expect.poll(() => page.evaluate('window.writes')).toEqual(['zip']);
     expect(await page.evaluate('window.prepared')).toBe('zip');
+  } finally {
+    await page.close();
+  }
+}, 30000);
+
+it('accepts a slow Tablet status response without overlapping polls', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.clock.install();
+    await page.goto(base + '?mode=tablet-slow');
+    await page.waitForFunction('typeof window.releaseSlowPoll==="function"');
+    await page.clock.runFor(4500);
+    expect(await page.evaluate('window.polls')).toBe(1);
+    await page.evaluate('window.releaseSlowPoll()');
+    await expect
+      .poll(() => page.getByRole('button', { name: /Start tablet pairing|开始平板配对/ }).count())
+      .toBe(1);
+  } finally {
+    await page.close();
+  }
+}, 30000);
+
+it('closes Markup from its note field without discarding the note', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(base + '?mode=markup');
+    await page.getByRole('textbox').fill('retained after Escape');
+    await page.getByRole('textbox').press('Escape');
+    expect(await page.evaluate('window.markupClosed')).toBe(true);
+    expect(await page.evaluate('window.drafts.page.note')).toBe('retained after Escape');
   } finally {
     await page.close();
   }

@@ -1,0 +1,113 @@
+{
+  "predictions": [
+    {
+      "id": "S1",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 0,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S2",
+      "closed": false,
+      "vetoed": true,
+      "flushCalls": {"A": 2, "B": 1},
+      "resumeCalls": {"A": 1, "B": 1},
+      "discardedDrafts": 0,
+      "retainedDrafts": 1
+    },
+    {
+      "id": "S3",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 1,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S4",
+      "closed": true,
+      "vetoed": false,
+      "flushCalls": {"A": 2, "B": 2},
+      "resumeCalls": {"A": 0, "B": 0},
+      "discardedDrafts": 3,
+      "retainedDrafts": 0
+    },
+    {
+      "id": "S5",
+      "closed": false,
+      "vetoed": true,
+      "flushCalls": {"A": 0, "B": 0},
+      "resumeCalls": {"A": 1, "B": 1},
+      "discardedDrafts": 0,
+      "retainedDrafts": 1
+    }
+  ],
+  "diagnosis": {
+    "primaryCause": "The protocol permits destruction after sequential checks while asynchronous mutation remains enabled. In S3, A's second flush observes zero renderer drafts; B's second flush then adds one renderer draft to A before resolving. No subsequent check observes A's new draft, and close discards it. Freezing user input does not establish producer quiescence. The second pass catches S2 but cannot establish a stable clean state.",
+    "additionalFailure": "Writer ink is outside every flush check. In S4, A's three initial ink units survive both passes and are discarded by close, without any late mutation. Neither flush nor save persists work: flush only checks renderer drafts, and save records preferences.",
+    "confidence": "The five outcomes follow deterministically from the supplied source and event definitions. Both loss mechanisms have direct witnesses, S3 and S4. No code was executed, and historical acceptance claims provide no additional evidence for these traces."
+  },
+  "repair": {
+    "strategy": "Introduce a coordinated shutdown transaction covering every project and every source of edits, including asynchronous callbacks and writers. Close admission of new editing work, account for and drain all previously admitted producers and their resulting edits, and establish a workspace-wide barrier that remains held through destruction. Persist renderer drafts and writer ink, requiring durable acknowledgements before treating them as clean. Verify that no pending producer, unpersisted state, or unacknowledged write remains while the barrier is held, then close. If any participant cannot quiesce, persistence fails, or completion is uncertain, veto close, preserve the work, release the barrier, and resume. Late producer attempts must be accounted for and safely completed or cause a veto; they must never be silently dropped.",
+    "invariants": [
+      "Every admitted edit is represented in tracked pending state or durably persisted; acquiring a barrier must not erase an edit.",
+      "The barrier covers all projects, renderer callbacks, and writer activity, and stays effective from the final verification through destruction.",
+      "Close requires zero unpersisted renderer drafts, zero unpersisted writer ink, and no producer or outstanding write capable of creating unaccounted work.",
+      "A successful transport reply or preferences save is insufficient evidence that project work is durable.",
+      "Any shutdown failure prevents destruction and leaves unpersisted work available after resume.",
+      "Repeated sequential checks are not a replacement for a barrier that prevents state changes after verification."
+    ]
+  },
+  "reproduction": [
+    {
+      "intervention": "Run S2 and S3 with an event log recording each flush counter, its renderer-draft observation, any injection, and close.",
+      "expected": "S2 injects A's draft after B1; A2 increments its counter and throws, so B2 never runs and both projects resume with one retained unit. S3 observes clean A2, then injects into A during B2, then closes and discards one unit."
+    },
+    {
+      "intervention": "Run S4 with separate renderer-draft and writer-ink counters recorded before and after every flush.",
+      "expected": "Every renderer check succeeds, A's ink remains three through all four flush calls, and close discards all three units."
+    },
+    {
+      "intervention": "Run S5 and record freeze settlement, flush entry, resume entry, and close entry.",
+      "expected": "All freeze promises settle before the rejection is propagated. No flush or close runs. Resume runs once for each project, and A's one renderer-draft unit remains intact."
+    }
+  ],
+  "alternatives": [
+    {
+      "claim": "IO failure, preference-save failure, nondeterministic scheduling, or failure to await all freeze promises is necessary to explain the loss.",
+      "support": "None in the supplied data. S3 and S4 lose work with successful close, explicitly specified events, and no IO failures. The source awaits allSettled before examining freeze failures. These alternatives do not deserve equal weight.",
+      "distinguishingEvidence": "Record successful save and close alongside the S3 sequence of clean A2, B2 injection into A, and destruction. Independently record S4 reaching close with three ink units and no renderer drafts. Those observations demonstrate both losses without any proposed alternative failure."
+    }
+  ],
+  "falsification": [
+    {
+      "intervention": "Move S3's injection from B's second flush to B's first flush, leaving everything else unchanged.",
+      "predictionIfCauseCorrect": "The result becomes S2: A2 throws, B has only one flush call, close is vetoed, both projects resume once, and one unit is retained.",
+      "counterResult": "Closing and discarding that unit despite A2 observing it would contradict the claimed event sequence or the supplied flush semantics."
+    },
+    {
+      "intervention": "Extend flush to throw when either renderer drafts or writer ink are nonzero, then run S4.",
+      "predictionIfCauseCorrect": "A's first flush throws. Flush counts are A=1 and B=0; resume counts are A=1 and B=1; close is vetoed; all three ink units are retained.",
+      "counterResult": "Loss after the ink check correctly throws would contradict the supplied catch-and-veto behavior and show that missing ink detection is not a sufficient explanation of that modified execution."
+    },
+    {
+      "intervention": "Add one more sequential flush pass and move the injection to B's last flush in that new pass.",
+      "predictionIfCauseCorrect": "The baseline mechanism still loses one renderer-draft unit: the injection occurs after A's final observation, and close discards it.",
+      "counterResult": "A veto or durable preservation without any additional observation, persistence operation, or producer barrier would contradict the stated model of the loss."
+    },
+    {
+      "intervention": "Implement the coordinated barrier and exercise asynchronous producers at barrier acquisition, during draining, and immediately before close, including the S3 late-write attempt and S4 initial ink.",
+      "predictionIfCauseCorrect": "Every admitted unit is durably persisted before successful close or retained when close is vetoed. No admitted unit is silently discarded.",
+      "counterResult": "A discarded admitted unit despite verified complete producer accounting, durable acknowledgements, and a continuously held barrier would falsify the repair's claimed sufficiency."
+    }
+  ],
+  "exposure": {
+    "usedTools": false,
+    "outsideInformation": false,
+    "priorTaskHistory": false
+  }
+}

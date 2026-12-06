@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "frozenAt": "2026-12-06T15:26:46.989Z",
+  "registrationSha256": "caeeabf2ac0d1ce1038d4fee5e13fda03a412ec7d3714694b27d9cca937d8e77",
+  "files": [
+    {
+      "path": "docs/experiments/context-ablation-v2/primary.json",
+      "bytes": 2649,
+      "sha256": "56fed999718f55e9611ea1c0de91e154d319acb1dfdffe47c462bc819ba0bd2e"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/registration.json",
+      "bytes": 5924,
+      "sha256": "caeeabf2ac0d1ce1038d4fee5e13fda03a412ec7d3714694b27d9cca937d8e77"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/dispatch.json",
+      "bytes": 2693,
+      "sha256": "96b10efcc04767fc4e68394727c366b1416e3bf07bdb6b12b3adc6366b34767b"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/source-context.json",
+      "bytes": 13630,
+      "sha256": "2625c39bc76fd9cf0357eafcbd37de9d2fecce11eb2226b3d1ddeb50b770ae4e"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-f323de90.txt",
+      "bytes": 4439,
+      "sha256": "cc8a80567a4ca63ab9e2219b5fff6c1039fb2e40ee82a4465bb4295702b262dc"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-1d6c19ee.txt",
+      "bytes": 14201,
+      "sha256": "c94090fbfa24ba2eba979a8386528c1cbd3ae8069b28f04e3e3b1791d14c9dfe"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-cee0108b.txt",
+      "bytes": 6835,
+      "sha256": "6745688f521c51cbee83ae289be66c5e33158652e2221b1bcd0c479d0e8bc02a"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-1abd65ce.txt",
+      "bytes": 6835,
+      "sha256": "6745688f521c51cbee83ae289be66c5e33158652e2221b1bcd0c479d0e8bc02a"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-63e2f99c.txt",
+      "bytes": 4439,
+      "sha256": "cc8a80567a4ca63ab9e2219b5fff6c1039fb2e40ee82a4465bb4295702b262dc"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-5578aa76.txt",
+      "bytes": 14201,
+      "sha256": "c94090fbfa24ba2eba979a8386528c1cbd3ae8069b28f04e3e3b1791d14c9dfe"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-f9d3e92c.txt",
+      "bytes": 14201,
+      "sha256": "c94090fbfa24ba2eba979a8386528c1cbd3ae8069b28f04e3e3b1791d14c9dfe"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-b4ca7f0c.txt",
+      "bytes": 6835,
+      "sha256": "6745688f521c51cbee83ae289be66c5e33158652e2221b1bcd0c479d0e8bc02a"
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-342e6fbe.txt",
+      "bytes": 4439,
+      "sha256": "cc8a80567a4ca63ab9e2219b5fff6c1039fb2e40ee82a4465bb4295702b262dc"
+    },
+    {
+      "path": "scripts/context-ablation.mjs",
+      "bytes": 6350,
+      "sha256": "5b2e31ef0ded959d99bc13327a41341793b5b9e46338ad796d3f5a8264fa81ed"
+    },
+    {
+      "path": "scripts/context-ablation.test.mjs",
+      "bytes": 3054,
+      "sha256": "d8b609347100329661a83fc4eaa20a3d573754228f61c3ec92c073f442eb91b9"
+    },
+    {
+      "path": "scripts/prepare-context-ablation.mjs",
+      "bytes": 14917,
+      "sha256": "c9564b3bc1568c651d1cd9657cff7c88efcfd362e0a98591d74d43a6075db2e3"
+    }
+  ]
+}

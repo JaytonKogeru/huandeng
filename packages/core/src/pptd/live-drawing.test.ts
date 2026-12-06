@@ -162,3 +162,85 @@ describe('live drawing transient session', () => {
       expect(() => readLiveDrawingWrite({ action: 'append', sessionId: id, stroke })).toThrow();
   });
 });
+
+describe('live drawing close fence', () => {
+  it('exposes a failed commit as unresolved and permits explicit stop', async () => {
+    const session = new LiveDrawingSession(() => id);
+    session.write('agent', start, scope);
+    session.write('agent', append, scope);
+    await expect(
+      session.finish('agent', id, scope, async () => {
+        throw new Error('EIO');
+      }),
+    ).rejects.toThrow('EIO');
+    expect(session.read()?.status).toBe('unresolved');
+    expect(session.stop(id)).toBe(true);
+  });
+
+  it('vetoes retained ink and releases its own fence on failure', async () => {
+    const session = new LiveDrawingSession(() => id);
+    session.write('agent', start, scope);
+    session.write('agent', append, scope);
+    await expect(session.prepareClose('close-A')).rejects.toThrow('drawing');
+    expect(session.write('agent', append, scope)?.strokes).toHaveLength(2);
+  });
+
+  it('fences late agent strokes and resumes only its matching close attempt', async () => {
+    const session = new LiveDrawingSession(() => id);
+    session.write('agent', start, scope);
+    await session.prepareClose('close-A');
+    session.resumeClose('close-B');
+    expect(() => session.write('agent', append, scope)).toThrow('closing');
+    session.resumeClose('close-A');
+    expect(session.write('agent', append, scope)?.strokes).toHaveLength(1);
+  });
+
+  it('drains an in-flight durable finish before acknowledging a close fence', async () => {
+    const session = new LiveDrawingSession(() => id);
+    session.write('agent', start, scope);
+    session.write('agent', append, scope);
+    let resolve!: (receipt: TransactionResult) => void;
+    const finishPromise = session.finish(
+      'agent',
+      id,
+      scope,
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    await Promise.resolve();
+    let acknowledged = false;
+    const closing = session.prepareClose('close-A').then(() => {
+      acknowledged = true;
+    });
+    await Promise.resolve();
+    expect(acknowledged).toBe(false);
+    resolve({ operationId: 'saved' } as TransactionResult);
+    await Promise.all([finishPromise, closing]);
+    expect(session.read()).toBeNull();
+    expect(() => session.write('agent', start, scope)).toThrow('closing');
+  });
+});
+
+it('does not acknowledge a cancelled close lease after a slow finish finally completes', async () => {
+  const session = new LiveDrawingSession(() => id);
+  session.write('agent', start, scope);
+  session.write('agent', append, scope);
+  let resolve!: (receipt: TransactionResult) => void;
+  const saving = session.finish(
+    'agent',
+    id,
+    scope,
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  await Promise.resolve();
+  const closing = session.prepareClose('close-cancelled');
+  session.resumeClose('close-cancelled');
+  const rejected = expect(closing).rejects.toThrow('cancelled');
+  resolve({ operationId: 'saved' } as TransactionResult);
+  await Promise.all([saving, rejected]);
+});

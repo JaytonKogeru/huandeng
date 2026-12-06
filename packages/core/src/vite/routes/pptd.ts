@@ -104,6 +104,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
     'live-drawing',
     'proposals',
     'selection-leases',
+    'close-guard',
     ...(server.desktopCompanionAssets ? ['tablet-companion'] : []),
   ];
   const activity = await ProjectActivity.open(
@@ -341,6 +342,24 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       const route = url.pathname.slice('/__pptd'.length);
       if (method === 'GET' && route === '/health')
         return json(res, 200, { ready: true, desktopProtocol: 2, capabilities });
+      if (method === 'POST' && route === '/close-guard') {
+        if (!authority.isLauncher(req.headers['x-huandeng-launcher']))
+          return json(res, 403, { code: 'LAUNCHER_REQUIRED', message: 'Desktop close only.' });
+        const body = (await readBody(req, 4096)) as { action?: unknown; leaseId?: unknown };
+        if (
+          !body ||
+          typeof body.leaseId !== 'string' ||
+          !/^[a-f0-9-]{36}$/.test(body.leaseId) ||
+          (body.action !== 'acquire' && body.action !== 'release')
+        )
+          throw new PptdError('INVALID_REQUEST', 'Invalid close attempt.');
+        if (body.action === 'release') {
+          drawing.resumeClose(body.leaseId);
+          return json(res, 200, { epoch: initial.epoch, released: true });
+        }
+        const result = await drawing.prepareClose(body.leaseId);
+        return json(res, 200, { epoch: initial.epoch, ...result });
+      }
       if (method === 'POST' && (route === '/auth/ui' || route === '/auth/launch')) {
         if (!authority.isLauncher(req.headers['x-huandeng-launcher']))
           return json(res, 403, {
@@ -762,11 +781,17 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
         shareDrawing();
         return json(res, 200, { cancelled: true });
       }
-      if (route === '/live-drawing' && method === 'POST') {
-        if (capability?.role !== 'agent') return json(res, 403, { message: 'Agent only.' });
+      if ((route === '/live-drawing' || route === '/live-drawing/retry') && method === 'POST') {
+        const editorRetry = route === '/live-drawing/retry';
+        if (capability?.role !== (editorRetry ? 'ui' : 'agent'))
+          return json(res, 403, { message: editorRetry ? 'Editor only.' : 'Agent only.' });
         const input = readLiveDrawingWrite(await readBody(req, 16 * 1024));
+        if (editorRetry && input.action !== 'finish')
+          throw new PptdError('INVALID_REQUEST', 'Only a failed drawing save can be retried here.');
         if (input.action === 'finish') {
-          const receipt = drawing.receipt(capability.token, input.sessionId);
+          const receipt = editorRetry
+            ? drawing.receiptForEditor(input.sessionId)
+            : drawing.receipt(capability.token, input.sessionId);
           if (receipt) return json(res, 200, receipt);
         }
         const snap = store.getSnapshot();
@@ -777,35 +802,33 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
         try {
           if (input.action === 'finish') {
             let committedHere = false;
-            const receipt = await drawing.finish(
-              capability.token,
-              input.sessionId,
-              page ?? null,
-              async (draft) => {
-                if (!drawingCommit) {
-                  const elements = liveDrawingElements(draft, snap.size);
-                  drawingCommit = {
-                    requestId: draft.sessionId,
-                    deckId: snap.deckId,
-                    actor: 'canvas-agent',
-                    expected: { pages: { [draft.pageId]: draft.pageRevision } },
-                    operations: elements.map((element) => ({
-                      op: 'element.add' as const,
-                      pageId: draft.pageId,
-                      element,
-                    })),
-                  };
-                }
-                if (drawingCommit.requestId !== draft.sessionId)
-                  throw new PptdError(
-                    'INVALID_REQUEST',
-                    'The pending drawing commit belongs to another session.',
-                  );
-                const transaction = await commit(drawingCommit);
-                committedHere = true;
-                return transaction;
-              },
-            );
+            const finishDrawing = editorRetry
+              ? drawing.finishForEditor.bind(drawing)
+              : drawing.finish.bind(drawing, capability.token);
+            const receipt = await finishDrawing(input.sessionId, page ?? null, async (draft) => {
+              if (!drawingCommit) {
+                const elements = liveDrawingElements(draft, snap.size);
+                drawingCommit = {
+                  requestId: draft.sessionId,
+                  deckId: snap.deckId,
+                  actor: 'canvas-agent',
+                  expected: { pages: { [draft.pageId]: draft.pageRevision } },
+                  operations: elements.map((element) => ({
+                    op: 'element.add' as const,
+                    pageId: draft.pageId,
+                    element,
+                  })),
+                };
+              }
+              if (drawingCommit.requestId !== draft.sessionId)
+                throw new PptdError(
+                  'INVALID_REQUEST',
+                  'The pending drawing commit belongs to another session.',
+                );
+              const transaction = await commit(drawingCommit);
+              committedHere = true;
+              return transaction;
+            });
             drawingCommit = undefined;
             if (committedHere) {
               const message = `event: drawing-complete\ndata: ${JSON.stringify({ pageId, operationId: receipt.operationId, transaction: receipt })}\n\n`;

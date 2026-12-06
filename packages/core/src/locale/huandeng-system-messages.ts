@@ -1,5 +1,8 @@
 /** UI translations for locale-neutral service diagnostics; paths and IDs stay literal. */
 export const systemChinese = {
+  'The Project is still loading. Wait before closing it.': '项目仍在加载，请等待加载完成后再关闭。',
+  'Work is still in progress. Wait for it to finish before closing this project.':
+    '仍有操作正在进行，请等待完成后再关闭此项目。',
   'Choose a PNG, JPEG, SVG, GIF or WebP image smaller than 32 MiB.':
     '请选择小于 32 MiB 的 PNG、JPEG、SVG、GIF 或 WebP 图片。',
   'An imported image must be smaller than 32 MiB.': '导入的图片必须小于 32 MiB。',

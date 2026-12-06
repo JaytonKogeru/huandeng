@@ -444,6 +444,220 @@ async function verifyCloseVeto(other) {
   }
 }
 
+async function writerRequest(page, route, body) {
+  const context = await page.evaluate(() => window.huandengDesktop.getContext());
+  const directory = path.join(environment.HUANDENG_RUNTIME_DIR, 'sessions');
+  let discovery;
+  for (const file of await fs.readdir(directory)) {
+    if (!file.endsWith('.json')) continue;
+    const record = JSON.parse(await fs.readFile(path.join(directory, file), 'utf8'));
+    if (record.url === context.serviceUrl) {
+      discovery = record;
+      break;
+    }
+  }
+  assert.ok(discovery, 'The native writer must remain discoverable.');
+  const response = await fetch(context.serviceUrl + '/__pptd' + route, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'content-type': 'application/json', 'x-huandeng-token': discovery.agentToken },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+async function verifyNativeInkClose(blank) {
+  await activate(blank.page);
+  const snapshot = (await writerRequest(blank.page, '/session')).body;
+  const page = snapshot.pages[0];
+  const started = await writerRequest(blank.page, '/live-drawing', {
+    action: 'start',
+    pageId: page.pageId,
+    pageRevision: page.pageRevision,
+  });
+  assert.equal(started.status, 200);
+  const sessionId = started.body.sessionId;
+  const stroke = {
+    color: '#147a7c',
+    width: 0.003,
+    points: [
+      [0.2, 0.2],
+      [0.6, 0.5],
+    ],
+  };
+  assert.equal(
+    (await writerRequest(blank.page, '/live-drawing', { action: 'append', sessionId, stroke }))
+      .status,
+    200,
+  );
+  const changed = await writerRequest(blank.page, '/transactions', {
+    requestId: randomUUID(),
+    deckId: snapshot.deckId,
+    actor: 'native-close-acceptance',
+    expected: { pages: { [page.pageId]: page.pageRevision } },
+    operations: [
+      { op: 'page.notes.set', pageId: page.pageId, text: 'Saved while live ink was retained' },
+    ],
+  });
+  assert.equal(changed.status, 200);
+  assert.notEqual(
+    (await writerRequest(blank.page, '/live-drawing', { action: 'finish', sessionId })).status,
+    200,
+  );
+  await blank.page.locator('[data-hd-live-drawing-status]').waitFor({ state: 'visible' });
+  const refusal = await blank.page.evaluate(async () => {
+    try {
+      await window.huandengDesktop.closeProject();
+      return null;
+    } catch (error) {
+      return String(error.message ?? error);
+    }
+  });
+  assert.match(refusal, /drawing|draft/i);
+  assert.equal(blank.page.isClosed(), false);
+  assert.equal((await writerRequest(blank.page, '/live-drawing')).body.strokes.length, 1);
+  await application.evaluate(({ dialog, BrowserWindow }) => {
+    global.__inkCloseOriginalDialog = dialog.showMessageBox;
+    global.__inkCloseMessages = [];
+    dialog.showMessageBox = async (_window, options) => {
+      global.__inkCloseMessages.push(options.message);
+      return { response: 0 };
+    };
+    BrowserWindow.getAllWindows()
+      .find((view) => view.webContents.getURL().endsWith('/workspace-shell.html'))
+      .close();
+  });
+  try {
+    await until(
+      () => application.evaluate(() => global.__inkCloseMessages.length > 0),
+      'Retained live ink did not veto whole-window close.',
+    );
+    await until(
+      () => blank.page.evaluate(() => !document.documentElement.inert),
+      'Ink close veto did not resume input.',
+    );
+    assert.equal(shell.isClosed(), false);
+    const retained = (await writerRequest(blank.page, '/live-drawing')).body;
+    assert.equal(retained.sessionId, sessionId);
+    assert.deepEqual(retained.strokes, [stroke]);
+    assert.equal(retained.status, 'conflicted');
+    await screenshot('live-ink-close-veto', blank.page);
+  } finally {
+    await application.evaluate(({ dialog }) => {
+      dialog.showMessageBox = global.__inkCloseOriginalDialog;
+      delete global.__inkCloseOriginalDialog;
+      delete global.__inkCloseMessages;
+    });
+  }
+  await blank.page.getByRole('button', { name: 'Discard drawing', exact: true }).click();
+  await until(
+    async () => (await writerRequest(blank.page, '/live-drawing')).body === null,
+    'Explicit discard did not clear retained ink.',
+  );
+  await blank.page.locator('[data-hd-live-drawing-status]').waitFor({ state: 'hidden' });
+  await blank.page
+    .evaluate(() => window.huandengDesktop.closeProject())
+    .catch((error) => {
+      if (!blank.page.isClosed()) throw error;
+    });
+  await until(() => blank.page.isClosed(), 'A clean tab did not close after explicit ink discard.');
+  await editor.evaluate((target) => window.huandengDesktop.openRecent(target), blank.entry);
+  blank.page = await projectView(blank.entry);
+  await blank.page.locator('[data-hd-editor-canvas]').waitFor({ state: 'visible' });
+  assert.equal(
+    (await writerRequest(blank.page, '/session')).body.pages[0].data.notes,
+    'Saved while live ink was retained',
+  );
+  await activate(editor);
+}
+
+async function verifyFinalSealGeneration(other) {
+  await activate(editor);
+  await showNotes(editor);
+  await activate(other);
+  await other.evaluate(() => {
+    window.__sealProbe = {};
+    window.__sealProbe.unsubscribe = window.huandengDesktop.onBeforeLeave(async ({ phase }) => {
+      if (phase !== 'seal') return;
+      window.__sealProbe.entered = true;
+      await new Promise((resolve) => {
+        window.__sealProbe.release = resolve;
+      });
+    });
+  });
+  await application.evaluate(({ dialog, ipcMain, BrowserWindow }, targetUrl) => {
+    global.__sealOriginalDialog = dialog.showMessageBox;
+    global.__sealMessages = [];
+    global.__sealAcknowledged = false;
+    dialog.showMessageBox = async (_window, options) => {
+      global.__sealMessages.push(options.message);
+      return { response: 0 };
+    };
+    global.__sealListener = (event, result) => {
+      if (result?.phase === 'seal' && result.ok && event.sender.getURL() === targetUrl)
+        global.__sealAcknowledged = true;
+    };
+    ipcMain.on('huandeng:before-leave-result', global.__sealListener);
+    BrowserWindow.getAllWindows()
+      .find((view) => view.webContents.getURL().endsWith('/workspace-shell.html'))
+      .close();
+  }, editor.url());
+  const lateNote = 'Late asynchronous note after its final close acknowledgement';
+  try {
+    await until(
+      async () =>
+        (await other.evaluate(() => window.__sealProbe.entered)) &&
+        (await application.evaluate(() => global.__sealAcknowledged)),
+      'Both final-seal states were not reached.',
+    );
+    await editor.evaluate((text) => {
+      const field = document.querySelector('[data-hd-notes-editor]');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, text);
+      // Model an already-running asynchronous producer by invoking the actual Notes
+      // callback directly; frozen native input must remain blocked.
+      const propsKey = Object.keys(field).find((key) => key.startsWith('__reactProps$'));
+      const onChange = propsKey && field[propsKey]?.onChange;
+      assertNeverMissing(onChange);
+      onChange({ target: field });
+      function assertNeverMissing(callback) {
+        if (typeof callback !== 'function')
+          throw new Error('The Notes callback is unavailable for the late-producer probe.');
+      }
+    }, lateNote);
+    await other.evaluate(() => window.__sealProbe.release());
+    await until(
+      () => application.evaluate(() => global.__sealMessages.length > 0),
+      'A stale final acknowledgement did not veto close.',
+    );
+    await until(
+      () => editor.evaluate(() => !document.documentElement.inert),
+      'Final-generation veto did not restore input.',
+    );
+    assert.equal(shell.isClosed(), false);
+    await activate(editor);
+    await until(
+      async () => (await cli('inspect')).pages[0].data.notes === lateNote,
+      'The late note did not survive the close veto.',
+    );
+    await screenshot('close-final-generation-veto');
+  } finally {
+    await other
+      .evaluate(() => {
+        window.__sealProbe.release?.();
+        window.__sealProbe.unsubscribe();
+        delete window.__sealProbe;
+      })
+      .catch(() => {});
+    await application.evaluate(({ dialog, ipcMain }) => {
+      dialog.showMessageBox = global.__sealOriginalDialog;
+      ipcMain.removeListener('huandeng:before-leave-result', global.__sealListener);
+      delete global.__sealOriginalDialog;
+      delete global.__sealMessages;
+      delete global.__sealAcknowledged;
+      delete global.__sealListener;
+    });
+  }
+}
+
 async function verifyProjectCheckpoints() {
   const button = editor.getByRole('button', { name: 'Save Project checkpoint', exact: true });
   const result = editor.locator('[data-hd-checkpoint-result]');
@@ -498,12 +712,52 @@ async function verifyProjectCheckpoints() {
     }, draft);
     await expectResult('Checkpoint: 2 saved, 1 unchanged');
     assert.deepEqual(requests, ['save draft', 'record checkpoints']);
+    await selectInspector(editor, 'properties');
+    if ((await editor.locator('html').getAttribute('data-hd-appearance')) === 'glass')
+      await editor
+        .locator('[data-hd-inspector] > [role="tablist"][data-hd-shared-selection="pill"]')
+        .waitFor();
     const inspectorLayout = await editor
       .locator('[data-hd-inspector] > [role="tablist"]')
       .evaluate((list) => {
         const bounds = list.getBoundingClientRect();
         return {
           overflow: list.scrollWidth > list.clientWidth + 1,
+          width: bounds.width,
+          rowTops: Array.from(list.querySelectorAll('[role="tab"]')).map(
+            (tab) => tab.getBoundingClientRect().top,
+          ),
+          labels: Array.from(list.querySelectorAll('[role="tab"]')).map((tab) => {
+            const label = tab.querySelector('[data-hd-capsule-label]') ?? tab;
+            const box = tab.getBoundingClientRect();
+            const labelBox = label.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            const text = range.getBoundingClientRect();
+            const style = getComputedStyle(tab);
+            const labelStyle = getComputedStyle(label);
+            const left =
+              box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+            const right =
+              box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+            const fits = text.left >= left - 1 && text.right <= right + 1;
+            const ellipsized =
+              label !== tab &&
+              labelBox.left >= left - 1 &&
+              labelBox.right <= right + 1 &&
+              labelStyle.overflowX === 'hidden' &&
+              labelStyle.textOverflow === 'ellipsis' &&
+              labelStyle.whiteSpace === 'nowrap';
+            return {
+              text: tab.textContent.trim(),
+              name: tab.getAttribute('aria-label') ?? tab.textContent.trim(),
+              width: text.width,
+              available: right - left,
+              contained: fits || ellipsized,
+              clipped: label.scrollWidth > label.clientWidth + 1,
+              ellipsized,
+            };
+          }),
           tabs: Array.from(list.querySelectorAll('[role="tab"]')).map((tab) => {
             const rect = tab.getBoundingClientRect();
             return (
@@ -516,7 +770,50 @@ async function verifyProjectCheckpoints() {
         };
       });
     assert.equal(inspectorLayout.overflow, false);
+    assert.ok(inspectorLayout.width > 0, 'The Inspector tab row must actually be visible.');
     assert.deepEqual(inspectorLayout.tabs, [true, true, true, true, true]);
+    assert.ok(
+      inspectorLayout.labels.every((label) => label.contained),
+      'Inspector text must fit inside its padded tab or use a contained ellipsis.',
+    );
+    assert.ok(
+      inspectorLayout.labels.some((label) => label.clipped && label.ellipsized),
+      'The minimum viewport must exercise a real truncated label.',
+    );
+    for (const label of inspectorLayout.labels) {
+      assert.equal(
+        label.name,
+        label.text,
+        'Truncation must preserve the full accessible tab name.',
+      );
+      assert.equal(await editor.getByRole('tab', { name: label.text, exact: true }).count(), 1);
+    }
+    assert.ok(
+      inspectorLayout.rowTops.every((top) => Math.abs(top - inspectorLayout.rowTops[0]) < 1),
+      'All five Inspector tabs must share one row.',
+    );
+    const checkpointLayout = await editor.evaluate(() => {
+      const notice = document.querySelector('[data-hd-checkpoint-result]').getBoundingClientRect();
+      const heading = document
+        .querySelector('[data-hd-inspector]')
+        .firstElementChild.getBoundingClientRect();
+      return {
+        top: notice.top,
+        bottom: notice.bottom,
+        headingBottom: heading.bottom,
+        viewportHeight: innerHeight,
+      };
+    });
+    assert.ok(
+      checkpointLayout.top > checkpointLayout.headingBottom,
+      'Checkpoint feedback must sit below the Inspector heading.',
+    );
+    assert.ok(
+      checkpointLayout.bottom <= checkpointLayout.viewportHeight,
+      'Checkpoint feedback must remain inside the window.',
+    );
+    report.compactInspector = inspectorLayout;
+    report.checkpointLayout = checkpointLayout;
     await screenshot('checkpoint-real-draft-minimum');
   } finally {
     editor.off('request', observe);
@@ -1099,6 +1396,14 @@ try {
   await check(
     'Whole-window close freezes acknowledged projects and a late veto restores all editors.',
     () => verifyCloseVeto(blank.page),
+  );
+  await check(
+    'Retained Agent ink vetoes native tab and window close, then explicit discard permits closing and reopening.',
+    () => verifyNativeInkClose(blank),
+  );
+  await check(
+    'A real late Notes update invalidates an earlier final close acknowledgement and survives the native close veto.',
+    () => verifyFinalSealGeneration(blank.page),
   );
   await check(
     'A real overlapping external write pauses saving, shows both versions and preserves unrelated remote fields.',

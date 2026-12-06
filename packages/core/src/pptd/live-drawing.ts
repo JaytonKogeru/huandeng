@@ -14,7 +14,7 @@ export type LiveDrawing = {
   pageRevision: string;
   strokes: LiveStroke[];
   expiresAt: number;
-  status?: 'drawing' | 'finishing' | 'conflicted';
+  status?: 'drawing' | 'finishing' | 'unresolved' | 'conflicted';
 };
 
 type DrawingScope = Pick<LiveDrawing, 'pageId' | 'pageRevision'>;
@@ -74,6 +74,7 @@ export class LiveDrawingSession {
   private value: (LiveDrawing & { owner: string }) | null = null;
   private completed = new Map<string, { owner: string; receipt: TransactionResult }>();
   private finishing = new Map<string, Promise<TransactionResult>>();
+  private closeLeases = new Map<string, { expiresAt: number }>();
   constructor(
     private readonly makeId: () => string,
     private readonly now = Date.now,
@@ -85,6 +86,36 @@ export class LiveDrawingSession {
     if (!this.value) return null;
     const { owner: _, ...visible } = this.value;
     return visible;
+  }
+
+  private pruneCloseLeases(): void {
+    for (const [id, lease] of this.closeLeases)
+      if (lease.expiresAt <= this.now()) this.closeLeases.delete(id);
+  }
+
+  async prepareClose(leaseId: string): Promise<{ expiresAt: number }> {
+    this.pruneCloseLeases();
+    if (!this.closeLeases.has(leaseId) && this.closeLeases.size >= 16)
+      return bad('Too many pending close attempts.');
+    const lease = { expiresAt: this.now() + 120_000 };
+    this.closeLeases.set(leaseId, lease);
+    try {
+      await Promise.allSettled([...this.finishing.values()]);
+      if (this.closeLeases.get(leaseId) !== lease)
+        return bad('The close attempt was cancelled. Try again.');
+      if (this.read()?.strokes.length)
+        return bad('Save, export, or explicitly discard the retained live drawing before closing.');
+      if (lease.expiresAt <= this.now())
+        return bad('The close attempt expired. Try closing again.');
+      return lease;
+    } catch (error) {
+      if (this.closeLeases.get(leaseId) === lease) this.closeLeases.delete(leaseId);
+      throw error;
+    }
+  }
+
+  resumeClose(leaseId: string): void {
+    this.closeLeases.delete(leaseId);
   }
 
   receipt(owner: string, sessionId: string): TransactionResult | undefined {
@@ -118,9 +149,35 @@ export class LiveDrawingSession {
         this.acknowledge(owner, sessionId, receipt);
         return receipt;
       })
+      .catch((error: unknown) => {
+        if (this.value?.sessionId === sessionId) this.value.status = 'unresolved';
+        throw error;
+      })
       .finally(() => this.finishing.delete(sessionId));
     this.finishing.set(sessionId, operation);
     return operation;
+  }
+
+  receiptForEditor(sessionId: string): TransactionResult | undefined {
+    const saved = this.completed.get(sessionId);
+    return saved ? structuredClone(saved.receipt) : undefined;
+  }
+
+  finishForEditor(
+    sessionId: string,
+    page: DrawingScope | null,
+    commit: (drawing: LiveDrawing) => Promise<TransactionResult>,
+  ): Promise<TransactionResult> {
+    const saved = this.receiptForEditor(sessionId);
+    if (saved) return Promise.resolve(saved);
+    if (
+      this.value?.sessionId !== sessionId ||
+      !['unresolved', 'finishing'].includes(this.value.status ?? '')
+    )
+      return Promise.reject(
+        new PptdError('INVALID_REQUEST', 'No failed drawing save is available to retry.'),
+      );
+    return this.finish(this.value.owner, sessionId, page, commit);
   }
 
   stop(sessionId: string): boolean {
@@ -130,6 +187,9 @@ export class LiveDrawingSession {
   }
 
   write(owner: string, input: Write, page: DrawingScope | null): LiveDrawing | null {
+    this.pruneCloseLeases();
+    if (this.closeLeases.size && input.action !== 'cancel')
+      return bad('The Project is closing. Retry after it resumes.');
     const current = this.read();
     if (input.action === 'start') {
       if (current) return bad('A live drawing is already in progress.');
@@ -157,8 +217,11 @@ export class LiveDrawingSession {
       this.value = null;
       return null;
     }
-    if (current.status === 'finishing') {
-      if (input.action === 'finish') return current;
+    if (current.status === 'finishing' || current.status === 'unresolved') {
+      if (input.action === 'finish') {
+        this.value.status = 'finishing';
+        return current;
+      }
       return bad('The drawing is awaiting its save receipt. Retry finish before editing it.');
     }
     if (!page || page.pageId !== current.pageId || page.pageRevision !== current.pageRevision) {

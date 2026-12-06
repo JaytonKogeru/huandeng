@@ -1605,6 +1605,21 @@ export class PptdStore {
     });
   }
 
+  completedTransaction(requestId: string): Promise<
+    | {
+        request: TransactionRequest;
+        result: TransactionResult;
+      }
+    | undefined
+  > {
+    return this.enqueue(async () => {
+      const completed = await this.persistence.completedRequest(requestId);
+      return completed
+        ? structuredClone({ request: completed.request, result: completed.result })
+        : undefined;
+    });
+  }
+
   transactionReceipt(request: TransactionRequest): Promise<TransactionResult | undefined> {
     return this.enqueue(async () => {
       validateTransactionRequest(request);

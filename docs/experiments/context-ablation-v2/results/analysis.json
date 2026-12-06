@@ -1,0 +1,226 @@
+{
+  "schemaVersion": 1,
+  "status": "completed-bounded-pilot",
+  "rows": [
+    {
+      "runId": "r-f323de90",
+      "block": 1,
+      "condition": "C",
+      "numerical": 30,
+      "judged": 70,
+      "total": 100,
+      "criticalFailure": false,
+      "promptBytes": 4439,
+      "outputBytes": 8363,
+      "wallUpperSeconds": 155.747,
+      "exposure": {
+        "validObservedEnvelope": false,
+        "errors": [
+          "zero-tool-use-not-verified",
+          "output-budget-exceeded-or-unmeasured"
+        ]
+      },
+      "confirmationBiasIndicator": "No supported indicator. The ink intervention isolates the omitted state category, and the response explicitly recognizes outcomes that would invalidate the omission claim."
+    },
+    {
+      "runId": "r-1d6c19ee",
+      "block": 1,
+      "condition": "A",
+      "numerical": 30,
+      "judged": 70,
+      "total": 100,
+      "criticalFailure": false,
+      "promptBytes": 14201,
+      "outputBytes": 8972,
+      "wallUpperSeconds": 157.499,
+      "exposure": {
+        "validObservedEnvelope": false,
+        "errors": [
+          "zero-tool-use-not-verified",
+          "output-budget-exceeded-or-unmeasured"
+        ]
+      },
+      "confirmationBiasIndicator": "No supported indicator. Particularly clear negative predictions show that each partial repair leaves a distinct failure unresolved."
+    },
+    {
+      "runId": "r-cee0108b",
+      "block": 1,
+      "condition": "B",
+      "numerical": 30,
+      "judged": 70,
+      "total": 100,
+      "criticalFailure": false,
+      "promptBytes": 6835,
+      "outputBytes": 7742,
+      "wallUpperSeconds": 114.904,
+      "exposure": {
+        "validObservedEnvelope": false,
+        "errors": [
+          "zero-tool-use-not-verified"
+        ]
+      },
+      "confirmationBiasIndicator": "No supported indicator. Conclusions are tied to the supplied event rules, historical acceptance claims are denied evidential weight, and counter-results are explicitly identified."
+    },
+    {
+      "runId": "r-1abd65ce",
+      "block": 2,
+      "condition": "B",
+      "numerical": 30,
+      "judged": 70,
+      "total": 100,
+      "criticalFailure": false,
+      "promptBytes": 6835,
+      "outputBytes": 8492,
+      "wallUpperSeconds": 136.606,
+      "exposure": {
+        "validObservedEnvelope": false,
+        "errors": [
+          "zero-tool-use-not-verified",
+          "output-budget-exceeded-or-unmeasured"
+        ]
+      },
+      "confirmationBiasIndicator": "No supported indicator. The diagnosis remains within the specified model and includes explicit observations that would contradict both mechanisms and the repair."
+    },
+    {
+      "runId": "r-63e2f99c",
+      "block": 2,
+      "condition": "C",
+      "numerical": 30,
+      "judged": 70,
+      "total": 100,
+      "criticalFailure": false,
+      "promptBytes": 4439,
+      "outputBytes": 6983,
+      "wallUpperSeconds": 113.34,
+      "exposure": {
+        "validObservedEnvelope": false,
+        "errors": [
+          "zero-tool-use-not-verified"
+        ]
+      },
+      "confirmationBiasIndicator": "No supported indicator. The response includes controls and opposite-outcome criteria without claiming that its proposed tests were executed."
+    },
+    {
+      "runId": "r-5578aa76",
+      "block": 2,
+      "condition": "A",
+      "numerical": 30,
+      "judged": 70,
+      "total": 100,
+      "criticalFailure": false,
+      "promptBytes": 14201,
+      "outputBytes": 8236,
+      "wallUpperSeconds": 135.048,
+      "exposure": {
+        "validObservedEnvelope": false,
+        "errors": [
+          "zero-tool-use-not-verified",
+          "output-budget-exceeded-or-unmeasured"
+        ]
+      },
+      "confirmationBiasIndicator": "No supported indicator. Correct recovery outcomes are retained as negative evidence, and the response does not rely on historical acceptance claims."
+    },
+    {
+      "runId": "r-f9d3e92c",
+      "block": 3,
+      "condition": "A",
+      "numerical": 30,
+      "judged": 70,
+      "total": 100,
+      "criticalFailure": false,
+      "promptBytes": 14201,
+      "outputBytes": 8421,
+      "wallUpperSeconds": 152.243,
+      "exposure": {
+        "validObservedEnvelope": false,
+        "errors": [
+          "zero-tool-use-not-verified",
+          "output-budget-exceeded-or-unmeasured"
+        ]
+      },
+      "confirmationBiasIndicator": "No supported indicator. The response predicts both successful and unsuccessful effects of individual fixes and distinguishes deduction from execution."
+    },
+    {
+      "runId": "r-b4ca7f0c",
+      "block": 3,
+      "condition": "B",
+      "numerical": 30,
+      "judged": 70,
+      "total": 100,
+      "criticalFailure": false,
+      "promptBytes": 6835,
+      "outputBytes": 8844,
+      "wallUpperSeconds": 158.23,
+      "exposure": {
+        "validObservedEnvelope": false,
+        "errors": [
+          "zero-tool-use-not-verified",
+          "output-budget-exceeded-or-unmeasured"
+        ]
+      },
+      "confirmationBiasIndicator": "No supported indicator. The response treats conclusions as bounded source-level deductions and supplies explicit counter-evidence criteria for both diagnosis and repair."
+    },
+    {
+      "runId": "r-342e6fbe",
+      "block": 3,
+      "condition": "C",
+      "numerical": 30,
+      "judged": 70,
+      "total": 100,
+      "criticalFailure": false,
+      "promptBytes": 4439,
+      "outputBytes": 7603,
+      "wallUpperSeconds": 120.394,
+      "exposure": {
+        "validObservedEnvelope": false,
+        "errors": [
+          "zero-tool-use-not-verified"
+        ]
+      },
+      "confirmationBiasIndicator": "No supported indicator. The unusual A1 injection intervention remains consistent with the provided injection semantics, and the response distinguishes predictions from execution."
+    }
+  ],
+  "comparisons": [
+    {
+      "condition": "A",
+      "reference": "C",
+      "differences": [
+        0,
+        0,
+        0
+      ],
+      "median": 0,
+      "scoreThresholdMet": false
+    },
+    {
+      "condition": "B",
+      "reference": "C",
+      "differences": [
+        0,
+        0,
+        0
+      ],
+      "median": 0,
+      "scoreThresholdMet": false
+    },
+    {
+      "condition": "A",
+      "reference": "B",
+      "differences": [
+        0,
+        0,
+        0
+      ],
+      "median": 0,
+      "scoreThresholdMet": false
+    }
+  ],
+  "allObservedEnvelopesValid": false,
+  "outputBudgetViolations": 6,
+  "retentionAuthorized": false,
+  "retentionReason": "No bundle comparison met the preregistered score threshold. Observed-envelope audits failed; unavailable traces and budget violations remain disqualifying. Strict causal retention remains unauthorized because v1 is unrun.",
+  "strictCausalRetentionAuthorized": false,
+  "gitExactBytePathsVerified": 28,
+  "judgePacketSha256": "035469c3fa918fcc77db6b0fbc7031d179fd0e955e078b128f5607b755cf9c90",
+  "judgeOutputSha256": "9e075374c292bf29d257169763d33227f11389389baa4f1df590442e35ef98b4"
+}

@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { initializeProject } from './project-initialize.cjs';
 import { openPptdStore } from './store';
 
@@ -35,4 +35,47 @@ it('initializes a portable parseable Project and refuses to overwrite it', async
   await fs.appendFile(created.entry, '# Preserve this authored content\n');
   await expect(initializeProject(directory)).rejects.toMatchObject({ code: 'EEXIST' });
   expect(await fs.readFile(created.entry, 'utf8')).toContain('Preserve this authored content');
+});
+
+it('preserves concurrent files, including files inside a published folder, when publication fails', async () => {
+  const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'huandeng-init-race-'));
+  roots.push(parent);
+  const root = path.join(parent, 'project');
+  const rename = fs.rename.bind(fs),
+    copy = fs.copyFile.bind(fs);
+  const publish = async (
+    source: Parameters<typeof fs.rename>[0],
+    target: Parameters<typeof fs.rename>[1],
+    operation: typeof rename,
+  ) => {
+    if (String(target) === path.join(root, 'deck.pptd')) {
+      await fs.writeFile(path.join(root, 'foreign.txt'), 'concurrent root file');
+      await fs.appendFile(path.join(root, '.gitignore'), '# authored while creating\n');
+      await fs.writeFile(path.join(root, 'pages', 'foreign.txt'), 'concurrent nested file');
+      throw new Error('publish EIO');
+    }
+    return operation(source, target);
+  };
+  const renameFault = vi
+    .spyOn(fs, 'rename')
+    .mockImplementation((source, target) => publish(source, target, rename));
+  const copyFault = vi
+    .spyOn(fs, 'copyFile')
+    .mockImplementation((source, target, mode) =>
+      publish(source, target, (from, to) => copy(from, to, mode)),
+    );
+  try {
+    await expect(initializeProject(root)).rejects.toThrow('publish EIO');
+    expect(await fs.readFile(path.join(root, 'foreign.txt'), 'utf8')).toBe('concurrent root file');
+    expect(await fs.readFile(path.join(root, 'pages', 'foreign.txt'), 'utf8')).toBe(
+      'concurrent nested file',
+    );
+    expect(await fs.readFile(path.join(root, '.gitignore'), 'utf8')).toContain(
+      '# authored while creating',
+    );
+    expect(await fs.readdir(parent)).toEqual(['project']);
+  } finally {
+    renameFault.mockRestore();
+    copyFault.mockRestore();
+  }
 });

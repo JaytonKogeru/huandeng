@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
@@ -62,6 +64,10 @@ function Fixture() {
   const viewport = useRef(null);
   const saving = useRef(false);
   window.cutState = {sheet,draft,refreshing};
+  window.undoSpan = () => {
+    setSheet(initialSheet);
+    setSource(previous=>({...previous,metadataRevision:'undone',metadata:{...previous.metadata,cutSheets:[initialSheet]}}));
+  };
   if(mode === 'stress') return <div style={{height:700}}><CutAxis viewport={viewport}
     pages={pages} previews={new Map()} size={[960,540]} theme={{}} groups={groups} group={groups[0]}
     occurrence="occurrence-0" active="occurrence-0" positions={new Map(pages.map((p,i)=>[p.occurrenceId,i]))}
@@ -122,11 +128,39 @@ let browser: Browser;
 beforeAll(async () => {
   server = await createServer({
     root: coreRoot,
-    cacheDir: `${coreRoot}node_modules/.vite-cut-reliability`,
+    cacheDir: `${coreRoot}.verification/vite-cut-reliability`,
     configFile: false,
-    optimizeDeps: { entries: [] },
-    resolve: { alias: { '@': `${coreRoot}src/app` } },
-    server: { host: '127.0.0.1', port: 0 },
+    optimizeDeps: {
+      entries: [],
+      noDiscovery: true,
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-dev-runtime',
+        '@base-ui/react/button',
+        '@base-ui/react/context-menu',
+        '@base-ui/react/dialog',
+        '@base-ui/react/toolbar',
+        '@fortawesome/free-brands-svg-icons',
+        '@fortawesome/free-regular-svg-icons',
+        '@fortawesome/free-solid-svg-icons',
+        'class-variance-authority',
+        'clsx',
+        'katex',
+        'lucide-react',
+        'perfect-freehand',
+        'tailwind-merge',
+      ],
+    },
+    resolve: { alias: { '@': `${coreRoot}src/app` }, dedupe: ['react', 'react-dom'] },
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      fs: {
+        allow: [resolve(coreRoot, '../..'), realpathSync(resolve(coreRoot, '../../node_modules'))],
+      },
+    },
     plugins: [
       {
         name: 'cut-reliability-test',
@@ -378,3 +412,38 @@ it.each(['on', 'off'])(
   },
   45_000,
 );
+
+it('does not resurrect staged span endpoints after save and external Undo', async () => {
+  const page = await browser.newPage();
+  page.on('pageerror', (error) => console.error('Cut fixture:', error.message));
+  try {
+    await page.goto(server.resolvedUrls?.local[0] ?? '');
+    await page.locator('[data-hd-cut-track]').click();
+    await page.locator('[data-hd-cut-edit-scope="span"]').click();
+    await page
+      .getByRole('combobox', { name: 'Adjustment first page' })
+      .selectOption('occurrence-0');
+    await page.getByRole('combobox', { name: 'Adjustment last page' }).selectOption('occurrence-3');
+    const left = page.locator('[data-hd-cut-geometry="x"]');
+    await left.fill('70');
+    await left.press('Tab');
+    await page.waitForFunction('window.writes.length===1');
+    await page.evaluate('window.finishWrite()');
+    await page.evaluate('window.finishRefresh()');
+    await page.evaluate('window.undoSpan()');
+    await expect
+      .poll(() => page.getByRole('combobox', { name: 'Adjustment first page' }).inputValue())
+      .toBe('occurrence-1');
+    await expect
+      .poll(() => page.getByRole('combobox', { name: 'Adjustment last page' }).inputValue())
+      .toBe('occurrence-1');
+    await left.fill('65');
+    await left.press('Tab');
+    await page.waitForFunction('window.writes.length===2');
+    expect(
+      await page.evaluate('window.writes[1].next.groups[0].spans.map(s=>[s.from,s.to])'),
+    ).toEqual([['occurrence-1', 'occurrence-1']]);
+  } finally {
+    await page.close();
+  }
+}, 45000);

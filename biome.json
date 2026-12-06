@@ -33,6 +33,10 @@
       "formatter": { "enabled": false }
     },
     {
+      "includes": ["docs/experiments/context-ablation-v2/**"],
+      "formatter": { "enabled": false }
+    },
+    {
       "includes": ["**/slides/**", "apps/web/components/landing/**"],
       "linter": {
         "rules": {

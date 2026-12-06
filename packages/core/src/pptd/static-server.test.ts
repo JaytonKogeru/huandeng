@@ -185,6 +185,114 @@ describe('HUANDENG production document server', () => {
     expect(requests[1]).toEqual(requests[0]);
     expect(await client.request('/live-drawing')).toBeNull();
   });
+  it('fences live drawing at the authenticated writer before desktop disposal', async () => {
+    const { server, entryPath, session } = await fixture();
+    const client = await connectClient({ entry: entryPath });
+    const record = await readSessionDiscovery({ entry: entryPath });
+    const leaseId = randomUUID();
+    const closeGuard = (action: string, lease = leaseId, launcher = record.launcherToken) =>
+      nativeFetch(server.url + '/__pptd/close-guard', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-huandeng-launcher': launcher },
+        body: JSON.stringify({ action, leaseId: lease }),
+      });
+    expect((await closeGuard('acquire', leaseId, record.agentToken)).status).toBe(403);
+    const acquired = await closeGuard('acquire');
+    expect(acquired.status).toBe(200);
+    expect(await acquired.json()).toMatchObject({
+      epoch: session.epoch,
+      expiresAt: expect.any(Number),
+    });
+    const page = session.pages[0];
+    const start = { action: 'start', pageId: page.pageId, pageRevision: page.pageRevision };
+    await expect(client.request('/live-drawing', start)).rejects.toThrow('closing');
+    await closeGuard('release', randomUUID());
+    await expect(client.request('/live-drawing', start)).rejects.toThrow('closing');
+    expect((await closeGuard('release')).status).toBe(200);
+    const drawing = await client.request<{ sessionId: string }>('/live-drawing', start);
+    const append = {
+      action: 'append',
+      sessionId: drawing.sessionId,
+      stroke: {
+        color: '#147a7c',
+        width: 0.003,
+        points: [
+          [0.2, 0.2],
+          [0.4, 0.5],
+        ],
+      },
+    };
+    await client.request('/live-drawing', append);
+    const veto = await closeGuard('acquire');
+    expect(veto.status).toBe(400);
+    expect(await veto.json()).toMatchObject({ message: expect.stringContaining('drawing') });
+    expect(await client.request('/live-drawing')).toMatchObject({ strokes: [expect.any(Object)] });
+    await client.request('/live-drawing', append);
+    expect(await client.request('/live-drawing')).toMatchObject({
+      strokes: [expect.any(Object), expect.any(Object)],
+    });
+  }, 15_000);
+
+  it('recovers a lost live drawing receipt from the editor without adding a duplicate operation', async () => {
+    const { server, entryPath, session } = await fixture();
+    const client = await connectClient({ entry: entryPath });
+    const record = await readSessionDiscovery({ entry: entryPath });
+    const ui = await (
+      await nativeFetch(server.url + '/__pptd/auth/ui', {
+        method: 'POST',
+        headers: { 'x-huandeng-launcher': record.launcherToken },
+      })
+    ).json();
+    const page = session.pages[0];
+    const drawing = await client.request<{ sessionId: string }>('/live-drawing', {
+      action: 'start',
+      pageId: page.pageId,
+      pageRevision: page.pageRevision,
+    });
+    await client.request('/live-drawing', {
+      action: 'append',
+      sessionId: drawing.sessionId,
+      stroke: {
+        color: '#147a7c',
+        width: 0.003,
+        points: [
+          [0.2, 0.2],
+          [0.4, 0.5],
+        ],
+      },
+    });
+    const original = PptdStore.prototype.commit;
+    let lose = true;
+    vi.spyOn(PptdStore.prototype, 'commit').mockImplementation(async function (
+      this: PptdStore,
+      request,
+      previewHash,
+    ) {
+      const receipt = await original.call(this, request, previewHash);
+      if (lose && request.actor === 'canvas-agent') {
+        lose = false;
+        throw new Error('Lost receipt');
+      }
+      return receipt;
+    });
+    const finish = { action: 'finish', sessionId: drawing.sessionId };
+    await expect(client.request('/live-drawing', finish)).rejects.toThrow('Lost receipt');
+    expect(await client.request('/live-drawing')).toMatchObject({ status: 'unresolved' });
+    const retry = (token = ui.token) =>
+      nativeFetch(server.url + '/__pptd/live-drawing/retry', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-huandeng-token': token },
+        body: JSON.stringify(finish),
+      });
+    expect((await retry(record.agentToken)).status).toBe(403);
+    const receiptResponse = await retry();
+    expect(receiptResponse.status).toBe(200);
+    const receipt = await receiptResponse.json();
+    expect(await (await retry()).json()).toEqual(receipt);
+    expect(await client.request('/live-drawing')).toBeNull();
+    expect(await client.request('/history')).toHaveLength(1);
+  }, 15_000);
+
   it('keeps conflicted live ink readable and explicitly discardable', async () => {
     const { entryPath, session } = await fixture();
     const client = await connectClient({ entry: entryPath });
@@ -635,7 +743,7 @@ describe('HUANDENG production document server', () => {
     expect(await (await nativeFetch(`${server.url}/__pptd/health`)).json()).toEqual({
       ready: true,
       desktopProtocol: 2,
-      capabilities: ['live-drawing', 'proposals', 'selection-leases'],
+      capabilities: ['live-drawing', 'proposals', 'selection-leases', 'close-guard'],
     });
     expect(
       (

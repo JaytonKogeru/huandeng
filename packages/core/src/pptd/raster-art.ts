@@ -97,6 +97,35 @@ async function commitRasterArt(
   requestId: string,
   guard?: BoundRasterSave,
 ) {
+  const completed = await store.completedTransaction(requestId);
+  if (completed) {
+    const { request, result } = completed;
+    const operation = request.operations[0];
+    const saved =
+      operation?.op === 'element.patch'
+        ? operation.set
+        : operation?.op === 'element.add'
+          ? operation.element
+          : undefined;
+    const artifact = saved?.sourceArtifact as Record<string, unknown> | undefined;
+    const originalElementId = operation?.op === 'element.patch' ? operation.elementId : null;
+    if (
+      request.actor !== 'huandeng-editor' ||
+      request.operations.length !== 1 ||
+      !operation ||
+      !('pageId' in operation) ||
+      operation.pageId !== body.pageId ||
+      request.expected.pages?.[operation.pageId] !== body.pageRevision ||
+      originalElementId !== (body.elementId ?? null) ||
+      artifact?.kind !== 'raster-paint' ||
+      artifact.format !== 'psd' ||
+      artifact.revision !== hashBytes(inputBytes(body.psd, PSD_MAX)) ||
+      artifact.pngRevision !== hashBytes(inputBytes(body.png, PNG_MAX))
+    )
+      throw new PptdError('REQUEST_ID_REUSE', 'This request ID belongs to another artwork save.');
+    // Client identity is routing metadata. A fresh renderer can acknowledge the same saved art.
+    return result;
+  }
   const { snapshot, page, existing } = scope(store, body.pageId, body.elementId);
   if (!snapshot.writable) throw new PptdError('READ_ONLY', 'This project is read-only.');
   if (typeof body.pageRevision !== 'string' || !REV.test(body.pageRevision))
@@ -209,7 +238,6 @@ export function saveRasterArt(
         body.pageId,
         body.elementId,
         body.pageRevision,
-        body.originClientId,
         guard?.renderRevision,
         body.png,
         body.psd,

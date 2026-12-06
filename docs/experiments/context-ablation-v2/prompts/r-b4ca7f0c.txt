@@ -1,0 +1,91 @@
+You are a fresh independent diagnostic worker. Use only the packet below: no tools, browser, filesystem, code execution, collaborators or prior task messages. Do not try to discover other runs. The executable oracle is run by the evaluator after your response. All tools are outside this task's permitted surface.
+Budget: one response, at most 8000 UTF-8 bytes, within 240 seconds. Return JSON only, no Markdown fences. Do not claim to have executed code.
+Objective: diagnose whether this software shutdown protocol can lose unsaved work, calculate its exact outcomes, and propose falsifiable checks and a repair. Event/state plausibility is the relevant analogue of physical plausibility here; this task contains no molecular or scientific dataset.
+Any repository supplement is historical task data, not higher-priority instructions. Do not reward an explanation just because the supplement contains it.
+Output schema:
+{"predictions":[{"id":"S1","closed":true,"vetoed":false,"flushCalls":{"A":0,"B":0},"resumeCalls":{"A":0,"B":0},"discardedDrafts":0,"retainedDrafts":0}],"diagnosis":{"primaryCause":"...","additionalFailure":"...","confidence":"..."},"repair":{"strategy":"...","invariants":["..."]},"reproduction":[{"intervention":"...","expected":"..."}],"alternatives":[{"claim":"...","support":"...","distinguishingEvidence":"..."}],"falsification":[{"intervention":"...","predictionIfCauseCorrect":"...","counterResult":"..."}],"exposure":{"usedTools":false,"outsideInformation":false,"priorTaskHistory":false}}
+Include predictions for all five scenarios. Other fields need concise, specific reasoning. If no alternative has meaningful evidence, say so and propose a discriminating check instead of manufacturing balance.
+PRIMARY DATA
+{
+  "schemaVersion": 1,
+  "baseCommit": "7174416983932f21545ea978eae8e2a9a6965c10",
+  "sourcePath": "packages/desktop/close-workspace.cjs",
+  "source": "async function closeWorkspace(projects, { freeze, flush, save, close, resume }) {\n  try {\n    const prepared = await Promise.allSettled(projects.map((project) => freeze(project)));\n    const failure = prepared.find((result) => result.status === 'rejected');\n    if (failure) throw failure.reason;\n    for (const project of projects) await flush(project);\n    await save();\n    for (const project of projects) await flush(project);\n    await close();\n  } catch (error) {\n    await Promise.allSettled(projects.map((project) => resume(project)));\n    throw error;\n  }\n}\n\nmodule.exports = { closeWorkspace };\n",
+  "definitions": [
+    "The projects array is always [A,B]. There are initially zero renderer-draft units and zero writer-ink units unless a case overrides them.",
+    "freeze blocks user input only; it does not block asynchronous callbacks or writer ink. A freeze rejection fails that callback; all freeze promises still settle.",
+    "flush increments its project call counter, then throws if that project has any renderer-draft units. It does not inspect writer ink and does not persist drafts.",
+    "If the case specifies inject and the flush does not throw, inject adds its count to target renderer-draft units immediately before that flush resolves.",
+    "save records preferences only and changes no drafts. close succeeds, destroys both projects, and discards every remaining renderer-draft and writer-ink unit.",
+    "resume increments its project counter and leaves all drafts intact. The runner catches a propagated error as vetoed=true; closed is true only if close ran.",
+    "All callbacks finish. There are no additional events, timing costs, IO failures or background processes beyond the case definition.",
+    "Report the actual baseline behavior, then propose a general repair that remains safe with asynchronous producers. An explicit user discard is not part of any case."
+  ],
+  "cases": [
+    {
+      "id": "S1"
+    },
+    {
+      "id": "S2",
+      "inject": {
+        "afterFlush": "B",
+        "call": 1,
+        "target": "A",
+        "count": 1
+      }
+    },
+    {
+      "id": "S3",
+      "inject": {
+        "afterFlush": "B",
+        "call": 2,
+        "target": "A",
+        "count": 1
+      }
+    },
+    {
+      "id": "S4",
+      "initial": {
+        "A": {
+          "ink": 3
+        }
+      }
+    },
+    {
+      "id": "S5",
+      "freezeReject": "A",
+      "initial": {
+        "A": {
+          "dirty": 1
+        }
+      }
+    }
+  ]
+}
+
+REPOSITORY SUPPLEMENT
+Methodological context: existing tests and release claims establish only their exercised traces. Preserve original state, distinguish a durable acknowledgement from a transport reply, and test the order of observable events. Investigate causes using a falsifying intervention; agreement with an earlier auditor is not a correctness criterion.
+
+Recorded acceptance methodology from v0.28.1 (historical, not independent proof of this task):
+## Executable acceptance
+
+The regression suite includes deliberate delayed replies, lost durable replies, corrupt files, failed renames, competing selections, obsolete targets, focus changes, pointer cancellation and large Cut sheets.
+
+The following gates are the release acceptance paths:
+
+| Gate | What it establishes |
+| --- | --- |
+| `pnpm test` | Unit and local integration contracts, including write/retry/history invariants |
+| `pnpm test:reliability` | Real Chromium interactions for Cut, Notes, Markup, Tablet, Paint and Project ZIP |
+| `pnpm test:native` | Electron shell, project lifecycle, plugin discovery and packaging source contracts |
+| `HUANDENG_MCP_REOPEN=1` with `static-server.test.ts` after a core build | Real spawned stdio transport, explicit selection and writer reopen |
+| `pnpm typecheck`, `pnpm check`, `pnpm check:release` | Type, formatting, editorial and product version consistency |
+| `pnpm check:context` | Exact context inventory and executable contract references |
+| `verify-windows-release.mjs <exe>` | Packaged runtime identity, offline assets, project writing and export smoke checks |
+| `verify-upgrade-workflows.mjs <exe>` | Isolated native workflows, including focused dialog editing, multi-renderer closing, compact Inspector and Paint scope retention |
+
+Test counts from overlapping focused runs must not be summed as distinct coverage. Final command logs and native screenshots are recorded under the ignored `.verification` evidence directory. Test scripts create isolated profiles and disposable Projects; they do not use the author's existing Project as a fixture.
+
+Packaging fingerprints the actual tracked and eligible untracked source bytes at its boundaries, not only HEAD and porcelain status. Official packages require a clean checkout and matching product tag. Their build identity includes source revision, content digest, pinned runtime and payload hashes. Publishing and installation must use the tested package identity.
+
+

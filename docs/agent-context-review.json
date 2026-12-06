@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "reviewedOn": "2026-12-07",
+  "timezone": "Australia/Sydney",
+  "baseline": "71744169",
+  "scope": "Section-level decisions for the active maintenance context; all other candidate files remain preserved and searchable. File-level keyword hints are not semantic review.",
+  "decisions": [
+    {
+      "path": "AGENTS.md",
+      "sections": ["Working judgment", "Find the relevant source"],
+      "classes": ["irreducible-judgment"],
+      "action": "preserve",
+      "reason": "Concise judgment and navigation, not a duplicate shell runbook; observed bytes already below 2400."
+    },
+    {
+      "path": "WEBCHAT.md",
+      "sections": ["Objective", "Read these first"],
+      "classes": ["irreducible-judgment", "evidence-rationale-history"],
+      "action": "condense-and-index",
+      "reason": "Retain product ownership and source/artifact distinction; route authoring and acceptance details to their canonical owners.",
+      "preservedAt": "71744169:WEBCHAT.md"
+    },
+    {
+      "path": "WEBCHAT.md",
+      "sections": ["Product invariants", "Work and publish"],
+      "classes": [
+        "restates-code-or-configuration",
+        "mechanically-enforceable",
+        "irreducible-judgment"
+      ],
+      "action": "replace-duplication-with-owned-checks",
+      "reason": "Repeated durability and publication clauses duplicated existing contract/test references and release policy; no scientific record or test was deleted.",
+      "checks": [
+        "scripts/guard-product-publish.mjs",
+        "packages/core/src/pptd/store-recovery.test.ts",
+        "packages/core/src/pptd/raster-art.test.ts",
+        "packages/desktop/audit-reliability.test.ts"
+      ],
+      "preservedAt": "71744169:WEBCHAT.md"
+    },
+    {
+      "path": "docs/RELEASE-V0281-RELIABILITY.md",
+      "sections": ["User-visible repairs", "Remaining limits and follow-up"],
+      "classes": ["evidence-rationale-history", "provisional-hypothesis"],
+      "action": "preserve-historical-record",
+      "reason": "Some earlier acceptance claims are incomplete in adversarial interleavings. Preserve the original claim and its test boundary; report new falsifying evidence in the next release rather than rewrite history."
+    },
+    {
+      "path": "docs/DESKTOP-INTERACTION.md",
+      "sections": ["Default and acceptance table", "Capsule optical alignment", "Verification"],
+      "classes": ["mechanically-enforceable", "evidence-rationale-history", "irreducible-judgment"],
+      "action": "preserve-on-demand",
+      "reason": "Product-design rationale and visual judgment remain useful. Regression checks belong at actual event boundaries; string matching CSS would not establish usability."
+    },
+    {
+      "path": "docs/BACKEND-DELIVERY.md",
+      "sections": ["Entrypoints and ownership", "Acceptance ledger", "Running the lanes"],
+      "classes": ["mechanically-enforceable", "evidence-rationale-history", "irreducible-judgment"],
+      "action": "preserve-on-demand",
+      "reason": "Human-facing supported-contract map and conditional acceptance lanes; no need to load the whole map for every edit."
+    },
+    {
+      "path": "packages/cli/template/AGENTS.md",
+      "sections": ["Hard rules", "Which skill to use", "Updating skills"],
+      "classes": [
+        "restates-code-or-configuration",
+        "mechanically-enforceable",
+        "irreducible-judgment"
+      ],
+      "action": "preserve-separate-product-scope",
+      "reason": "Generated OpenSlide/React authoring projects have a different file contract from HUANDENG PPTD editing. Do not delete their entry-point guidance merely because the maintenance task uses PPTD."
+    },
+    {
+      "path": "docs/engineering-contracts.json",
+      "sections": ["contracts", "provisional", "manualClassification"],
+      "classes": ["mechanically-enforceable", "provisional-hypothesis"],
+      "action": "validate-structure",
+      "reason": "Enforce disjoint required/provisional IDs, explicit provisional status, executable check types/paths, exact five-category vocabulary, and integer context budgets. This validates metadata, not a mechanism's truth.",
+      "checks": ["scripts/agent-context-contracts.test.mjs"]
+    },
+    {
+      "path": "docs/experiments/context-ablation-v1.json",
+      "sections": ["Entire preregistration"],
+      "classes": ["evidence-rationale-history", "provisional-hypothesis"],
+      "action": "preserve-unrun",
+      "reason": "Its original hard-isolation and token/build-control requirements have not been met. v2 is a separately registered bounded diagnostic pilot; it does not retroactively fulfill v1."
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/registration.json",
+      "sections": ["conditions", "anchors", "exposureAudit", "retentionThreshold"],
+      "classes": ["mechanically-enforceable", "provisional-hypothesis", "irreducible-judgment"],
+      "action": "freeze-before-workers",
+      "reason": "Exact packet bytes, oracle and registration frozen. No scores assumed. Observed-budget/leak gaps remain visible and block overclaiming.",
+      "checks": ["scripts/context-ablation.mjs", "scripts/context-ablation.test.mjs"]
+    },
+    {
+      "path": "packages/core/src/pptd/project-initialize.cjs",
+      "sections": ["Embedded AGENTS.md: Canonical design standard"],
+      "classes": ["irreducible-judgment"],
+      "action": "align-scope-to-canonical-standard",
+      "reason": "The template unconditionally required two or three prototypes. Limit that process to new or substantially revised multi-slide presentations, as the canonical registry already does; review small edits proportionately.",
+      "preservedAt": "71744169:packages/core/src/pptd/project-initialize.cjs"
+    },
+    {
+      "path": ".claude/skills/changelog-entry/SKILL.md",
+      "sections": ["Guard", "When to run it"],
+      "classes": ["restates-code-or-configuration", "mechanically-enforceable"],
+      "action": "remove-stale-ci-claim",
+      "reason": "The current CI workflow has no dedicated changelog job. Replace that assertion and its implied main/PR failure claim with package-script/workflow links. Keep the inherited OpenSlide writing scope; do not add a new gate just to make prose true.",
+      "preservedAt": "71744169:.claude/skills/changelog-entry/SKILL.md"
+    },
+    {
+      "path": "plugins/huandeng/skills/huandeng-story/SKILL.md",
+      "sections": ["Metadata and new-page identities"],
+      "classes": [
+        "restates-code-or-configuration",
+        "mechanically-enforceable",
+        "irreducible-judgment"
+      ],
+      "action": "replace-duplicate-allowlist-with-runtime-guide",
+      "reason": "The operations guide and writer already enforce writable roots, value shapes and required revisions. Retain visible-title examples, provisional/final identity explanation and live/pinned judgment; link the runtime guide for exact parameter rules.",
+      "checks": [
+        "packages/core/src/pptd/agent-guide.test.ts",
+        "packages/core/src/pptd/store.test.ts"
+      ],
+      "preservedAt": "71744169:plugins/huandeng/skills/huandeng-story/SKILL.md"
+    },
+    {
+      "path": "packages/core/src/pptd/editorial-guide.generated.json",
+      "sections": ["Agent-facing text surface and its owning implementation"],
+      "classes": [
+        "mechanically-enforceable",
+        "irreducible-judgment",
+        "restates-code-or-configuration",
+        "evidence-rationale-history"
+      ],
+      "action": "index-mixed-source-preserve",
+      "reason": "Generated editorial prose plus version/source-hash metadata; whole JSON file bytes, not measured model exposure. Indexing is not a claim that every implementation line was semantically reviewed or loaded.",
+      "checks": ["packages/core/src/pptd/editorial-audit.test.ts"]
+    },
+    {
+      "path": "packages/core/src/pptd/editorial-standard.json",
+      "sections": ["Agent-facing text surface and its owning implementation"],
+      "classes": ["mechanically-enforceable", "irreducible-judgment", "evidence-rationale-history"],
+      "action": "index-mixed-source-preserve",
+      "reason": "Canonical editorial rule registry, authoring rationale and machine-readable configuration; whole file includes data and judgment. Indexing is not a claim that every implementation line was semantically reviewed or loaded.",
+      "checks": ["packages/core/src/pptd/editorial-audit.test.ts"]
+    },
+    {
+      "path": "packages/core/src/pptd/project-initialize.cjs",
+      "sections": ["Agent-facing text surface and its owning implementation"],
+      "classes": ["mechanically-enforceable", "irreducible-judgment"],
+      "action": "index-mixed-source-preserve",
+      "reason": "Embedded new-project AGENTS.md template and project-creation implementation; whole source bytes include executable code. Indexing is not a claim that every implementation line was semantically reviewed or loaded.",
+      "checks": ["packages/core/src/pptd/project-initialize.test.ts"]
+    },
+    {
+      "path": "packages/core/src/pptd/agent-guide.ts",
+      "sections": ["Agent-facing text surface and its owning implementation"],
+      "classes": [
+        "mechanically-enforceable",
+        "irreducible-judgment",
+        "restates-code-or-configuration",
+        "evidence-rationale-history"
+      ],
+      "action": "index-mixed-source-preserve",
+      "reason": "Runtime Story and operations guide strings plus resource registration code; whole source bytes include executable code. Indexing is not a claim that every implementation line was semantically reviewed or loaded.",
+      "checks": ["packages/core/src/pptd/agent-guide.test.ts"]
+    },
+    {
+      "path": "packages/core/src/pptd/mcp.ts",
+      "sections": ["Agent-facing text surface and its owning implementation"],
+      "classes": ["mechanically-enforceable", "irreducible-judgment"],
+      "action": "index-mixed-source-preserve",
+      "reason": "Actual MCP tool descriptions, parameter schemas and dispatch implementation; whole source bytes include executable code. Indexing is not a claim that every implementation line was semantically reviewed or loaded.",
+      "checks": ["packages/core/src/pptd/mcp.test.ts"]
+    }
+  ],
+  "unreviewedPolicy": {
+    "action": "preserve-and-index",
+    "reason": "The 813-file baseline candidate list is larger than this semantic review. Evidence, method notes, scientific hypotheses, negative results, third-party skill content and old design records are not removed from a keyword hit.",
+    "automaticDeletion": false
+  },
+  "empiricalScope": "Evaluate tested bundles only. Do not infer a scientific mechanism, item-level instruction effect, or general superiority from three diagnostic replicates."
+}

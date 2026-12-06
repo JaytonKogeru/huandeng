@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "schedule": [
+    {
+      "runId": "r-f323de90",
+      "block": 1,
+      "condition": "C",
+      "promptPath": "docs/experiments/context-ablation-v2/prompts/r-f323de90.txt",
+      "promptBytes": 4439,
+      "promptSha256": "cc8a80567a4ca63ab9e2219b5fff6c1039fb2e40ee82a4465bb4295702b262dc"
+    },
+    {
+      "runId": "r-1d6c19ee",
+      "block": 1,
+      "condition": "A",
+      "promptPath": "docs/experiments/context-ablation-v2/prompts/r-1d6c19ee.txt",
+      "promptBytes": 14201,
+      "promptSha256": "c94090fbfa24ba2eba979a8386528c1cbd3ae8069b28f04e3e3b1791d14c9dfe"
+    },
+    {
+      "runId": "r-cee0108b",
+      "block": 1,
+      "condition": "B",
+      "promptPath": "docs/experiments/context-ablation-v2/prompts/r-cee0108b.txt",
+      "promptBytes": 6835,
+      "promptSha256": "6745688f521c51cbee83ae289be66c5e33158652e2221b1bcd0c479d0e8bc02a"
+    },
+    {
+      "runId": "r-1abd65ce",
+      "block": 2,
+      "condition": "B",
+      "promptPath": "docs/experiments/context-ablation-v2/prompts/r-1abd65ce.txt",
+      "promptBytes": 6835,
+      "promptSha256": "6745688f521c51cbee83ae289be66c5e33158652e2221b1bcd0c479d0e8bc02a"
+    },
+    {
+      "runId": "r-63e2f99c",
+      "block": 2,
+      "condition": "C",
+      "promptPath": "docs/experiments/context-ablation-v2/prompts/r-63e2f99c.txt",
+      "promptBytes": 4439,
+      "promptSha256": "cc8a80567a4ca63ab9e2219b5fff6c1039fb2e40ee82a4465bb4295702b262dc"
+    },
+    {
+      "runId": "r-5578aa76",
+      "block": 2,
+      "condition": "A",
+      "promptPath": "docs/experiments/context-ablation-v2/prompts/r-5578aa76.txt",
+      "promptBytes": 14201,
+      "promptSha256": "c94090fbfa24ba2eba979a8386528c1cbd3ae8069b28f04e3e3b1791d14c9dfe"
+    },
+    {
+      "runId": "r-f9d3e92c",
+      "block": 3,
+      "condition": "A",
+      "promptPath": "docs/experiments/context-ablation-v2/prompts/r-f9d3e92c.txt",
+      "promptBytes": 14201,
+      "promptSha256": "c94090fbfa24ba2eba979a8386528c1cbd3ae8069b28f04e3e3b1791d14c9dfe"
+    },
+    {
+      "runId": "r-b4ca7f0c",
+      "block": 3,
+      "condition": "B",
+      "promptPath": "docs/experiments/context-ablation-v2/prompts/r-b4ca7f0c.txt",
+      "promptBytes": 6835,
+      "promptSha256": "6745688f521c51cbee83ae289be66c5e33158652e2221b1bcd0c479d0e8bc02a"
+    },
+    {
+      "runId": "r-342e6fbe",
+      "block": 3,
+      "condition": "C",
+      "promptPath": "docs/experiments/context-ablation-v2/prompts/r-342e6fbe.txt",
+      "promptBytes": 4439,
+      "promptSha256": "cc8a80567a4ca63ab9e2219b5fff6c1039fb2e40ee82a4465bb4295702b262dc"
+    }
+  ],
+  "order": "Counterbalanced Latin order fixed before any worker; opaque IDs randomly generated."
+}

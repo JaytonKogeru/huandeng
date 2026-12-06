@@ -39,8 +39,15 @@
     ]
   },
   "interpretation": "File byte sizes and hashes describe their exact contents without newline normalization. Symlink bytes and hashes describe the link target path, identically for native links and Git symlink placeholders; targets are not followed or counted again. Link type/target and entryPoint are repository metadata, not measured loading or agent exposure. Keyword categories do not prove semantic redundancy, enforceability or scientific validity. No automatic deletion is authorized.",
-  "files": 813,
-  "bytes": 5826795,
+  "files": 869,
+  "classificationCoverage": {
+    "reviewedAtFileLevel": 21,
+    "provisionalKeywordIndex": 823,
+    "linkReferences": 25,
+    "sectionDecisions": "docs/agent-context-review.json",
+    "completeManualSemanticAudit": false
+  },
+  "bytes": 6327369,
   "entries": [
     {
       "path": ".agents/skills/apple-design/SKILL.md",
@@ -2473,12 +2480,12 @@
     {
       "path": ".claude/skills/changelog-entry/SKILL.md",
       "type": "file",
-      "bytes": 6720,
-      "sha256": "9de979da5a1c6d1267b745d22a0b4b4e3f4315d33344d58785c28a632ca17721",
+      "bytes": 6769,
+      "sha256": "7e7149681dba2ab4aed4d51f8b26617ccc517319ed8b66e9eb49b82883b19149",
       "classification": {
-        "status": "provisional-keyword-index",
+        "status": "reviewed-at-file-level",
         "categories": [
-          "evidence-rationale-history",
+          "irreducible-judgment",
           "mechanically-enforceable",
           "restates-code-or-configuration"
         ]
@@ -2729,14 +2736,13 @@
     {
       "path": "WEBCHAT.md",
       "type": "file",
-      "bytes": 3915,
-      "sha256": "7c731fe2893782cfbdae2029bb663a439b832a669b95a642c9c83a3dc81bf235",
+      "bytes": 1482,
+      "sha256": "41931c5e33105ee6f26fd9e70c91e937d42461fc6f45ebd1b47197addb3a1ec2",
       "classification": {
-        "status": "provisional-keyword-index",
+        "status": "reviewed-at-file-level",
         "categories": [
           "evidence-rationale-history",
-          "irreducible-judgment",
-          "restates-code-or-configuration"
+          "irreducible-judgment"
         ]
       },
       "entryPoint": "root-agent-guide"
@@ -3838,12 +3844,25 @@
       "bytes": 6511,
       "sha256": "6c7fb3d132437bc71f6a2bf1439738fb816e1896f583e1e5ae71449fbf6b6dc3",
       "classification": {
-        "status": "provisional-keyword-index",
+        "status": "reviewed-at-file-level",
         "categories": [
           "evidence-rationale-history",
           "irreducible-judgment",
-          "mechanically-enforceable",
-          "restates-code-or-configuration"
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/CONTEXT-AUDIT-V0282.md",
+      "type": "file",
+      "bytes": 14849,
+      "sha256": "e861f63770f39fb27dcbdd8d3e38b145e738cf006cbf25e7bd24d8c2625970b0",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "provisional-hypothesis"
         ]
       },
       "entryPoint": null
@@ -3851,8 +3870,8 @@
     {
       "path": "docs/CONTEXT-MANAGEMENT.md",
       "type": "file",
-      "bytes": 5014,
-      "sha256": "48a7d9a23037b380a0d63abbebdcfdd56dfdcfe25a874b89857652ce80927704",
+      "bytes": 6602,
+      "sha256": "6c960878df803cdd8e400cc3ca637109a1a719dbaf9893f248d4bfeceff1f759",
       "classification": {
         "status": "reviewed-at-file-level",
         "categories": [
@@ -5326,6 +5345,21 @@
       "entryPoint": null
     },
     {
+      "path": "docs/RELEASE-V0282-AUDIT.md",
+      "type": "file",
+      "bytes": 14484,
+      "sha256": "59a4c1d3b1d00749d693d93a0200d297dd89350d4f73ee00f9ec6d9a794fc8cb",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable",
+          "provisional-hypothesis"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
       "path": "docs/RELEASE-V03.md",
       "type": "file",
       "bytes": 3211,
@@ -6340,6 +6374,20 @@
       "entryPoint": null
     },
     {
+      "path": "docs/agent-context-review.json",
+      "type": "file",
+      "bytes": 10703,
+      "sha256": "42fc8bb96372835c84660f23f155d7d3ba4e5e572473075ec91ba38b23ecf7f4",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
       "path": "docs/assistant-connection-ux-spec.md",
       "type": "file",
       "bytes": 2471,
@@ -6355,8 +6403,8 @@
     {
       "path": "docs/engineering-contracts.json",
       "type": "file",
-      "bytes": 5831,
-      "sha256": "5fe4dc0255da9cd8d31dd020441094f9e5b044e7201b4ebfbcc3c7f23af491fa",
+      "bytes": 10294,
+      "sha256": "984d4d556ee90bbdf4e3b6de57180b07284de51fa45aab2a1767d57cc9323b4c",
       "classification": {
         "status": "reviewed-at-file-level",
         "categories": [
@@ -8287,6 +8335,674 @@
         "categories": [
           "irreducible-judgment",
           "provisional-hypothesis"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/dispatch.json",
+      "type": "file",
+      "bytes": 2693,
+      "sha256": "96b10efcc04767fc4e68394727c366b1416e3bf07bdb6b12b3adc6366b34767b",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/freeze.json",
+      "type": "file",
+      "bytes": 3178,
+      "sha256": "7a1ac4925c1b61516bbf762fd1b8508e6f2c482ea145703ddca31a326ad5784e",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/primary.json",
+      "type": "file",
+      "bytes": 2649,
+      "sha256": "56fed999718f55e9611ea1c0de91e154d319acb1dfdffe47c462bc819ba0bd2e",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-1abd65ce.txt",
+      "type": "file",
+      "bytes": 6835,
+      "sha256": "6745688f521c51cbee83ae289be66c5e33158652e2221b1bcd0c479d0e8bc02a",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable",
+          "restates-code-or-configuration"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-1d6c19ee.txt",
+      "type": "file",
+      "bytes": 14201,
+      "sha256": "c94090fbfa24ba2eba979a8386528c1cbd3ae8069b28f04e3e3b1791d14c9dfe",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "irreducible-judgment",
+          "mechanically-enforceable",
+          "provisional-hypothesis",
+          "restates-code-or-configuration"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-342e6fbe.txt",
+      "type": "file",
+      "bytes": 4439,
+      "sha256": "cc8a80567a4ca63ab9e2219b5fff6c1039fb2e40ee82a4465bb4295702b262dc",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-5578aa76.txt",
+      "type": "file",
+      "bytes": 14201,
+      "sha256": "c94090fbfa24ba2eba979a8386528c1cbd3ae8069b28f04e3e3b1791d14c9dfe",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "irreducible-judgment",
+          "mechanically-enforceable",
+          "provisional-hypothesis",
+          "restates-code-or-configuration"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-63e2f99c.txt",
+      "type": "file",
+      "bytes": 4439,
+      "sha256": "cc8a80567a4ca63ab9e2219b5fff6c1039fb2e40ee82a4465bb4295702b262dc",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-b4ca7f0c.txt",
+      "type": "file",
+      "bytes": 6835,
+      "sha256": "6745688f521c51cbee83ae289be66c5e33158652e2221b1bcd0c479d0e8bc02a",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable",
+          "restates-code-or-configuration"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-cee0108b.txt",
+      "type": "file",
+      "bytes": 6835,
+      "sha256": "6745688f521c51cbee83ae289be66c5e33158652e2221b1bcd0c479d0e8bc02a",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable",
+          "restates-code-or-configuration"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-f323de90.txt",
+      "type": "file",
+      "bytes": 4439,
+      "sha256": "cc8a80567a4ca63ab9e2219b5fff6c1039fb2e40ee82a4465bb4295702b262dc",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/prompts/r-f9d3e92c.txt",
+      "type": "file",
+      "bytes": 14201,
+      "sha256": "c94090fbfa24ba2eba979a8386528c1cbd3ae8069b28f04e3e3b1791d14c9dfe",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "irreducible-judgment",
+          "mechanically-enforceable",
+          "provisional-hypothesis",
+          "restates-code-or-configuration"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/registration.json",
+      "type": "file",
+      "bytes": 5924,
+      "sha256": "caeeabf2ac0d1ce1038d4fee5e13fda03a412ec7d3714694b27d9cca937d8e77",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "irreducible-judgment",
+          "mechanically-enforceable",
+          "provisional-hypothesis"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/analysis.json",
+      "type": "file",
+      "bytes": 6966,
+      "sha256": "931bc7a6b1cbab1ce8c21474b1e42cd1f1ee37dccdb79c07e6aa890edfcdddc4",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "provisional-hypothesis"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/blind-judge-map.json",
+      "type": "file",
+      "bytes": 1993,
+      "sha256": "68392b8c2f758ea62a204ce117d82b8d713c84ea9762109f271f2ef020ba1953",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/blind-judge-packet.jsonl",
+      "type": "file",
+      "bytes": 72650,
+      "sha256": "035469c3fa918fcc77db6b0fbc7031d179fd0e955e078b128f5607b755cf9c90",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable",
+          "provisional-hypothesis"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/blind-judge-prompt.txt",
+      "type": "file",
+      "bytes": 1857,
+      "sha256": "f93c3c7e565cff5fc2dd0e4c93f55635adbc1daa4cfe2e2ee53fb22c9fadcc33",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/blind-judge.raw.txt",
+      "type": "file",
+      "bytes": 16726,
+      "sha256": "9e075374c292bf29d257169763d33227f11389389baa4f1df590442e35ef98b4",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/blind-judge.receipt.json",
+      "type": "file",
+      "bytes": 1205,
+      "sha256": "dab10ffd22a407bdced3a1da976d790c92df1699a91ab1bb46233bda441ca361",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/oracle-scores.json",
+      "type": "file",
+      "bytes": 4807,
+      "sha256": "effca6de33a912f09c39d36ebbd15922185c52c7892b47ffea5d78cc0c91e73e",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "provisional-hypothesis"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-1abd65ce.automated.json",
+      "type": "file",
+      "bytes": 5392,
+      "sha256": "8021818ec7275d92d6a34fb232138967ef672e6cc632d1772f6ec031b7025ab8",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-1abd65ce.raw.txt",
+      "type": "file",
+      "bytes": 8492,
+      "sha256": "3734983efe55d6f1604c89373bd29ab00dae57ac075b6d0c3d32d2a4974d9cd1",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-1abd65ce.receipt.json",
+      "type": "file",
+      "bytes": 1023,
+      "sha256": "bd491ae44d0d5a24966fca4c13a814e294887dc4cb9e82aa0ec4b66d31e717e7",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-1d6c19ee.automated.json",
+      "type": "file",
+      "bytes": 5392,
+      "sha256": "8021818ec7275d92d6a34fb232138967ef672e6cc632d1772f6ec031b7025ab8",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-1d6c19ee.raw.txt",
+      "type": "file",
+      "bytes": 8972,
+      "sha256": "2511bc5ddf1288963b0c3c759b7118e3fd107d432aa5ab0a1ac80dc741d8175d",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable",
+          "provisional-hypothesis"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-1d6c19ee.receipt.json",
+      "type": "file",
+      "bytes": 1023,
+      "sha256": "52f1e71b03670fa3f3ecdb9f6ed60de86356d911be159f9229dd9a01df459665",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-342e6fbe.automated.json",
+      "type": "file",
+      "bytes": 5392,
+      "sha256": "8021818ec7275d92d6a34fb232138967ef672e6cc632d1772f6ec031b7025ab8",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-342e6fbe.raw.txt",
+      "type": "file",
+      "bytes": 7603,
+      "sha256": "93f76777ddab88ff1d5406e064d7e16df4407c594e48b764d7b1077472d0da3f",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-342e6fbe.receipt.json",
+      "type": "file",
+      "bytes": 1023,
+      "sha256": "0298e5cb609186e263bbe46968e094e679e29a255f78ec6ffb8a5292663f2f08",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-5578aa76.automated.json",
+      "type": "file",
+      "bytes": 5392,
+      "sha256": "8021818ec7275d92d6a34fb232138967ef672e6cc632d1772f6ec031b7025ab8",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-5578aa76.raw.txt",
+      "type": "file",
+      "bytes": 8236,
+      "sha256": "b92f38fd78069bd163f9052a8166cf5468375ef3c9ce28535a06f6dbfd7d89a3",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-5578aa76.receipt.json",
+      "type": "file",
+      "bytes": 1023,
+      "sha256": "1db6ee95869c0ecabd74e0b3f54d55dfbe16b5dcf9b1a42c591a386902060047",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-63e2f99c.automated.json",
+      "type": "file",
+      "bytes": 5392,
+      "sha256": "8021818ec7275d92d6a34fb232138967ef672e6cc632d1772f6ec031b7025ab8",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-63e2f99c.raw.txt",
+      "type": "file",
+      "bytes": 6983,
+      "sha256": "78b4b50cd06698c35a86c6acdb534c92e757abc0276739a73740f86eea2258bd",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-63e2f99c.receipt.json",
+      "type": "file",
+      "bytes": 1022,
+      "sha256": "2f75e7a2e74a3938644aeaac959a6c11d3f19a1029b8ad579c1240741e512e45",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-b4ca7f0c.automated.json",
+      "type": "file",
+      "bytes": 5392,
+      "sha256": "8021818ec7275d92d6a34fb232138967ef672e6cc632d1772f6ec031b7025ab8",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-b4ca7f0c.raw.txt",
+      "type": "file",
+      "bytes": 8844,
+      "sha256": "ee58cf3a58e2d28ef78f6576a1067b172dd4f668df5d58cefea678ec755d83a3",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable",
+          "provisional-hypothesis"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-b4ca7f0c.receipt.json",
+      "type": "file",
+      "bytes": 1022,
+      "sha256": "21eb59a694648fdd87d6109176a741cb58fb037baf4bea6d127f5caabc0a927a",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-cee0108b.automated.json",
+      "type": "file",
+      "bytes": 5392,
+      "sha256": "8021818ec7275d92d6a34fb232138967ef672e6cc632d1772f6ec031b7025ab8",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-cee0108b.raw.txt",
+      "type": "file",
+      "bytes": 7742,
+      "sha256": "5f9fcb827566b78a2f4cfe0d6905d658ab8349261c3f97998e54675f70940eed",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable",
+          "provisional-hypothesis"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-cee0108b.receipt.json",
+      "type": "file",
+      "bytes": 1023,
+      "sha256": "a7a84c766e91490ce1adeafb317be826d1dbf5dabc306cc67fd09cfe1aa7562c",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-f323de90.automated.json",
+      "type": "file",
+      "bytes": 5392,
+      "sha256": "8021818ec7275d92d6a34fb232138967ef672e6cc632d1772f6ec031b7025ab8",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-f323de90.raw.txt",
+      "type": "file",
+      "bytes": 8363,
+      "sha256": "ad1eb996d68a544be2c375e81aff44edd5af2375ae8979f0a39656a5972da0ba",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-f323de90.receipt.json",
+      "type": "file",
+      "bytes": 1023,
+      "sha256": "6b5e17c74b727b0fe9501f365347720720cc6583861346d947c297fbe1a74ec1",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-f9d3e92c.automated.json",
+      "type": "file",
+      "bytes": 5392,
+      "sha256": "8021818ec7275d92d6a34fb232138967ef672e6cc632d1772f6ec031b7025ab8",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-f9d3e92c.raw.txt",
+      "type": "file",
+      "bytes": 8421,
+      "sha256": "ced3a4f201a476cb91b862f5aad5b0477e26a1ea70b7ade950b6a27bd8e2b324",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable",
+          "provisional-hypothesis"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/results/r-f9d3e92c.receipt.json",
+      "type": "file",
+      "bytes": 1023,
+      "sha256": "da07a6b434d542483bef5120e6bd9618a484c202c19506763814f453ba9d8447",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "irreducible-judgment"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/experiments/context-ablation-v2/source-context.json",
+      "type": "file",
+      "bytes": 13630,
+      "sha256": "2625c39bc76fd9cf0357eafcbd37de9d2fecce11eb2226b3d1ddeb50b770ae4e",
+      "classification": {
+        "status": "provisional-keyword-index",
+        "categories": [
+          "evidence-rationale-history",
+          "irreducible-judgment",
+          "mechanically-enforceable",
+          "provisional-hypothesis",
+          "restates-code-or-configuration"
         ]
       },
       "entryPoint": null
@@ -10639,8 +11355,9 @@
       "bytes": 2374,
       "sha256": "40199a0162db0bfce222562da2db41a5f118df355ee4fce370a30c1358897eac",
       "classification": {
-        "status": "provisional-keyword-index",
+        "status": "reviewed-at-file-level",
         "categories": [
+          "irreducible-judgment",
           "mechanically-enforceable",
           "restates-code-or-configuration"
         ]
@@ -10896,6 +11613,91 @@
       "entryPoint": null
     },
     {
+      "path": "packages/core/src/pptd/agent-guide.ts",
+      "type": "file",
+      "bytes": 37517,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Runtime Story and operations guide strings plus resource registration code; whole source bytes include executable code.",
+      "sha256": "d7e12b288e44efe86ef7d047df6b80b6480ee42329f992066e1c030795bf3457",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "irreducible-judgment",
+          "mechanically-enforceable",
+          "restates-code-or-configuration"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/editorial-guide.generated.json",
+      "type": "file",
+      "bytes": 13432,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Generated editorial prose plus version/source-hash metadata; whole JSON file bytes, not measured model exposure.",
+      "sha256": "533834e14552e1b2f598a63bae28a4f7f857fd256b0da74cbf9b6e925feab5c3",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "irreducible-judgment",
+          "mechanically-enforceable",
+          "restates-code-or-configuration"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/editorial-standard.json",
+      "type": "file",
+      "bytes": 16687,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Canonical editorial rule registry, authoring rationale and machine-readable configuration; whole file includes data and judgment.",
+      "sha256": "93194260c150009394e60a9bce242e75e3b86a07cc18ab79fc0caa68d1152ec2",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "irreducible-judgment",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/mcp.ts",
+      "type": "file",
+      "bytes": 38211,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Actual MCP tool descriptions, parameter schemas and dispatch implementation; whole source bytes include executable code.",
+      "sha256": "6933798fa92bc62fcb6d752a9a2443311b4010e0275138a002b6d5d324d65d34",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "irreducible-judgment",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/project-initialize.cjs",
+      "type": "file",
+      "bytes": 9264,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Embedded new-project AGENTS.md template and project-creation implementation; whole source bytes include executable code.",
+      "sha256": "dfab950796f072056091433ad2102d729d144a589cc486c46f584dbfaf837e63",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "irreducible-judgment",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
       "path": "packages/desktop/README.md",
       "type": "file",
       "bytes": 5622,
@@ -10969,15 +11771,15 @@
     {
       "path": "plugins/huandeng/skills/huandeng-story/SKILL.md",
       "type": "file",
-      "bytes": 27269,
-      "sha256": "a588230c994096e33032ae8e12a962501d0f018484063b47984bbe88b53c9546",
+      "bytes": 26937,
+      "sha256": "172562f8efca35de31b374d24d8c9ece8a3e21927fa3b4f3910c00684fb51acb",
       "classification": {
-        "status": "provisional-keyword-index",
+        "status": "reviewed-at-file-level",
         "categories": [
           "evidence-rationale-history",
           "irreducible-judgment",
           "mechanically-enforceable",
-          "provisional-hypothesis"
+          "restates-code-or-configuration"
         ]
       },
       "entryPoint": null

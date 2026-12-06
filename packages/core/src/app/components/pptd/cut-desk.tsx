@@ -123,7 +123,15 @@ export function CutDesk({
   const active = selected ?? (pages[0] && cutRouteKey(pages[0]));
   const routeKeys = useMemo(() => pages.map(cutRouteKey), [pages]);
   const occurrence = page ? cutOccurrenceId(page) : pages[0] ? cutOccurrenceId(pages[0]) : '';
-  const spanKey = JSON.stringify([occurrence, groupId, layerId]);
+  const spanKey = JSON.stringify([
+    source.deckId,
+    source.presentationId,
+    source.metadataRevision,
+    occurrence,
+    groupId,
+    layerId,
+    editing,
+  ]);
   const spanTarget = spanDraft?.key === spanKey ? spanDraft.target : undefined;
   const uploadScope = JSON.stringify([
     source.deckId,
@@ -249,6 +257,7 @@ export function CutDesk({
     try {
       const receipt = await onSave(change);
       onDraft(null);
+      setSpanDraft(undefined);
       if (!receipt.noOp) setRemoved(undefined);
       return receipt;
     } catch (failure) {

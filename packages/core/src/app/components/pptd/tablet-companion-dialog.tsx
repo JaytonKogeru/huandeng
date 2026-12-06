@@ -26,27 +26,36 @@ export function TabletCompanionDialog({ open, onOpenChange, backend, scope, page
       return;
     }
     let active = true;
+    let polling = false;
     const refresh = () => {
-      if (mutating.current) return;
+      if (mutating.current || polling) return;
+      polling = true;
       const request = ++requestSequence.current;
-      void backend.tabletCompanion('status').then(
-        (next) => {
-          if (active && request === requestSequence.current)
-            setStatus((old) =>
-              next.running &&
-              old &&
-              next.origin === old.origin &&
-              next.pageId === old.pageId &&
-              next.mode === old.mode
-                ? { ...next, code: old.code, expiresAt: old.expiresAt }
-                : next,
-            );
-        },
-        (error: unknown) => {
-          if (active && request === requestSequence.current)
-            setFailure(error instanceof Error ? error.message : String(error));
-        },
-      );
+      void backend
+        .tabletCompanion('status')
+        .then(
+          (next) => {
+            if (active && request === requestSequence.current) {
+              setFailure('');
+              setStatus((old) =>
+                next.running &&
+                old &&
+                next.origin === old.origin &&
+                next.pageId === old.pageId &&
+                next.mode === old.mode
+                  ? { ...next, code: old.code, expiresAt: old.expiresAt }
+                  : next,
+              );
+            }
+          },
+          (error: unknown) => {
+            if (active && request === requestSequence.current)
+              setFailure(error instanceof Error ? error.message : String(error));
+          },
+        )
+        .finally(() => {
+          polling = false;
+        });
     };
     refresh();
     const poll = setInterval(refresh, 2000);

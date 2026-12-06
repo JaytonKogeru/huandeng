@@ -58,6 +58,7 @@ interface StoredProposal {
   transaction: TransactionRequest;
   preview: TransactionPreview;
   guard?: ReviewBaselineGuard;
+  receiptUnresolved?: boolean;
   before: ProposalFrame;
   after: ProposalFrame;
   failure?: string;
@@ -123,21 +124,37 @@ export class ProposalInbox {
           record.transaction.deckId !== this.store.getSnapshot().deckId
         )
           throw new PptdError('INVALID_DOCUMENT', 'This proposal belongs to another project.');
-        if (record.status === 'applying') {
-          const receipt = await this.store.transactionReceipt(record.transaction);
-          if (receipt) {
-            record.receipt = receipt;
-            record.status = 'accepted';
-            delete record.failure;
-          } else {
+        const recovering = record.status === 'applying' || record.receiptUnresolved;
+        if (recovering) {
+          try {
+            const receipt = await this.store.transactionReceipt(record.transaction);
+            delete record.receiptUnresolved;
+            if (receipt) {
+              record.receipt = receipt;
+              record.status = 'accepted';
+              delete record.failure;
+            } else {
+              record.status = 'needs-rebase';
+              record.failure =
+                'The interrupted proposal was not committed. Prepare and review it again.';
+            }
+          } catch (error) {
             record.status = 'needs-rebase';
+            record.receiptUnresolved = true;
             record.failure =
-              'The interrupted proposal was not committed. Prepare and review it again.';
+              'The saved outcome could not be verified: ' +
+              (error instanceof Error ? error.message : String(error));
           }
+          record.updatedAt = new Date().toISOString();
         }
         this.records.set(record.id, record);
+        if (recovering) await this.persist(record).catch(() => {});
       }
-    })();
+    })().catch((error) => {
+      this.ready = undefined;
+      this.records.clear();
+      throw error;
+    });
     return this.ready;
   }
 
@@ -393,14 +410,24 @@ export class ProposalInbox {
         staged.updatedAt = new Date().toISOString();
         await this.persist(staged);
       } catch (error) {
-        staged.receipt ??= await this.store.transactionReceipt(staged.transaction);
+        staged.failure = error instanceof Error ? error.message : String(error);
+        try {
+          staged.receipt ??= await this.store.transactionReceipt(staged.transaction);
+          delete staged.receiptUnresolved;
+        } catch (receiptError) {
+          staged.receiptUnresolved = true;
+          staged.failure +=
+            '; saved outcome could not be verified: ' +
+            (receiptError instanceof Error ? receiptError.message : String(receiptError));
+        }
         const snapshot = this.store.getSnapshot();
         staged.status = staged.receipt
           ? 'accepted'
-          : snapshot.epoch === staged.epoch && snapshot.sequence === staged.sequence
+          : !staged.receiptUnresolved &&
+              snapshot.epoch === staged.epoch &&
+              snapshot.sequence === staged.sequence
             ? 'pending'
             : 'needs-rebase';
-        staged.failure = error instanceof Error ? error.message : String(error);
         await this.persist(staged).catch(() => {});
         if (!staged.receipt) throw error;
       } finally {

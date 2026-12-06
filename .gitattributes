@@ -1,2 +1,9 @@
 * text=auto eol=lf
 docs/agent-context-inventory.json linguist-generated=true
+# Preserve preregistered and raw evidence bytes across checkouts.
+docs/experiments/context-ablation-v2/** -text
+# Frozen prompts retain their exact registered final blank lines.
+docs/experiments/context-ablation-v2/prompts/*.txt whitespace=-blank-at-eof
+scripts/context-ablation.mjs -text
+scripts/context-ablation.test.mjs -text
+scripts/prepare-context-ablation.mjs -text

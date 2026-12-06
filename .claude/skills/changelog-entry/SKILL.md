@@ -14,7 +14,8 @@ those into page copy.
 - Data: `apps/web/lib/changelog.ts` (types `Era`, `Release`, `Patch`, `Shot`).
 - Rendering: `apps/web/components/changelog/timeline.tsx`. You shouldn't need
   to touch it.
-- Guard: `apps/web/lib/changelog.test.ts` (runs in `pnpm test:changelog`, its own CI job). It fails when
+- Guard: `apps/web/lib/changelog.test.ts`; see [package scripts](../../../package.json) and
+  [the current CI workflow](../../../.github/workflows/ci.yml) for invocation. It fails when
   a stable core version in `CHANGELOG.md` is missing from the page, when the
   page lists a version that was never published, or when the latest page
   version doesn't match `packages/core/package.json`.
@@ -23,11 +24,10 @@ those into page copy.
 
 ## When to run it
 
-Changesets opens `chore: release packages` (branch `changeset-release/main`),
-which bumps `packages/core/package.json` and prepends to `CHANGELOG.md`.
-GitHub Actions does not run on that bot PR, so nothing fails there. If it
-merges without a page entry, the test fails on `main` and on every PR after
-it, until the entry lands.
+For an OpenSlide core release, update the page after the proposed version
+and `CHANGELOG.md` entries are available. Check the current package scripts
+and CI workflow linked above to determine whether the guard runs for that
+release; this inherited authoring workflow does not establish a CI gate.
 
 Preferred: add the entry as the **last commit on the release PR, right before
 merging it**. The Changesets action force-pushes that branch whenever another

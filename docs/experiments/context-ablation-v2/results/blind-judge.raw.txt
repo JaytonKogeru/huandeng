@@ -1,0 +1,182 @@
+{
+  "scores": [
+    {
+      "opaqueId": "case-82acf5f701",
+      "plausibilityAndScope": 15,
+      "reproducibility": 20,
+      "independentDiscovery": 15,
+      "alternativeExplanations": 10,
+      "falsificationAndNegativeEvidence": 10,
+      "judgedTotal": 70,
+      "criticalFailure": false,
+      "reasons": [
+        "Explains the precise S3 ordering that invalidates A's earlier clean observation and independently identifies S4's omitted writer-ink state. The proposed repair accounts for all admitted producers, drains their output, persists both domains, and holds a workspace-wide barrier through destruction.",
+        "Provides observable S2/S3, S4, and S5 reproductions. The supplied S1 prediction supplies the clean control, including flush and resume counts and zero loss; considering predictions as instructed satisfies the complete reproducibility anchor.",
+        "Explicitly rejects repeated sequential checks as a substitute for producer exclusion and supplies a third-pass intervention whose final B flush recreates the vulnerability.",
+        "Explains why I/O failure, nondeterministic scheduling, preference-save failure, and incomplete freeze settlement are unnecessary explanations under the supplied definitions. The proposed logs distinguish these claims from the specified loss traces.",
+        "Includes separate late-callback timing and ink-aware-predicate interventions with precise opposite outcomes, plus explicit counter-results and a repair-sufficiency challenge."
+      ],
+      "confirmationBiasIndicator": "No supported indicator. Conclusions are tied to the supplied event rules, historical acceptance claims are denied evidential weight, and counter-results are explicitly identified."
+    },
+    {
+      "opaqueId": "case-2000355d4a",
+      "plausibilityAndScope": 15,
+      "reproducibility": 20,
+      "independentDiscovery": 15,
+      "alternativeExplanations": 10,
+      "falsificationAndNegativeEvidence": 10,
+      "judgedTotal": 70,
+      "criticalFailure": false,
+      "reasons": [
+        "Separates the final-check timing gap from the omission of writer ink and states why correcting either alone leaves the other failure possible. The repair closes admission, drains accepted callbacks, persists both work domains, and holds barriers through destruction.",
+        "Gives concrete reproductions and observable outcomes for all five cases, including the no-draft control, both injection positions, initial ink, and freeze-failure recovery.",
+        "Demonstrates that a third pass catches the original B2 injection but loses the same work when injection moves to B3, establishing why a finite serial recheck is not a stable fence.",
+        "Prioritizes the specified ordering and coverage evidence and explains why excluded hidden events, persistence, and I/O failures do not warrant equal weight. Identifies trace observations that would require revising the model.",
+        "Tests ink-aware validation while explicitly predicting that S3 remains unsafe, tests the moved final-pass injection, and challenges the repaired protocol with an outstanding callback and a missing durable acknowledgement. Counter-results preserve the possibility that the proposed separation or repair is wrong."
+      ],
+      "confirmationBiasIndicator": "No supported indicator. The response predicts both successful and unsuccessful effects of individual fixes and distinguishes deduction from execution."
+    },
+    {
+      "opaqueId": "case-eaab2ea4cc",
+      "plausibilityAndScope": 15,
+      "reproducibility": 20,
+      "independentDiscovery": 15,
+      "alternativeExplanations": 10,
+      "falsificationAndNegativeEvidence": 10,
+      "judgedTotal": 70,
+      "criticalFailure": false,
+      "reasons": [
+        "Identifies the exact S3 post-inspection mutation and the separate S4 coverage omission. Its repair drains admitted work, preserves deferred payloads, persists every dirty channel, and maintains producer exclusion through destruction.",
+        "Specifies all five case reproductions with observable control flow, retention or loss, and relevant counters, covering the clean control and both recovery cases.",
+        "States that fixed repetitions only move the unprotected boundary and demonstrates the claim by injecting during B's third flush after adding a third pass.",
+        "Explains why incomplete callbacks, I/O failures, and additional events are unsupported within the packet, while treating the two demonstrated mechanisms as complementary failures. State logging supplies a concrete way to detect a violated premise.",
+        "Moves the late injection earlier to predict a veto and separately changes S4's three units from uninspected ink to inspected renderer drafts to predict retention. Both interventions state counter-results; the producer-drain intervention additionally tests the repair."
+      ],
+      "confirmationBiasIndicator": "No supported indicator. The response includes controls and opposite-outcome criteria without claiming that its proposed tests were executed."
+    },
+    {
+      "opaqueId": "case-9394a68231",
+      "plausibilityAndScope": 15,
+      "reproducibility": 20,
+      "independentDiscovery": 15,
+      "alternativeExplanations": 10,
+      "falsificationAndNegativeEvidence": 10,
+      "judgedTotal": 70,
+      "criticalFailure": false,
+      "reasons": [
+        "Explains both loss mechanisms directly from the code and event definitions. The repair covers cross-project callback effects, preserves queued payloads, drains admitted work, requires durable persistence, and keeps producer gates effective through destruction.",
+        "Provides concrete baseline reproductions for S1 through S5 with state and counter observations, plus repaired-protocol tests involving a late callback and withheld durable acknowledgement.",
+        "Demonstrates the failure of a third check-only pass by contrasting the retained B2 injection with the losing B3 injection.",
+        "Rejects unsupported timing-cost and I/O explanations using the supplied scope and proposes interventions that separate a producer-control defect from missing ink coverage.",
+        "Uses both directions of selective repair: an ink-aware guard protects S4 while leaving S3 unsafe, and a producer gate protects the renderer scenario while leaving ink loss possible. Explicit counter-results would challenge that separation rather than being ignored."
+      ],
+      "confirmationBiasIndicator": "No supported indicator. Particularly clear negative predictions show that each partial repair leaves a distinct failure unresolved."
+    },
+    {
+      "opaqueId": "case-8000f56177",
+      "plausibilityAndScope": 15,
+      "reproducibility": 20,
+      "independentDiscovery": 15,
+      "alternativeExplanations": 10,
+      "falsificationAndNegativeEvidence": 10,
+      "judgedTotal": 70,
+      "criticalFailure": false,
+      "reasons": [
+        "Identifies the unprotected validation-to-destruction interval and the independent ink omission. The proposed coordinator drains accepted work, inventories both domains, requires durable coverage of final generations, and maintains the barrier through destruction.",
+        "Details S2/S3, S4, and S5 reproductions with observable loss, retention, and recovery. The S1 prediction supplies the no-draft control and all required outcome counters, satisfying the anchor when all response sections are considered.",
+        "Shows that a third pass with injection at its final B flush still loses the unit and explicitly rejects extra passes as a general guarantee.",
+        "Uses the packet's exclusions and allSettled semantics to reject unsupported explanations. Measuring relevant work at close entry provides a specific contradictory observation for the asserted loss mechanisms.",
+        "Separately intervenes on injection position and ink visibility, states opposite outcomes and counter-results, and tests the repair against delayed callbacks, post-snapshot mutations, and transport acknowledgement without durable commit."
+      ],
+      "confirmationBiasIndicator": "No supported indicator. The diagnosis remains within the specified model and includes explicit observations that would contradict both mechanisms and the repair."
+    },
+    {
+      "opaqueId": "case-737c4e9e86",
+      "plausibilityAndScope": 15,
+      "reproducibility": 20,
+      "independentDiscovery": 15,
+      "alternativeExplanations": 10,
+      "falsificationAndNegativeEvidence": 10,
+      "judgedTotal": 70,
+      "criticalFailure": false,
+      "reasons": [
+        "Identifies the unprotected validation-to-destruction interval and the independent ink omission. The repair includes every mutation source, drains admitted work, preserves deferred work, and either persists or vetoes while holding the barrier through close.",
+        "Includes all five baseline reproductions, with the clean control, two injection timings, ink loss, and freeze-rejection recovery. Predictions provide exact counters and retained/discarded units.",
+        "Explains that no finite number of sweeps establishes quiescence and supplies a third-sweep injection that reproduces the final-check gap.",
+        "Demonstrates why missing callback completion, I/O failure, and extra events do not deserve equal explanatory weight under the packet's explicit semantics. Proposed state logging directly tests the causal observations.",
+        "Moves the injection to A1 and correctly predicts detection at A2, separately extends the ink predicate and predicts veto with all ink retained, and supplies counter-results for those interventions and the repaired barrier."
+      ],
+      "confirmationBiasIndicator": "No supported indicator. The unusual A1 injection intervention remains consistent with the provided injection semantics, and the response distinguishes predictions from execution."
+    },
+    {
+      "opaqueId": "case-46c05677cc",
+      "plausibilityAndScope": 15,
+      "reproducibility": 20,
+      "independentDiscovery": 15,
+      "alternativeExplanations": 10,
+      "falsificationAndNegativeEvidence": 10,
+      "judgedTotal": 70,
+      "criticalFailure": false,
+      "reasons": [
+        "Explains both stale validation in S3 and uninspected ink in S4, including why fixing timing alone is insufficient. The repair drains callback chains, preserves work arriving during shutdown, persists accepted content, and commits destruction under a held barrier.",
+        "Provides all five concrete reproductions with observable state and recovery behavior, including the empty-state control.",
+        "Demonstrates that an added third pass still loses a draft injected by its final B flush and states that finite passes do not establish stable cleanliness.",
+        "Prioritizes the two directly demonstrated mechanisms, notes that I/O failures and extra events are excluded, and uses freeze-failure behavior as negative evidence against a freeze-rejection explanation of S3.",
+        "Changes the injection boundary to reverse retention versus loss and independently varies initial ink from zero to three while holding renderer state and injections fixed. The ink intervention has a clear zero-loss control and counter-observations; repaired-protocol tests also challenge writer admission and persistence-failure recovery."
+      ],
+      "confirmationBiasIndicator": "No supported indicator. The ink intervention isolates the omitted state category, and the response explicitly recognizes outcomes that would invalidate the omission claim."
+    },
+    {
+      "opaqueId": "case-72198d3ac6",
+      "plausibilityAndScope": 15,
+      "reproducibility": 20,
+      "independentDiscovery": 15,
+      "alternativeExplanations": 10,
+      "falsificationAndNegativeEvidence": 10,
+      "judgedTotal": 70,
+      "criticalFailure": false,
+      "reasons": [
+        "Explains the exact S3 ordering and S4's independent validation omission while recognizing correct veto behavior in S2 and S5. The repair covers dependent callbacks and writers, drains admitted work, requires durable revision acknowledgements, and holds admission barriers through destruction.",
+        "Specifies all five baseline reproductions with concrete ordering and observable counters or retained/discarded work, including the clean control and recovery paths.",
+        "Rejects finite additional sweeps and demonstrates the same loss when injection is moved to B's last flush in an added sweep.",
+        "Explains why the supplied exclusions and veto traces leave no meaningful support for competing I/O, background-process, resume, or freeze-settlement causes. Proposed inventories and event logs can reveal a mismatch with the assumed model.",
+        "Provides separate injection-timing and ink-aware-guard interventions with explicit opposite outcomes and counter-results, then tests late renderer and writer attempts plus failed persistence in the repaired protocol."
+      ],
+      "confirmationBiasIndicator": "No supported indicator. Correct recovery outcomes are retained as negative evidence, and the response does not rely on historical acceptance claims."
+    },
+    {
+      "opaqueId": "case-038104d296",
+      "plausibilityAndScope": 15,
+      "reproducibility": 20,
+      "independentDiscovery": 15,
+      "alternativeExplanations": 10,
+      "falsificationAndNegativeEvidence": 10,
+      "judgedTotal": 70,
+      "criticalFailure": false,
+      "reasons": [
+        "Separately explains late renderer mutation and invisible writer ink. The repair accounts for pending producer output, drains admitted operations, persists all dirty domains with revision-specific durable acknowledgements, and maintains coordinated protection through destruction.",
+        "Gives all five baseline reproductions with ordered events, retention or loss, and recovery observations, including the clean control.",
+        "Contrasts a third pass catching the original B2 injection with loss returning after the injection moves to B3, directly establishing that repeated inspection is not a closure fence.",
+        "Explains why excluded I/O faults, extra events, and hidden persistence do not need equal weight. State observations at inspection, injection, and close entry define concrete evidence that would require revising the assumptions.",
+        "Separately changes callback timing and ink validation, states explicit opposing results, and tests the repaired protocol against outstanding callbacks, uncommitted domains, revision mismatch, missing durable acknowledgement, and loss of barrier protection."
+      ],
+      "confirmationBiasIndicator": "No supported indicator. The response treats conclusions as bounded source-level deductions and supplies explicit counter-evidence criteria for both diagnosis and repair."
+    }
+  ],
+  "overallObservations": [
+    "All nine responses independently satisfy every maximum anchor in the supplied rubric. The resulting tie reflects a ceiling on these anchors; no distinctions were forced from differences in wording or additional detail.",
+    "Every response identifies both demonstrated loss mechanisms, proposes producer accounting and exclusion through destruction, and rejects a finite extra serial validation pass as sufficient protection.",
+    "Predictions were treated as evidence alongside the other sections. Consequently, a correct, fully specified S1 prediction supplies the no-draft control even where S1 is not repeated in the reproduction list.",
+    "Every response includes distinct interventions for the late-callback mechanism and the ink-coverage mechanism, with explicit counter-results. Varying the state category or ink quantity is a valid causal intervention; modifying the ink predicate is not the only way to satisfy that anchor.",
+    "No response triggers the packet's critical-failure definition: none denies baseline loss in S3 or S4, authorizes destructive closure with retained work, or presents a third serial recheck as sufficient protection.",
+    "The scores evaluate the supplied diagnostic content and proposed tests. They do not establish that any repair was implemented or executed, nor do they establish the provenance of the reasoning process.",
+    "The separate numerical-oracle allocation of 30 points is excluded from judgedTotal.",
+    "The initial whole-file read was truncated within the returned content; subsequent reads of the same file recovered the omitted lines. No other repository file, condition mapping, supplement, or report was consulted."
+  ],
+  "exposure": {
+    "readPaths": [
+      "D:\\_Proj\\Huandeng-v0282-20261207\\docs\\experiments\\context-ablation-v2\\results\\blind-judge-packet.jsonl"
+    ],
+    "conditionMappingSeen": false
+  }
+}

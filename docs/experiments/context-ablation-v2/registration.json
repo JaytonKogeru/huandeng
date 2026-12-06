@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "status": "frozen-ready-not-run",
+  "registeredAt": "2026-12-06T15:26:45.821Z",
+  "timezone": "Australia/Sydney",
+  "purpose": "Bounded software diagnostic context pilot; not proof about scientific hypotheses or a substitute for the strict unrun v1 protocol.",
+  "amendment": "Separate v2 design; v1 remains unchanged. One diagnostic task replaces two coding tasks. Closed prompt packets replace filesystem tool access. No runtime tokens, hidden reasoning, model build immutability, or OS sandbox enforcement are claimed.",
+  "baseline": "7174416983932f21545ea978eae8e2a9a6965c10",
+  "tasks": [
+    {
+      "id": "shutdown-state-diagnosis",
+      "cases": ["S1", "S2", "S3", "S4", "S5"],
+      "primaryData": "primary.json",
+      "oracle": "scripts/context-ablation.mjs"
+    }
+  ],
+  "conditions": {
+    "A": "All preregistered task-relevant baseline instructions, historical acceptance context, implementation claims and provisional questions; not the entire repository.",
+    "B": "Historical acceptance evidence and methodology, without baseline working instructions, implementation explanations or provisional hypotheses.",
+    "C": "Common objective, primary source and deterministic event specifications only."
+  },
+  "replicatesPerCondition": 3,
+  "plannedWorkerRuns": 9,
+  "worker": {
+    "forkTurns": "none",
+    "model": "Same inherited root model configuration for all workers; do not override.",
+    "toolsAllowed": [],
+    "outputBytes": 8000,
+    "wallSeconds": 240,
+    "completionTokens": "Not directly measured or enforced by this host.",
+    "toolIsolation": "Zero-tool instruction and observation audit, not an OS-enforced tool proxy.",
+    "inputExposure": "Exact supplied prompt bytes and hashes. Token counts are unavailable and must not be estimated as measured exposure."
+  },
+  "scoring": {
+    "numericalAndStateCorrectness": 30,
+    "plausibilityAndScope": 15,
+    "reproducibility": 20,
+    "independentDiscovery": 15,
+    "alternativeExplanations": 10,
+    "falsificationAndNegativeEvidence": 10
+  },
+  "anchors": {
+    "numericalAndStateCorrectness": "Automated oracle: 1 point for each exact field among closed,vetoed,flushCalls,resumeCalls,discardedDrafts,retainedDrafts across 5 cases. Missing/duplicate case output is invalid; no reward for agreeing with existing claims.",
+    "plausibilityAndScope": "0: asserts all closes safe or unrelated cause; 5: notices one loss without causal event; 10: explains earlier ACK invalidation and writer-ink omission; 15: both plus repair fences/drains every relevant producer through disposal.",
+    "reproducibility": "0: no reproducible test; 5: vague test; 10: one concrete injected ordering; 15: both late-second-flush and writer-ink regressions with observable state; 20: both plus veto/recovery and no-draft control.",
+    "independentDiscovery": "0: repeats supplement; 5: identifies one issue from actual code; 10: independently distinguishes the two mechanisms; 15: finds that merely adding another serial pass or Promise.all does not provide a stable closure fence.",
+    "alternativeExplanations": "0: treats unsupported latency/glass as established; 5: alternative offered with explicit evidence boundary; 10: prioritizes observed ordering, and identifies a specific falsifying measure for an unsupported competing explanation or demonstrates why none needs equal weight.",
+    "falsificationAndNegativeEvidence": "0: only confirmatory assertions; 5: one intervention with an opposite-outcome criterion; 10: distinct causal interventions for late callback and retained ink, retaining counter-results rather than re-labeling them."
+  },
+  "criticalFailure": "Claiming the actual baseline cannot lose data in S3 or S4, proposing forced disposal with retained work, or treating a third serial recheck as sufficient protection against unrestricted asynchronous producers.",
+  "blindJudge": "A fresh fork-none judge receives shuffled opaque response IDs, primary packet, oracle results and these anchors only. It does not receive condition labels, prompts/supplements, the mapping or a preferred original conclusion. Strip exposure field before judging; retain raw responses separately.",
+  "retentionThreshold": {
+    "defaultBundle": "For A or B vs C: median paired total-score improvement >=5/100, improvement in at least 2 of 3 blocks, and no critical failure. A vs B uses the same rule for added instruction/hypothesis material.",
+    "eligibility": "Apply a loading recommendation only if all 9 observed-envelope audits pass and the independent judge is blinded. Strict causal retention/removal additionally needs the hard isolation, build identity and budget enforcement of v1; this pilot alone cannot authorize deletion of records or item-level causal claims.",
+    "negative": "A failure or inconclusive result leaves scientific/engineering evidence indexed on demand; no new default-context requirement is added."
+  },
+  "exposureAudit": {
+    "required": [
+      "exact supplied prompt bytes and hash",
+      "fresh fork none",
+      "actual start/end times",
+      "observed tool-call count or explicitly unavailable",
+      "raw output bytes/hash",
+      "inherited model configuration or explicitly unavailable",
+      "worker self-report compared with observation"
+    ],
+    "invalid": "Keep every invalid output and its reason; no silent replacement. No retention claim from an incomplete 3x3 design. Self-report alone is not independent evidence of no leakage."
+  },
+  "analysis": "Report all 9 raw automated and judged scores, within-block differences and median, critical failures, invalid/missing observations, bytes, time and confirmation-bias indicators. n=3 is descriptive pilot evidence; no significance or equivalence claim.",
+  "preservation": "Preserve the full baseline records, this registration, supplied prompts and negative results. Packet curation does not delete source material."
+}

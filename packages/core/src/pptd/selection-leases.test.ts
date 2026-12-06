@@ -36,3 +36,18 @@ describe('foreground selection leases', () => {
     expect(leases.read()).toMatchObject({ status: 'pending', pageId: null });
   });
 });
+
+it('retains sequence watermarks after expiry without keeping foreground selection alive', () => {
+  let now = 0;
+  const leases = new SelectionLeases(() => now);
+  const recent = leases.reserve('ui', { clientId: 'editor', sequence: 12 })!;
+  leases.commit(recent, { pageId: 'new', elementIds: [] });
+  now = 30_001;
+  expect(leases.read().status).toBe('none');
+  expect(leases.reserve('ui', { clientId: 'editor', sequence: 11 })).toBeUndefined();
+  const next = leases.reserve('ui', { clientId: 'editor' })!;
+  expect(next.sequence).toBe(13);
+  expect(leases.commit(recent, { pageId: 'stale', elementIds: [] })).toBe(false);
+  expect(leases.commit(next, { pageId: 'fresh', elementIds: [] })).toBe(true);
+  expect(leases.read()).toMatchObject({ status: 'selected', pageId: 'fresh' });
+});
