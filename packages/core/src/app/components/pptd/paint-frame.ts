@@ -1,8 +1,17 @@
 import { PptdClientError } from '@/lib/pptd-backend';
+import type { PaintCommandResult } from '../../../pptd/paint-commands';
 
 export { paintCanvasSize } from '../../../pptd/paint-canvas-size';
 
 export type PaintFrameMessage =
+  | { type: 'huandeng-paint:command-result'; id: string; result: PaintCommandResult; error?: never }
+  | {
+      type: 'huandeng-paint:command-result';
+      id: string;
+      error: string;
+      code: string;
+      result?: never;
+    }
   | { type: 'huandeng-paint:ready' }
   | { type: 'huandeng-paint:dirty'; dirty: boolean }
   | { type: 'huandeng-paint:open-error'; error: string }
@@ -18,6 +27,19 @@ export function paintFrameMessage(
 ): PaintFrameMessage | null {
   if (!frame || event.source !== frame || event.origin !== origin || !event.data) return null;
   const { type, id, png, psd } = event.data;
+  if (type === 'huandeng-paint:command-result' && typeof id === 'string' && id.length <= 160) {
+    if (typeof event.data.error === 'string' && typeof event.data.code === 'string')
+      return { type, id, error: event.data.error, code: event.data.code };
+    const result = event.data.result;
+    if (
+      result &&
+      typeof result === 'object' &&
+      typeof result.paintRevision === 'string' &&
+      Array.isArray(result.layers)
+    )
+      return { type, id, result };
+    return null;
+  }
   if (type === 'huandeng-paint:ready') return { type };
   if (type === 'huandeng-paint:snapshot-result' && Number.isSafeInteger(id)) {
     if (typeof event.data.error === 'string' && psd === undefined)

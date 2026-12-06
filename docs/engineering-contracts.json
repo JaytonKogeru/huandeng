@@ -136,6 +136,57 @@
         "scripts/context-ablation.test.mjs"
       ],
       "invariant": "Provisional claims stay optional; metadata and exact-byte evidence are validated; unknown exposure or exceeded evaluation budgets cannot be silently scored as a controlled run."
+    },
+    {
+      "id": "agent-command-identity",
+      "source": "v0.29 functional parity",
+      "checks": [
+        "packages/core/src/pptd/editor-control.test.ts",
+        "packages/core/src/pptd/editor-control-boundaries.test.ts",
+        "packages/core/src/pptd/functional-parity.http.test.ts"
+      ],
+      "invariant": "Only the owning UI renderer receives and acknowledges explicitly targeted commands. Exact request retries never reexecute delivered work; invalid registration and heartbeat leave existing work intact. Queues, leases and retained results are bounded."
+    },
+    {
+      "id": "agent-ui-completion",
+      "source": "v0.29 functional parity",
+      "checks": [
+        "packages/core/src/app/lib/editor-control-commit.browser.test.ts",
+        "packages/core/src/app/lib/use-agent-control.test.ts",
+        "scripts/verify-agent-parity.mjs"
+      ],
+      "invariant": "Ordinary acknowledgements describe committed UI state. Terminal close acknowledges acceptance before destruction and its eventual completion is observed separately."
+    },
+    {
+      "id": "paint-programmatic-parity",
+      "source": "v0.29 functional parity",
+      "checks": [
+        "packages/core/src/pptd/paint-commands.test.ts",
+        "packages/core/scripts/verify-paint-commands.mjs",
+        "scripts/verify-agent-parity.mjs"
+      ],
+      "invariant": "The advertised closed command contract dispatches to the actual pinned Paint engine. Mutations reject stale draft revisions; saved PNG/PSD bytes and durable receipt match the Project and preserve shared Undo/Redo."
+    },
+    {
+      "id": "agent-operation-discovery",
+      "source": "v0.29 functional parity",
+      "checks": [
+        "packages/core/src/pptd/operation-schema.test.ts",
+        "packages/core/src/pptd/authoring-capabilities.test.ts",
+        "packages/core/src/pptd/desktop-capabilities.test.ts",
+        "packages/core/src/pptd/functional-parity.http.test.ts"
+      ],
+      "invariant": "Executable schema and source-linked discovery cover declared writer and live command types; referenced source anchors and checks exist; human authorization entries do not expose executable self-approval commands."
+    },
+    {
+      "id": "export-target-consistency",
+      "source": "v0.29 independent parity audit",
+      "checks": [
+        "packages/core/src/pptd/cut-export.test.ts",
+        "packages/core/src/pptd/functional-parity.http.test.ts",
+        "scripts/verify-agent-parity.mjs"
+      ],
+      "invariant": "Unsupported collection scope, malformed identities, contradictory occurrences and ambiguous repeated-page targets fail explicitly; valid aliases and pinned occurrence preconditions preserve exact scope."
     }
   ],
   "provisional": [
@@ -225,7 +276,50 @@
       "mechanically-enforceable",
       "provisional-hypothesis",
       "irreducible-judgment"
-    ]
+    ],
+    "packages/core/src/pptd/functional-capabilities.ts": [
+      "mechanically-enforceable",
+      "evidence-rationale-history"
+    ],
+    "packages/core/src/pptd/authoring-capabilities.ts": [
+      "mechanically-enforceable",
+      "evidence-rationale-history"
+    ],
+    "packages/core/src/pptd/desktop-capabilities.ts": [
+      "mechanically-enforceable",
+      "evidence-rationale-history"
+    ],
+    "packages/core/src/pptd/operation-schema.ts": [
+      "mechanically-enforceable",
+      "evidence-rationale-history"
+    ],
+    "packages/core/src/pptd/authoring-actions.ts": [
+      "mechanically-enforceable",
+      "evidence-rationale-history"
+    ],
+    "packages/core/src/pptd/desktop-command-contract.ts": [
+      "mechanically-enforceable",
+      "evidence-rationale-history"
+    ],
+    "packages/core/src/pptd/editor-control-contract.ts": [
+      "mechanically-enforceable",
+      "evidence-rationale-history"
+    ],
+    "packages/core/src/pptd/project-actions.ts": [
+      "mechanically-enforceable",
+      "evidence-rationale-history"
+    ],
+    "packages/core/paint/paint-command-contract.js": [
+      "mechanically-enforceable",
+      "evidence-rationale-history"
+    ],
+    "packages/core/src/pptd/cli.ts": ["mechanically-enforceable", "evidence-rationale-history"],
+    "docs/AGENT-FUNCTIONAL-PARITY.md": [
+      "mechanically-enforceable",
+      "evidence-rationale-history",
+      "irreducible-judgment"
+    ],
+    "docs/RELEASE-V0290-AGENT-PARITY.md": ["evidence-rationale-history"]
   },
   "entryPointBudgetBytes": {
     "WEBCHAT.md": 2000
@@ -235,6 +329,16 @@
     "packages/core/src/pptd/editorial-standard.json": "Canonical editorial rule registry, authoring rationale and machine-readable configuration; whole file includes data and judgment.",
     "packages/core/src/pptd/project-initialize.cjs": "Embedded new-project AGENTS.md template and project-creation implementation; whole source bytes include executable code.",
     "packages/core/src/pptd/agent-guide.ts": "Runtime Story and operations guide strings plus resource registration code; whole source bytes include executable code.",
-    "packages/core/src/pptd/mcp.ts": "Actual MCP tool descriptions, parameter schemas and dispatch implementation; whole source bytes include executable code."
+    "packages/core/src/pptd/mcp.ts": "Actual MCP tool descriptions, parameter schemas and dispatch implementation; whole source bytes include executable code.",
+    "packages/core/src/pptd/functional-capabilities.ts": "On-demand capability discovery, receipt interpretation and permission explanations plus executable dispatch; whole source file bytes.",
+    "packages/core/src/pptd/authoring-capabilities.ts": "Source-linked semantic operation map with prerequisites and check references; implementation inventory, not observed test outcomes.",
+    "packages/core/src/pptd/desktop-capabilities.ts": "Source-linked live/native operation map and explicit authority/environment boundaries; implementation inventory, not a tested coverage percentage.",
+    "packages/core/src/pptd/operation-schema.ts": "Executable JSON schemas and field descriptions for writer transactions; whole source file includes code.",
+    "packages/core/src/pptd/authoring-actions.ts": "Executable prepared authoring actions and public parameter schemas; whole source file includes validation and planning code.",
+    "packages/core/src/pptd/desktop-command-contract.ts": "Closed live Editor command schemas, descriptions and validator; whole source file includes code.",
+    "packages/core/src/pptd/editor-control-contract.ts": "Composed public renderer/Paint command schema, request descriptions and validation code.",
+    "packages/core/src/pptd/project-actions.ts": "Typed project action descriptions, closed schemas and existing service dispatch.",
+    "packages/core/paint/paint-command-contract.js": "Shared executable Paint command/brush/filter schemas and bounded parameter validation; on-demand engine discovery.",
+    "packages/core/src/pptd/cli.ts": "Actual CLI help and command options plus executable entrypoint/dispatch implementation."
   }
 }

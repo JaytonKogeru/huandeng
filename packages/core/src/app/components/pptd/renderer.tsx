@@ -897,6 +897,7 @@ function TableContent({ element, theme }: { element: PptdElement; theme: PptdThe
 }
 
 const ElementContent = memo(function ElementContent({
+  pageId,
   element,
   theme,
   assetUrl,
@@ -905,6 +906,7 @@ const ElementContent = memo(function ElementContent({
   mediaActive,
   inkHitTarget,
 }: {
+  pageId: string;
   element: PptdElement;
   theme: PptdTheme;
   assetUrl: (path: string) => string;
@@ -915,7 +917,7 @@ const ElementContent = memo(function ElementContent({
 }) {
   if (element.elementType === 'video')
     return mediaMode === 'playback' ? (
-      <VideoPlayer element={element} assetUrl={assetUrl} active={mediaActive} />
+      <VideoPlayer pageId={pageId} element={element} assetUrl={assetUrl} active={mediaActive} />
     ) : (
       <ImageContent element={videoPoster(element)} assetUrl={assetUrl} priority={priority} />
     );
@@ -1053,6 +1055,7 @@ export function PptdPageRenderer({
         if (content === undefined)
           content = (
             <ElementContent
+              pageId={page.pageId}
               element={resolvePositionField(element, page.mainPosition)}
               theme={theme}
               assetUrl={resolveAsset}

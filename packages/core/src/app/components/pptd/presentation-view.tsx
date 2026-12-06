@@ -38,6 +38,17 @@ export interface PresentationControls {
   toggleBlackout: () => void;
   toggleFullscreen: () => void;
   seekBoundary: (end: boolean) => void;
+  seek: (timeMs: number) => void;
+  toggle: () => void;
+  setBlackout: (enabled: boolean) => void;
+  setFullscreen: (enabled: boolean) => Promise<void>;
+  getState: () => {
+    timeMs: number;
+    durationMs: number;
+    playing: boolean;
+    blackout: boolean;
+    fullscreen: boolean;
+  };
 }
 interface PresentationViewProps {
   page: PageSnapshot;
@@ -160,26 +171,23 @@ export function PresentationView({
     blackoutRef.current = !blackoutRef.current;
     setBlackout(blackoutRef.current);
   }, [playback.pause]);
-  const toggleFullscreen = useCallback(() => {
+  const changeFullscreen = useCallback(async (enabled: boolean) => {
     const host = desktopHost();
     if (host?.setFullscreen) {
-      void host
-        .setFullscreen(!fullscreen)
-        .then(setFullscreen)
-        .catch(() =>
-          setMessage('Could not change fullscreen. You can continue presenting in this window.'),
-        );
+      setFullscreen(await host.setFullscreen(enabled));
       return;
     }
     const element = root.current;
-    if (!element) return;
-    const operation = document.fullscreenElement
-      ? document.exitFullscreen()
-      : element.requestFullscreen?.();
-    void operation?.catch(() =>
-      setMessage('Could not enter fullscreen. You can continue presenting in this window.'),
+    if (!element) throw new Error('The presentation is no longer open.');
+    if (enabled && document.fullscreenElement !== element) await element.requestFullscreen();
+    else if (!enabled && document.fullscreenElement) await document.exitFullscreen();
+    setFullscreen(document.fullscreenElement === element);
+  }, []);
+  const toggleFullscreen = useCallback(() => {
+    void changeFullscreen(!fullscreen).catch(() =>
+      setMessage('Could not change fullscreen. You can continue presenting in this window.'),
     );
-  }, [fullscreen]);
+  }, [changeFullscreen, fullscreen]);
   useEffect(() => {
     let active = true;
     const host = desktopHost();
@@ -229,8 +237,38 @@ export function PresentationView({
       toggleBlackout,
       toggleFullscreen,
       seekBoundary,
+      seek: playback.seek,
+      toggle: playback.toggle,
+      setBlackout: (enabled) => {
+        playback.pause();
+        blackoutRef.current = enabled;
+        setBlackout(enabled);
+      },
+      setFullscreen: changeFullscreen,
+      getState: () => ({
+        timeMs: playback.timeMs ?? 0,
+        durationMs: playback.timeline?.durationMs ?? 0,
+        playing: playback.playing,
+        blackout,
+        fullscreen,
+      }),
     }),
-    [playback.pause, next, previous, toggleBlackout, toggleFullscreen, seekBoundary],
+    [
+      playback.pause,
+      playback.seek,
+      playback.toggle,
+      playback.timeMs,
+      playback.timeline,
+      playback.playing,
+      next,
+      previous,
+      toggleBlackout,
+      toggleFullscreen,
+      seekBoundary,
+      changeFullscreen,
+      blackout,
+      fullscreen,
+    ],
   );
   const step = (direction: number) => {
     if (!(direction > 0 ? next() : previous())) onStep(direction);

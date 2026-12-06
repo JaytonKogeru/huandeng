@@ -743,7 +743,15 @@ describe('HUANDENG production document server', () => {
     expect(await (await nativeFetch(`${server.url}/__pptd/health`)).json()).toEqual({
       ready: true,
       desktopProtocol: 2,
-      capabilities: ['live-drawing', 'proposals', 'selection-leases', 'close-guard'],
+      capabilities: [
+        'live-drawing',
+        'proposals',
+        'selection-leases',
+        'close-guard',
+        'agent-functional-parity',
+        'editor-control',
+        'authoring-actions',
+      ],
     });
     expect(
       (

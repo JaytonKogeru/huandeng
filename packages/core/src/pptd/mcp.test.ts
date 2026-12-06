@@ -203,6 +203,7 @@ describe('HUANDENG MCP project and Story context', () => {
       'huandeng://guide/editorial',
       'huandeng://guide/story',
       'huandeng://guide/operations',
+      'huandeng://schema/operations',
     ]);
     const editorial = await client.readResource({ uri: 'huandeng://guide/editorial' });
     expect(editorial.contents[0]).toMatchObject({ text: expect.stringContaining('CARDS-08') });

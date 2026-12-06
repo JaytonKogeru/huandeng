@@ -7,13 +7,17 @@ import { ProjectActivity } from '../../pptd/activity.ts';
 import { importImage } from '../../pptd/asset-import.ts';
 import { type AssetLibraryOptions, readAssetLibrary } from '../../pptd/asset-library.ts';
 import { AssetPreviewManager } from '../../pptd/asset-preview.ts';
+import { planAuthoringAction } from '../../pptd/authoring-actions';
 import { HuandengClient, runtimeRoot, type SessionDiscovery } from '../../pptd/client.ts';
 import { startCompanion } from '../../pptd/companion.ts';
 import { readCompanionDesktopProfile } from '../../pptd/companion-desktop-profile.ts';
 import { readSlidePreviewReceipt } from '../../pptd/companion-preview.ts';
 import type { DesignAuditOptions } from '../../pptd/design-audit.ts';
 import { readSlideDesignAudit } from '../../pptd/design-audit-assets.ts';
+import { EditorControl } from '../../pptd/editor-control';
+import { validateEditorControlCommand } from '../../pptd/editor-control-contract';
 import { readProjectAsset } from '../../pptd/export-environment.ts';
+import { functionalCapabilities } from '../../pptd/functional-capabilities';
 import { convertMp4ToGif } from '../../pptd/gif-conversion';
 import {
   checkpoint,
@@ -105,6 +109,9 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
     'proposals',
     'selection-leases',
     'close-guard',
+    'agent-functional-parity',
+    'editor-control',
+    'authoring-actions',
     ...(server.desktopCompanionAssets ? ['tablet-companion'] : []),
   ];
   const activity = await ProjectActivity.open(
@@ -121,6 +128,11 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
   if (initial.writable && initial.identityPersisted)
     recordCheckpointMetadataInitialization(root, initial);
   const authority = new SessionAuthority(initial.epoch);
+  const editorControl = new EditorControl(
+    initial.deckId,
+    initial.epoch,
+    validateEditorControlCommand,
+  );
   const proposals = new ProposalInbox(
     store,
     path.join(
@@ -283,6 +295,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
   const close = () =>
     (closing ??= (async () => {
       closed = true;
+      editorControl.close();
       if (refreshTimer) clearTimeout(refreshTimer);
       clearInterval(heartbeat);
       server.watcher.off('all', watch);
@@ -395,6 +408,71 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       }
       if (method !== 'GET' && method !== 'POST')
         return json(res, 405, { code: 'METHOD_NOT_ALLOWED', message: 'Use GET or POST.' });
+      if (route === '/capabilities' && method === 'GET')
+        return json(
+          res,
+          200,
+          functionalCapabilities(url.searchParams.get('domain') ?? 'summary', editorControl.list()),
+        );
+      if (route.startsWith('/editor/')) {
+        if (capability?.role !== 'agent' && capability?.role !== 'ui')
+          return json(res, 403, {
+            code: 'EDITOR_CONTROL_FORBIDDEN',
+            message: 'Live control requires a local Agent or Editor session.',
+          });
+        if (route === '/editor/clients' && method === 'GET')
+          return json(res, 200, {
+            deckId: initial.deckId,
+            epoch: initial.epoch,
+            clients: editorControl.list(),
+          });
+        const receipt = /^\/editor\/receipts\/([^/]+)$/.exec(route);
+        if (receipt && method === 'GET')
+          return json(
+            res,
+            200,
+            editorControl.read(capability.token, decodeURIComponent(receipt[1])),
+          );
+        if (route === '/editor/execute' && method === 'POST') {
+          const request = await readBody(req, 40 * 1024 * 1024);
+          const submitted = editorControl.submit(capability.token, request);
+          return json(res, 200, await editorControl.wait(capability.token, submitted.requestId));
+        }
+        if (capability.role !== 'ui')
+          return json(res, 403, {
+            code: 'UI_SESSION_REQUIRED',
+            message: 'Only the owning Editor may receive and acknowledge its commands.',
+          });
+        if (route === '/editor/commands' && method === 'GET') {
+          const abort = new AbortController();
+          res.once('close', () => abort.abort());
+          const command = await editorControl.next(
+            capability.token,
+            url.searchParams.get('clientId'),
+            url.searchParams.get('leaseId'),
+            abort.signal,
+          );
+          if (!res.destroyed) return json(res, 200, command);
+          return;
+        }
+        if (method !== 'POST') return json(res, 405, { code: 'METHOD_NOT_ALLOWED' });
+        const body = await readBody(
+          req,
+          route === '/editor/results' ? 40 * 1024 * 1024 : 512 * 1024,
+        );
+        if (route === '/editor/register')
+          return json(res, 200, editorControl.register(capability.token, body));
+        if (route === '/editor/heartbeat')
+          return json(res, 200, editorControl.heartbeat(capability.token, body));
+        if (route === '/editor/unregister')
+          return json(res, 200, editorControl.unregister(capability.token, body));
+        if (route === '/editor/results')
+          return json(res, 200, editorControl.complete(capability.token, body));
+        return json(res, 404, {
+          code: 'TARGET_NOT_FOUND',
+          message: 'Unknown editor control endpoint.',
+        });
+      }
       if (route.startsWith('/companion/')) {
         if (capability?.role !== 'ui' || !server.desktopCompanionAssets)
           return json(res, 403, {
@@ -643,6 +721,18 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
         });
         return res.end(image.data);
       }
+      if (method === 'GET' && route === '/cut') {
+        const snapshot = await store.refreshExternal();
+        const presentationId = url.searchParams.get('presentationId');
+        if (presentationId) resolvePresentation(snapshot, presentationId);
+        return json(res, 200, {
+          deckId: snapshot.deckId,
+          metadataRevision: snapshot.metadataRevision,
+          cutSheets: (snapshot.metadata.cutSheets ?? []).filter(
+            (sheet) => !presentationId || sheet.sequenceId === presentationId,
+          ),
+        });
+      }
       if (method === 'GET' && route === '/project-model') {
         await store.refreshExternal();
         return json(res, 200, readProjectModel(store.getSnapshot().metadata));
@@ -881,11 +971,6 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
       if (method === 'GET' && route === '/video/capabilities')
         return json(res, 200, await exports.videoCapabilities());
       if (method !== 'POST') return json(res, 404, { message: 'Unknown Huandeng endpoint.' });
-      if (route === '/assets/convert-gif' && capability?.role !== 'ui')
-        return json(res, 403, {
-          code: 'FORBIDDEN',
-          message: 'Only the local Editor may convert a video.',
-        });
       const body = (await readBody(
         req,
         route === '/assets/import-video'
@@ -945,13 +1030,14 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
           'occurrenceId',
           'includeHidden',
           'includeCut',
+          'expectedVersionId',
           'resolution',
           'fps',
           'staticDurationMs',
           'endHoldMs',
           'cueHoldMs',
         ];
-        if (forbidden.some((key) => body[key] !== undefined && body[key] !== null))
+        if (forbidden.some((key) => Object.hasOwn(body, key)))
           throw new PptdError(
             'INVALID_REQUEST',
             'Project ZIP includes the entire Project, including its Cut Desk work. Omit scope and video options.',
@@ -1012,6 +1098,11 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
             writeToProject: source.writable,
           }),
         );
+      }
+      if (route === '/authoring/plan') {
+        const snapshot = await store.refreshExternal();
+        const plan = planAuthoringAction(snapshot, body);
+        return json(res, 200, { ...plan, preview: await store.preview(plan.transaction) });
       }
       if (route === '/transactions')
         return json(res, 200, await commit(body as unknown as TransactionRequest));
@@ -1174,6 +1265,15 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
         return json(res, 200, selections.read());
       }
       if (route === '/render' || route === '/export') {
+        for (const key of ['pageId', 'occurrenceId'])
+          if (
+            body[key] !== undefined &&
+            (typeof body[key] !== 'string' ||
+              !body[key] ||
+              body[key].length > 512 ||
+              body[key].includes('\0'))
+          )
+            throw new PptdError('INVALID_REQUEST', `${key} must be a bounded nonempty string.`);
         const previewScope =
           body.previewScope === undefined ? undefined : parseRenderScope(body.previewScope);
         if (
@@ -1206,7 +1306,7 @@ export async function registerPptdRoutes(server: PptdRouteHost, _ctx?: ApiContex
         );
         const format = route === '/render' ? 'png' : body.format;
         if (!['pptx', 'pdf', 'png'].includes(String(format)))
-          throw new PptdError('INVALID_REQUEST', 'format must be pptx or pdf.');
+          throw new PptdError('INVALID_REQUEST', 'format must be pptx, pdf or png.');
         return json(
           res,
           200,

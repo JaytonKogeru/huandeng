@@ -39,7 +39,10 @@ import { HuandengMark } from '@/components/brand-mark';
 import { PptdActivityPanel } from '@/components/pptd/activity-panel';
 import { AgentConnectionDialog } from '@/components/pptd/agent-connection-dialog';
 import { AssetLibrary } from '@/components/pptd/asset-library';
-import { AuthoringWorkspace } from '@/components/pptd/authoring-workspace';
+import {
+  AuthoringWorkspace,
+  type AuthoringWorkspaceControls,
+} from '@/components/pptd/authoring-workspace';
 import { type CanvasHandoffScope, sameCanvasHandoffScope } from '@/components/pptd/canvas-handoff';
 import { ConflictReviewDialog } from '@/components/pptd/conflict-review-dialog';
 import { CreateSectionDialog } from '@/components/pptd/create-section-dialog';
@@ -115,19 +118,31 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Textarea } from '@/components/ui/textarea';
 import {
+  executeDesktopEditorCommand,
+  executeNativeEditorControl,
+} from '@/lib/editor-control-handler';
+import {
   closeFileDocument,
   emptyFileDocuments,
   fileDocumentPaths,
   openFileDocument,
 } from '@/lib/file-documents';
+import { useInterfaceAppearance } from '@/lib/huandeng-appearance';
 import { type DesktopEditCommand, desktopHost } from '@/lib/huandeng-desktop';
 import { useHuandengLocale } from '@/lib/huandeng-locale';
+import { useInterfaceTheme } from '@/lib/huandeng-theme';
 import type { Alignment } from '@/lib/inspector/geometry';
 import { assetVersionUrl } from '@/lib/pptd-asset-revision';
 import { PptdClientError, pptdAssetUrl } from '@/lib/pptd-backend';
 import { type CutDraft, cutDraftKey, readCutDraft, saveCutDraft } from '@/lib/pptd-cut-draft';
 import { cutIntentAllowed } from '@/lib/pptd-cut-workbench';
 import { draftHasChanges } from '@/lib/pptd-document';
+import {
+  browserFontLibrarySource,
+  FONT_PRESETS,
+  fontAvailability,
+  readFontLibrary,
+} from '@/lib/pptd-font-catalog';
 import {
   arrangeElementBounds,
   distributeElementBounds,
@@ -157,7 +172,11 @@ import {
   textPropertyPatch,
 } from '@/lib/pptd-object-actions';
 import { selectionAfterPageRemoval } from '@/lib/pptd-page-removal';
-import { useSnappingPreference, useWorkspaceLayout } from '@/lib/pptd-preferences';
+import {
+  useSnappingPreference,
+  useWorkspaceLayout,
+  workspaceLayoutForLeave,
+} from '@/lib/pptd-preferences';
 import { presentationStartPage } from '@/lib/pptd-presentation-target';
 import {
   readRichSelection,
@@ -176,10 +195,13 @@ import {
   workspaceKeyboardCommandAllowed,
   workspaceViewSwitchBlocked,
 } from '@/lib/pptd-workspace-views';
+import { useAgentControl } from '@/lib/use-agent-control';
 import { useDocumentTitle } from '@/lib/use-document-title';
+import { useEditorControlCommit } from '@/lib/use-editor-control-commit';
 import { usePageAgentActivity } from '@/lib/use-page-agent-activity';
 import { usePptdDocument } from '@/lib/use-pptd-document';
 import { useProjectActivity } from '@/lib/use-project-activity';
+import { createVideoControlRegistry, VideoControlContext } from '@/lib/video-control';
 import { type PageAnimation, validatePageAnimation } from '../../pptd/animation-model';
 import {
   annotationPaths,
@@ -188,6 +210,8 @@ import {
 } from '../../pptd/annotation-paths';
 import type { AssetLibraryItem, AssetLibraryOptions } from '../../pptd/asset-library';
 import { composeCut, cutSheetFor } from '../../pptd/cut-sheet';
+import { desktopCommandSchemas } from '../../pptd/desktop-command-contract';
+import type { EditorControlCommand } from '../../pptd/editor-control-types';
 import {
   buildGroup,
   duplicateElements,
@@ -197,6 +221,7 @@ import {
   ungroupOperations,
 } from '../../pptd/grouping';
 import type { LiveDrawing, LiveDrawingReceipt } from '../../pptd/live-drawing';
+import { type PaintCommandHandler, validatePaintCommand } from '../../pptd/paint-commands';
 import {
   presentationOccurrenceId,
   readProjectModel,
@@ -205,6 +230,7 @@ import {
 } from '../../pptd/project-model';
 import { createScienceElement } from '../../pptd/science-model';
 import { createSectionTitlePage } from '../../pptd/section-title';
+import { SHAPE_PRESETS } from '../../pptd/shape-presets';
 import {
   copiedTimelineTracks,
   knownTimeline,
@@ -237,7 +263,26 @@ function pageForRoute(
 }
 
 export function HuandengEditor() {
-  const { locale, t } = useHuandengLocale();
+  const videoControl = useMemo(createVideoControlRegistry, []);
+  return (
+    <VideoControlContext.Provider value={videoControl}>
+      <HuandengEditorContent videoControl={videoControl} />
+    </VideoControlContext.Provider>
+  );
+}
+
+function HuandengEditorContent({
+  videoControl,
+}: {
+  videoControl: ReturnType<typeof createVideoControlRegistry>;
+}) {
+  const { locale, t, setLocale } = useHuandengLocale();
+  const { theme: interfaceTheme, setTheme: setInterfaceTheme } = useInterfaceTheme();
+  const { appearance: interfaceAppearance, setAppearance: setInterfaceAppearance } =
+    useInterfaceAppearance();
+  const controlCommit = useEditorControlCommit();
+  const paintCommandRef = useRef<PaintCommandHandler | null>(null);
+  const canvasControlRef = useRef<AuthoringWorkspaceControls | null>(null);
   const paintScopeLocked = useRef(false);
   const paintPageRef = useRef<PageSnapshot | null>(null);
   const [paintSession, setPaintSession] = useState<PaintSession | null>(null);
@@ -757,7 +802,7 @@ export function HuandengEditor() {
   const paintLabel = locale.startsWith('zh')
     ? '\u7ed8\u753b\u5de5\u4f5c\u533a'
     : 'Painting workspace';
-  const openPaint = async (expected?: CanvasHandoffScope, markupId?: string) => {
+  const openPaint = async (expected?: CanvasHandoffScope, markupId?: string, propagate = false) => {
     if (
       !page ||
       readonly ||
@@ -872,6 +917,7 @@ export function HuandengEditor() {
       mounted = true;
     } catch (error) {
       setPaintFailure(error instanceof Error ? error.message : String(error));
+      if (propagate) throw error;
     } finally {
       if (!mounted) paintScopeLocked.current = false;
       setPaintLaunching(false);
@@ -914,7 +960,8 @@ export function HuandengEditor() {
       }
       return {
         pageRevision: result.newRevisions.pages[session.pageId] ?? target.pageRevision,
-        elementId: target.elementId ?? 'paint-' + requestId,
+        elementId: target.elementId ?? `paint-${requestId}`,
+        operationId: result.operationId,
       };
     });
   };
@@ -1129,29 +1176,34 @@ export function HuandengEditor() {
 
   const refreshInProgress = useRef(false);
   const [refreshingView, setRefreshingView] = useState(false);
-  const refreshView = useCallback(async () => {
-    if (
-      refreshInProgress.current ||
-      client.getState().saving ||
-      historyMutation.current ||
-      paintScopeLocked.current ||
-      textComposing ||
-      presenting ||
-      exporting
-    )
-      return;
-    refreshInProgress.current = true;
-    setRefreshingView(true);
-    try {
-      await run(async () => {
-        await client.refresh();
-        await backend.refreshResources();
-      });
-    } finally {
-      refreshInProgress.current = false;
-      setRefreshingView(false);
-    }
-  }, [backend, client, run, textComposing, presenting, exporting]);
+  const refreshView = useCallback(
+    async (propagate = false) => {
+      if (
+        refreshInProgress.current ||
+        client.getState().saving ||
+        historyMutation.current ||
+        paintScopeLocked.current ||
+        textComposing ||
+        presenting ||
+        exporting
+      ) {
+        if (propagate) throw new Error('Refresh View is blocked by an active operation.');
+        return;
+      }
+      refreshInProgress.current = true;
+      setRefreshingView(true);
+      try {
+        await (propagate ? closeTasks.run.bind(closeTasks) : run)(async () => {
+          await client.refresh();
+          await backend.refreshResources();
+        });
+      } finally {
+        refreshInProgress.current = false;
+        setRefreshingView(false);
+      }
+    },
+    [backend, client, run, closeTasks, textComposing, presenting, exporting],
+  );
 
   const switchWorkspaceView = useCallback(
     (view: WorkspaceView) => {
@@ -1716,13 +1768,14 @@ export function HuandengEditor() {
   }, [client, page, run, selectedIds]);
 
   const copyElements = useCallback(
-    (mode: 'rich' | 'json' | 'cut' = 'rich') => {
+    (mode: 'rich' | 'json' | 'cut' = 'rich', propagate = false) => {
       if (!page || !snapshot || !selectedIds.length) {
+        if (propagate) return Promise.reject(new Error('Select objects before copying.'));
         setUiError('请先选中需要复制的对象。');
         return;
       }
       const previous = pendingCopyRef.current;
-      const task = run(async () => {
+      const task = (propagate ? closeTasks.run.bind(closeTasks) : run)(async () => {
         // Serialize successive copies and make an immediate Ctrl+V await the latest write.
         if (previous) await previous.catch(() => {});
         if (mode === 'cut') await client.flushAll();
@@ -1757,11 +1810,14 @@ export function HuandengEditor() {
         }
       });
       pendingCopyRef.current = task;
-      void task.finally(() => {
-        if (pendingCopyRef.current === task) pendingCopyRef.current = null;
-      });
+      void task
+        .finally(() => {
+          if (pendingCopyRef.current === task) pendingCopyRef.current = null;
+        })
+        .catch(() => {});
+      return task;
     },
-    [client, page, run, selectedIds, snapshot],
+    [client, closeTasks, page, run, selectedIds, snapshot],
   );
 
   const patchElement = useCallback(
@@ -1944,9 +2000,9 @@ export function HuandengEditor() {
   };
 
   const importImages = useCallback(
-    async (files: File[], convertMp4 = false) => {
+    async (files: File[], convertMp4 = false, propagate = false) => {
       if (!page || !snapshot || readonly || busy || !files.length) return;
-      await run(async () => {
+      await (propagate ? closeTasks.run.bind(closeTasks) : run)(async () => {
         setImportingImages(true);
         try {
           const elements: PptdElement[] = [];
@@ -1985,11 +2041,11 @@ export function HuandengEditor() {
         }
       });
     },
-    [backend, busy, client, page, readonly, run, snapshot],
+    [backend, busy, client, closeTasks, page, readonly, run, snapshot],
   );
 
-  useEffect(() => {
-    const paste = (event: ClipboardEvent) => {
+  const pasteFromClipboard = useCallback(
+    async (pastedFiles: File[] = [], plainText = '', propagate = false) => {
       if (
         !page ||
         !snapshot ||
@@ -1997,18 +2053,12 @@ export function HuandengEditor() {
         busy ||
         presenting ||
         !editingWorkspace ||
-        filePreviewPath !== null ||
-        event.defaultPrevented ||
-        (event.target instanceof Element && event.target.closest('[data-hd-file-preview]')) ||
-        !['canvas', 'layers', 'workspace'].includes(editorKeyboardScope(event.target))
-      )
+        filePreviewPath !== null
+      ) {
+        if (propagate) throw new Error('Open an editable slide canvas before pasting.');
         return;
-      const pastedFiles = Array.from(event.clipboardData?.files ?? []).filter((file) =>
-        file.type.startsWith('image/'),
-      );
-      const plainText = event.clipboardData?.getData('text/plain') ?? '';
-      event.preventDefault();
-      void run(async () => {
+      }
+      await (propagate ? closeTasks.run.bind(closeTasks) : run)(async () => {
         // A rapid Ctrl+C / Ctrl+V on the same Editor must never read the previous clipboard.
         if (pendingCopyRef.current) await pendingCopyRef.current.catch(() => {});
         const rich = await readRichSelection();
@@ -2034,7 +2084,8 @@ export function HuandengEditor() {
           if (copied.timeline)
             validatePageAnimation(copied.timeline, { elements: copied.elements });
           await client.flushAll();
-          if (currentPageIdRef.current !== page.pageId) return;
+          if (currentPageIdRef.current !== page.pageId)
+            throw new Error('The paste target changed.');
           const destination = client.page(page.pageId);
           if (!destination) throw new Error('目标页面已不可用。');
           const duplicated = duplicateElements(
@@ -2068,27 +2119,64 @@ export function HuandengEditor() {
           : null;
         const images = image ? [image] : pastedFiles;
         if (images.length) {
-          if (currentPageIdRef.current === page.pageId) importImages(images);
+          if (currentPageIdRef.current !== page.pageId)
+            throw new Error('The paste target changed.');
+          await importImages(images, false, propagate);
           return;
         }
         if (copied?.kind === 'huandeng-elements')
           throw new Error('跨项目复制对象需要图片格式。请使用 Ctrl+C 重新复制后粘贴。');
         throw new Error('剪贴板里没有可粘贴的图片或 HUANDENG 对象。');
       });
+    },
+    [
+      busy,
+      client,
+      closeTasks,
+      editingWorkspace,
+      filePreviewPath,
+      importImages,
+      page,
+      presenting,
+      readonly,
+      run,
+      snapshot,
+    ],
+  );
+
+  useEffect(() => {
+    const paste = (event: ClipboardEvent) => {
+      if (
+        !page ||
+        !snapshot ||
+        readonly ||
+        busy ||
+        presenting ||
+        !editingWorkspace ||
+        filePreviewPath !== null ||
+        event.defaultPrevented ||
+        (event.target instanceof Element && event.target.closest('[data-hd-file-preview]')) ||
+        !['canvas', 'layers', 'workspace'].includes(editorKeyboardScope(event.target))
+      )
+        return;
+      const pastedFiles = Array.from(event.clipboardData?.files ?? []).filter((file) =>
+        file.type.startsWith('image/'),
+      );
+      const plainText = event.clipboardData?.getData('text/plain') ?? '';
+      event.preventDefault();
+      void pasteFromClipboard(pastedFiles, plainText);
     };
     window.addEventListener('paste', paste);
     return () => window.removeEventListener('paste', paste);
   }, [
     filePreviewPath,
     busy,
-    client,
-    importImages,
     page,
     presenting,
     readonly,
-    run,
     snapshot,
     editingWorkspace,
+    pasteFromClipboard,
   ]);
 
   const chooseTool = (tool: InsertionTool | null) => {
@@ -2242,19 +2330,30 @@ export function HuandengEditor() {
   );
 
   const launchPresentation = useCallback(
-    (fromCurrent: boolean, target?: PageSnapshot, includeTracks = hasOutputTracks) => {
+    (
+      fromCurrent: boolean,
+      target?: PageSnapshot,
+      includeTracks = hasOutputTracks,
+      propagate = false,
+    ) => {
       if (historyMutation.current || textComposing || auxiliaryDirty) {
+        if (propagate)
+          return Promise.reject(new Error('Save or discard panel drafts before presenting.'));
         setUiError(
           'Save or discard panel drafts and finish text composition before switching views.',
         );
         return;
       }
-      if (presentationBlocked) return;
+      if (presentationBlocked) {
+        if (propagate)
+          return Promise.reject(new Error('The current sequence cannot be presented.'));
+        return;
+      }
       const request = ++presentationRequest.current;
       const stillCurrent = () =>
         presentationRequest.current === request &&
         new URLSearchParams(window.location.search).get('presentation') === selectedPresentationId;
-      void run(async () => {
+      return (propagate ? closeTasks.run.bind(closeTasks) : run)(async () => {
         let source: DeckSnapshot | null = null;
         try {
           await client.waitForPageSave();
@@ -2294,6 +2393,7 @@ export function HuandengEditor() {
       auxiliaryDirty,
       backend,
       client,
+      closeTasks,
       page,
       playbackPage,
       hasOutputTracks,
@@ -2840,6 +2940,529 @@ export function HuandengEditor() {
       else void host.editNative?.(nativeCommand);
     });
   }, [executeKeyboardCommand, presenting, filePreviewPath]);
+
+  const readControlState = () => ({
+    clientId: client.clientId,
+    deckId: snapshot?.deckId ?? null,
+    pageId: selectedPageId ?? null,
+    pageRevision: page?.pageRevision ?? null,
+    presentationId: selectedPresentationId,
+    occurrenceId: selectedView?.occurrenceId ?? null,
+    selectedIds: [...selectedIds],
+    writable: snapshot?.writable === true,
+    loading: state.loading,
+    ready: !state.loading && !!snapshot,
+    uiError: uiError ?? null,
+    selectionLoading: presentationLoading,
+    busy,
+    closing: closeTasks.isClosing(),
+    dirty: projectHasDrafts,
+    blockers: {
+      panelDrafts: auxiliaryDirty,
+      timelineDraft: timelineDirty,
+      textComposing,
+      history: historyBusy,
+      recovery: state.recoveryRequired,
+      retry: state.canRetry,
+      paint: paintActive,
+    },
+    workspace: {
+      view: workspaceView,
+      posture,
+      sidebar: leftTab,
+      inspector: inspectorTab,
+      projectView,
+      navigationCollapsed,
+      inspectorCollapsed,
+      navigationWidth,
+      inspectorWidth,
+      scale: scale ?? 'fit',
+      actualScale,
+      viewport: canvasControlRef.current?.getState() ?? null,
+      refreshing: refreshingView,
+      file: filePreviewPath,
+      openFiles: openFilePreviews,
+      markup: markupOpen,
+      tool: insertionTool,
+      ink: inkStyle,
+      dialogs: {
+        settings: settingsOpen,
+        keyboard: keyboardHelpOpen,
+        export: exportOpen,
+        activity: activityOpen,
+        proposals: proposalsOpen,
+        design: designQualityOpen,
+        tablet: tabletCompanionOpen,
+      },
+    },
+    preferences: {
+      theme: interfaceTheme,
+      appearance: interfaceAppearance,
+      locale,
+      snapping: snapping.enabled,
+    },
+    presentation: {
+      active: presenting,
+      notes: presenterNotesOpen,
+      ...(presentationControls.current?.getState() ?? {}),
+    },
+    paint: {
+      open: paintSession !== null,
+      ready: paintCommandRef.current !== null,
+      pageId: paintSession?.pageId ?? null,
+    },
+    native: desktopHost()?.controlNative !== undefined,
+    renderGeneration: controlCommit.generation,
+  });
+  const controlStateReader = useRef(readControlState);
+  // Receipt snapshots must describe the committed render, including child imperative handles.
+  useLayoutEffect(() => {
+    controlStateReader.current = readControlState;
+  });
+
+  const executeControl = async (input: EditorControlCommand): Promise<unknown> => {
+    if (closeTasks.isClosing() && input.type !== 'state.read')
+      throw new Error('The workspace is preparing to close.');
+    const assertNavigation = (panels = false) => {
+      if (
+        paintScopeLocked.current ||
+        historyMutation.current ||
+        textComposing ||
+        timelineDirty ||
+        (panels && auxiliaryDirty)
+      )
+        throw new Error('Finish the active edit or resolve its draft before changing this view.');
+    };
+    const commit = async () => {
+      await controlCommit.commit();
+      return controlStateReader.current();
+    };
+    if (input.type === 'paint.open') {
+      if (input.pageId !== selectedPageId)
+        throw new Error('Select the exact Main page before opening Paint.');
+      assertNavigation(true);
+      if (
+        !page ||
+        !snapshot?.writable ||
+        selectedPresentationId ||
+        readonly ||
+        workspaceView !== 'edit' ||
+        filePreviewPath
+      )
+        throw new Error('Open an editable Main slide canvas before opening Paint.');
+      const expectedPaintScope: CanvasHandoffScope = {
+        deckId: snapshot.deckId,
+        pageId: page.pageId,
+        pageRevision: page.pageRevision,
+        renderRevision: page.renderRevision,
+      };
+      if (input.elementId !== undefined) {
+        const target = await backend.rasterArt(page.pageId);
+        if (target.artwork?.elementId !== input.elementId)
+          throw new Error('The requested Paint element is not the current artwork.');
+      }
+      await openPaint(expectedPaintScope, undefined, true);
+      await commit();
+      const deadline = Date.now() + 20000;
+      while (Date.now() < deadline && !closeTasks.isClosing()) {
+        if (paintCommandRef.current) {
+          try {
+            const paint = await paintCommandRef.current({ op: 'state' });
+            await commit();
+            return paint;
+          } catch (error) {
+            if ((error as { code?: string }).code !== 'NOT_READY') throw error;
+          }
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+      }
+      throw new Error('Paint did not become ready.');
+    }
+    if (input.type === 'paint') {
+      if (!paintCommandRef.current)
+        throw Object.assign(new Error('Open Paint before sending a Paint command.'), {
+          code: 'PAINT_NOT_OPEN',
+        });
+      const result = await paintCommandRef.current(validatePaintCommand(input.command));
+      await commit();
+      return result;
+    }
+    return executeDesktopEditorCommand(input, {
+      'state.read': async () => {
+        const native = desktopHost()?.controlNative
+          ? await desktopHost()?.controlNative?.({ action: 'state' })
+          : null;
+        return { ...controlStateReader.current(), desktop: native };
+      },
+      'fonts.read': async () => {
+        const fonts = await readFontLibrary(browserFontLibrarySource());
+        return {
+          ...fonts,
+          presets: FONT_PRESETS.map((font) => ({
+            ...font,
+            availability: fontAvailability(font, fonts),
+          })),
+        };
+      },
+      'companion.read': async () => {
+        if (!snapshot?.capabilities?.includes('tablet-companion'))
+          throw new Error('Tablet companion is unavailable in this Editor.');
+        const status = await backend.tabletCompanion('status');
+        return {
+          running: status.running,
+          paired: status.paired,
+          mode: status.mode,
+          privateConfigured: status.privateConfigured,
+          origin: status.origin,
+          pageId: status.pageId,
+          pageLabel: status.pageLabel,
+        };
+      },
+      'selection.set': async (command) => {
+        assertNavigation();
+        if (presenting || previewActive)
+          throw new Error('Stop presentation or preview before changing the edit selection.');
+        const source = command.presentationId
+          ? await backend.presentation(command.presentationId)
+          : client.getState().snapshot;
+        if (!source || source.deckId !== snapshot?.deckId)
+          throw new Error('The requested Project is unavailable.');
+        const candidates = source.pages.filter(
+          (item) =>
+            item.pageId === command.pageId &&
+            (!command.occurrenceId || item.occurrenceId === command.occurrenceId),
+        );
+        if (candidates.length !== 1)
+          throw new Error('Select one exact page occurrence; repeated pages require occurrenceId.');
+        const target = candidates[0];
+        const ids = command.elementIds ?? [];
+        if (ids.some((id) => !target.data.elements.some((element) => element.elementId === id)))
+          throw new Error('A selected object does not belong to the requested page.');
+        if (command.presentationId && target.occurrenceId)
+          selectOccurrence(command.presentationId, target.pageId, target.occurrenceId);
+        else selectMainPage(target.pageId);
+        await commit();
+        const selectionDeadline = Date.now() + 10000;
+        const targetReady = () => {
+          const latest = controlStateReader.current();
+          return (
+            !latest.selectionLoading &&
+            latest.pageId === target.pageId &&
+            latest.presentationId === (command.presentationId ?? null) &&
+            (!command.presentationId || latest.occurrenceId === target.occurrenceId)
+          );
+        };
+        while (!targetReady() && Date.now() < selectionDeadline && !closeTasks.isClosing())
+          await new Promise<void>((resolve) => setTimeout(resolve, 20));
+        if (!targetReady())
+          throw new Error('The exact requested page occurrence did not become active.');
+        setSelectedIds(ids);
+        return commit();
+      },
+      'workspace.set': async (command) => {
+        const switches =
+          command.view !== undefined || command.posture !== undefined || command.file !== undefined;
+        if (switches) assertNavigation(true);
+        if (presenting) throw new Error('Stop presenting before changing the editing workspace.');
+        if (
+          command.dialog === 'tablet' &&
+          (!desktopHost() || !snapshot?.capabilities?.includes('tablet-companion'))
+        )
+          throw new Error('Tablet companion is unavailable in this Editor.');
+        if (
+          (command.posture ?? posture) === 'cut' &&
+          command.view !== undefined &&
+          command.view !== 'edit'
+        )
+          throw new Error('Cut uses its own editing workspace; switch to pages for this view.');
+        if (
+          (timelineDirty || previewActive) &&
+          ((command.inspector !== undefined && command.inspector !== inspectorTab) ||
+            command.inspectorCollapsed === true ||
+            command.reset)
+        )
+          throw new Error('Finish the animation edit before changing Inspector.');
+        if (command.markup && (readonly || workspaceView !== 'edit' || filePreviewPath))
+          throw new Error('Open an editable slide canvas before Markup.');
+        if (
+          command.tool !== undefined &&
+          (readonly || busy || workspaceView !== 'edit' || filePreviewPath)
+        )
+          throw new Error('The canvas tool is unavailable in this view.');
+        if (
+          command.tool === 'shape' &&
+          !SHAPE_PRESETS.some(([name]) => name === (command.shapeName ?? 'rect'))
+        )
+          throw new Error('Unknown shape preset.');
+        if (command.ink?.color && !CSS.supports('color', command.ink.color))
+          throw new Error('Invalid ink color.');
+        if (
+          command.scroll &&
+          (!canvasControlRef.current || paintActive || filePreviewPath || workspaceView !== 'edit')
+        )
+          throw new Error('Open the slide canvas before scrolling its viewport.');
+        if (command.refresh) await refreshView(true);
+        if (command.file) await backend.filePreview(command.file.path);
+        if (command.posture !== undefined && command.posture !== posture)
+          changePosture(command.posture);
+        if (
+          command.view !== undefined &&
+          command.view !== workspaceView &&
+          !switchWorkspaceView(command.view)
+        )
+          throw new Error('The workspace view is blocked by an active draft.');
+        if (
+          command.posture !== undefined &&
+          command.posture !== posture &&
+          command.view !== undefined
+        )
+          setWorkspaceView(command.view);
+        if (command.file) {
+          openFilePreview(command.file.path, command.file.pin !== false);
+        } else if (command.file === null && filePreviewPath) closeFilePreview(filePreviewPath);
+        if (command.sidebar !== undefined) setLeftTab(command.sidebar);
+        if (command.projectView !== undefined) {
+          setProjectView(command.projectView);
+          setLeftTab('project');
+        }
+        if (command.inspector !== undefined) {
+          if ((timelineDirty || previewActive) && command.inspector !== inspectorTab)
+            throw new Error('Save or cancel the animation preview before switching Inspector.');
+          setInspectorTab(command.inspector);
+          setInspectorCollapsed(false);
+          setCompactDock('inspector');
+        }
+        if (command.reset) {
+          if (timelineDirty || previewActive)
+            throw new Error('Finish the animation edit before resetting the workspace.');
+          setNavigationWidth(288);
+          setInspectorWidth(300);
+          setNavigationCollapsed(false);
+          setInspectorCollapsed(false);
+          setInspectorTab('properties');
+          setScale(undefined);
+        }
+        if (command.navigationCollapsed !== undefined)
+          setNavigationCollapsed(command.navigationCollapsed);
+        if (command.inspectorCollapsed !== undefined) {
+          if (command.inspectorCollapsed && (timelineDirty || previewActive))
+            throw new Error('Finish the animation edit before hiding Inspector.');
+          setInspectorCollapsed(command.inspectorCollapsed);
+        }
+        if (command.navigationWidth !== undefined) setNavigationWidth(command.navigationWidth);
+        if (command.inspectorWidth !== undefined) setInspectorWidth(command.inspectorWidth);
+        if (command.scale !== undefined)
+          setScale(command.scale === 'fit' ? undefined : command.scale);
+        if (command.dialog !== undefined) {
+          setSettingsOpen(command.dialog === 'settings');
+          setKeyboardHelpOpen(command.dialog === 'keyboard');
+          setExportOpen(command.dialog === 'export');
+          setActivityOpen(command.dialog === 'activity');
+          setProposalsOpen(command.dialog === 'proposals');
+          setDesignQualityOpen(command.dialog === 'design');
+          setTabletCompanionOpen(command.dialog === 'tablet');
+        }
+        if (command.markup !== undefined) {
+          if (command.markup && (readonly || workspaceView !== 'edit' || filePreviewPath))
+            throw new Error('Open an editable slide canvas before Markup.');
+          setMarkupOpen(command.markup);
+        }
+        if (command.tool !== undefined) {
+          if (readonly || busy || workspaceView !== 'edit' || filePreviewPath)
+            throw new Error('The canvas tool is unavailable in this view.');
+          if (
+            command.tool === 'shape' &&
+            !SHAPE_PRESETS.some(([name]) => name === (command.shapeName ?? 'rect'))
+          )
+            throw new Error('Unknown shape preset.');
+          chooseTool(
+            command.tool === 'select'
+              ? null
+              : command.tool === 'shape'
+                ? { kind: 'shape', shapeName: command.shapeName ?? 'rect' }
+                : command.tool === 'arrow'
+                  ? { kind: 'line', arrow: true }
+                  : command.tool === 'curve'
+                    ? { kind: 'line', curve: 'smooth' }
+                    : { kind: command.tool },
+          );
+        }
+        if (command.ink) {
+          if (command.ink.color && !CSS.supports('color', command.ink.color))
+            throw new Error('Invalid ink color.');
+          setInkStyle((current) => ({ ...current, ...command.ink }));
+        }
+        await commit();
+        if (command.scroll)
+          canvasControlRef.current?.scrollTo(command.scroll.left, command.scroll.top);
+        const layout = workspaceLayoutForLeave();
+        if (layout) {
+          const host = desktopHost();
+          if (host?.setWorkspaceLayout) await host.setWorkspaceLayout(layout);
+          else localStorage.setItem('huandeng:workspace-layout', JSON.stringify(layout.layout));
+        }
+        return commit();
+      },
+      'preferences.set': async (command) => {
+        const host = desktopHost();
+        if (command.tabLayout && !host?.setTabLayout)
+          throw new Error('Project tab preferences require the native desktop.');
+        if (command.snapping !== undefined && (!snapping.ready || snapping.saving))
+          throw new Error('Snapping preferences are still loading or saving.');
+        if (command.theme !== undefined) await setInterfaceTheme(command.theme);
+        if (command.appearance !== undefined) await setInterfaceAppearance(command.appearance);
+        if (command.locale !== undefined) await setLocale(command.locale);
+        if (command.snapping !== undefined) await snapping.change(command.snapping);
+        const tabLayout = command.tabLayout
+          ? await host?.setTabLayout?.(command.tabLayout)
+          : undefined;
+        return { ...(await commit()), ...(tabLayout ? { tabLayout } : {}) };
+      },
+      presentation: async (command) => {
+        if (command.action === 'start') {
+          assertNavigation(true);
+          await launchPresentation(command.fromCurrent ?? false, undefined, hasOutputTracks, true);
+        } else if (command.action === 'stop') {
+          closePresentation();
+        } else {
+          const controls = presentationControls.current;
+          if (!presenting || !controls)
+            throw new Error('Start a presentation before controlling playback.');
+          if (command.action === 'next' || command.action === 'previous') {
+            if (pendingPresentationPage.current)
+              throw new Error('The previous presentation page is still loading.');
+            const direction = command.action === 'next' ? 1 : -1;
+            if (!(direction > 0 ? controls.next() : controls.previous())) stepPage(direction);
+          } else if (command.action === 'first' || command.action === 'last') {
+            const end = command.action === 'last';
+            const target = end ? viewPages.at(-1) : viewPages[0];
+            if (!target) throw new Error('The presentation has no visible slide.');
+            const key = `${target.pageId}:${target.occurrenceId ?? ''}:${target.versionId ?? ''}`;
+            if (key === presentationPageKey) controls.seekBoundary(end);
+            else {
+              presentationEntries.current.set(key, end ? 'end' : 'start');
+              pendingPresentationPage.current = key;
+              selectPage(target.pageId, target.occurrenceId);
+            }
+          } else if (command.action === 'pause') controls.pause();
+          else if (command.action === 'toggle') controls.toggle();
+          else if (command.action === 'seek') {
+            if ((command.timeMs ?? 0) > controls.getState().durationMs)
+              throw new Error('Seek exceeds this slide animation duration.');
+            controls.seek(command.timeMs ?? 0);
+          } else if (command.action === 'blackout') controls.setBlackout(command.enabled === true);
+          else if (command.action === 'notes') setPresenterNotesOpen(command.enabled === true);
+          else if (command.action === 'fullscreen')
+            await controls.setFullscreen(command.enabled === true);
+        }
+        return commit();
+      },
+      video: async (command) => {
+        if (command.pageId !== selectedPageId)
+          throw new Error('Select the exact video page before controlling it.');
+        if (command.scope === 'presentation' && !presenting)
+          throw new Error('Start a presentation before controlling its video.');
+        if (command.action === 'open') {
+          assertNavigation(true);
+          if (
+            presenting ||
+            workspaceView !== 'edit' ||
+            inspectorTab !== 'properties' ||
+            selectedIds.length !== 1 ||
+            selectedIds[0] !== command.elementId
+          )
+            throw new Error(
+              'Select this video in Inspector Properties before opening its preview.',
+            );
+        }
+        const result = await videoControl.execute(command);
+        await commit();
+        if (command.action !== 'open') return result;
+        const videoDeadline = Date.now() + 10000;
+        while (Date.now() < videoDeadline && !closeTasks.isClosing()) {
+          const video = await videoControl.execute({ ...command, action: 'state' });
+          if ('mounted' in video && video.mounted) return video;
+          await new Promise<void>((resolve) => setTimeout(resolve, 20));
+        }
+        throw new Error('The video preview did not mount its player.');
+      },
+      'document.save': async () => {
+        if (textComposing || historyMutation.current)
+          throw new Error('Finish text composition or history operations before saving.');
+        if (cutMode && cutDraft) {
+          if (!(await cutSaveRef.current?.())) throw new Error('Cut has an unresolved draft.');
+        } else if (auxiliaryDirty)
+          throw new Error('Resolve the open panel or Paint draft using its own save operation.');
+        await client.waitForPageSave();
+        await client.flushAll();
+        const saved = client.getState();
+        if (saved.canRetry || saved.recoveryRequired || Object.keys(saved.drafts).length)
+          throw new Error('The document still has unresolved drafts.');
+        await commit();
+        return {
+          saved: true,
+          deckId: saved.snapshot?.deckId,
+          manifestRevision: saved.snapshot?.manifestRevision,
+        };
+      },
+      'document.history': async (command) => {
+        if (
+          (cutMode ? !snapshot?.writable : pageReadonly) ||
+          timelineDirty ||
+          historyCommandBlocked
+        )
+          throw new Error(
+            'Undo/redo is unavailable while the current edit or recovery is unresolved.',
+          );
+        setPreviewResetKey((key) => key + 1);
+        await client.waitForPageSave();
+        const result = await client.history(command.direction);
+        await commit();
+        return result ?? { direction: command.direction, state: controlStateReader.current() };
+      },
+      clipboard: async (command) => {
+        if (command.action === 'read') {
+          const host = desktopHost();
+          if (host?.readRichClipboard) return host.readRichClipboard();
+          const value = await readRichSelection();
+          return {
+            json: value.json,
+            pngBase64: value.image ? encodePaintBytes(await value.image.arrayBuffer()) : null,
+          };
+        }
+        if (paintScopeLocked.current || presenting || !editingWorkspace || filePreviewPath)
+          throw new Error('Open a slide canvas before using its clipboard.');
+        if (command.action === 'copy') await copyElements(command.format ?? 'rich', true);
+        else {
+          if (readonly || busy) throw new Error('The target slide is not editable.');
+          if (command.action === 'cut') await copyElements('cut', true);
+          else await pasteFromClipboard([], '', true);
+        }
+        return commit();
+      },
+      desktop: async (command) => {
+        const host = desktopHost();
+        if (!host?.controlNative) throw new Error('This command requires HUANDENG Desktop.');
+        const execution = await executeNativeEditorControl(command, host.controlNative, setUiError);
+        if (execution.afterAcknowledged) return execution;
+        await commit();
+        return execution.result;
+      },
+    });
+  };
+  useAgentControl({
+    api: `${(import.meta.env.BASE_URL ?? '/').replace(/\/$/, '')}/__pptd`,
+    clientId: client.clientId,
+    deckId: snapshot?.deckId ?? '',
+    getState: () => controlStateReader.current(),
+    execute: (command) =>
+      command.type === 'state.read' ||
+      (command.type === 'desktop' &&
+        ['close-project', 'close-window'].includes(String(command.action)))
+        ? executeControl(command)
+        : closeTasks.run(() => executeControl(command)),
+    commands: [...desktopCommandSchemas.map(({ type }) => type), 'paint.open', 'paint'],
+  });
 
   const beforeExport = async (format: 'pptx' | 'pdf' | 'png' | 'mp4' | 'zip') => {
     if (archiveBlocked || (format !== 'zip' && (presentationBlocked || !outputSequence)))
@@ -4284,7 +4907,7 @@ export function HuandengEditor() {
                           if (!page) return;
                           const element = createScienceElement(
                             'icon',
-                            'node-' + crypto.randomUUID(),
+                            `node-${crypto.randomUUID()}`,
                             snapshot.size,
                           );
                           void run(async () => {
@@ -4581,9 +5204,11 @@ export function HuandengEditor() {
                     />
                   ) : authoringPage ? (
                     <AuthoringWorkspace
+                      controlsRef={canvasControlRef}
                       paint={
                         paintSession ? (
                           <PaintWorkspace
+                            commandRef={paintCommandRef}
                             session={paintSession}
                             onClose={() => {
                               paintScopeLocked.current = false;
@@ -5315,7 +5940,7 @@ export function HuandengEditor() {
             </section>
           )}
           {Object.entries(markupDrafts).map(([id, draft]) => (
-            <section key={'markup:' + id} className="space-y-2 border-t pt-3">
+            <section key={`markup:${id}`} className="space-y-2 border-t pt-3">
               <h3 className="text-sm">
                 {snapshot.metadata.slides[id]?.label ?? id} · {markupLabel}
               </h3>

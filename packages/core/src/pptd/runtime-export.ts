@@ -44,23 +44,76 @@ type StaticExportSelection = CutExportSelection &
     writeToProject?: boolean;
   };
 
-function assertOutputAppearance(snapshot: DeckSnapshot, options: ExportAppearance) {
-  if (options.expectedVersionId === undefined) return;
-  if (!options.occurrenceId || !snapshot.presentationId)
+function resolveOutputAppearance(
+  snapshot: DeckSnapshot,
+  options: ExportAppearance,
+): DeckSnapshot['pages'][number] | undefined {
+  for (const key of ['pageId', 'occurrenceId'] as const) {
+    const value = options[key];
+    if (value !== undefined && (typeof value !== 'string' || !value.trim()))
+      throw new PptdError('INVALID_REQUEST', `${key} must be a nonempty string.`);
+  }
+  if (
+    options.expectedVersionId !== undefined &&
+    (!options.occurrenceId || !snapshot.presentationId)
+  )
     throw new PptdError(
       'INVALID_REQUEST',
       'Select an exact Presentation occurrence to check its version.',
     );
-  const selected = snapshot.pages.find((page) => page.occurrenceId === options.occurrenceId);
+  let pageMatches: DeckSnapshot['pages'] = [];
+  if (options.pageId !== undefined) {
+    const key = options.pageId.toLowerCase();
+    const exact = snapshot.pages.filter((page) => page.pageId.toLowerCase() === key);
+    pageMatches = exact.length
+      ? exact
+      : snapshot.pages.filter(
+          (page) =>
+            page.shortCode?.toLowerCase() === key || page.metadata.label?.toLowerCase() === key,
+        );
+    if (new Set(pageMatches.map((page) => page.pageId)).size > 1)
+      throw new PptdError(
+        'AMBIGUOUS_ID',
+        'This page alias identifies more than one page. Use its UUID.',
+      );
+    if (!pageMatches.length)
+      throw new PptdError('TARGET_NOT_FOUND', 'Page to render was not found.');
+  }
+  let selected: DeckSnapshot['pages'][number] | undefined;
+  if (options.occurrenceId !== undefined) {
+    const appearances = snapshot.pages.filter((page) => page.occurrenceId === options.occurrenceId);
+    if (appearances.length > 1)
+      throw new PptdError('AMBIGUOUS_ID', 'The sequence contains duplicate occurrence identities.');
+    selected = appearances[0];
+    if (!selected) {
+      if (options.expectedVersionId !== undefined)
+        throw new PptdError(
+          'REVISION_CONFLICT',
+          'The selected slide version changed. Reopen Export and try again.',
+        );
+      throw new PptdError('TARGET_NOT_FOUND', 'The requested occurrence is unavailable.');
+    }
+    if (options.pageId !== undefined && selected.pageId !== pageMatches[0].pageId)
+      throw new PptdError(
+        'TARGET_NOT_FOUND',
+        'The occurrence does not belong to the requested page.',
+      );
+  } else if (pageMatches.length > 1) {
+    throw new PptdError(
+      'AMBIGUOUS_ID',
+      'This page appears more than once. Supply occurrenceId for the exact appearance.',
+      { occurrences: pageMatches.map(({ pageId, occurrenceId }) => ({ pageId, occurrenceId })) },
+    );
+  } else selected = pageMatches[0];
   if (
-    !selected ||
-    (options.pageId !== undefined && selected.pageId !== options.pageId) ||
-    (selected.versionId ?? null) !== options.expectedVersionId
+    options.expectedVersionId !== undefined &&
+    (selected?.versionId ?? null) !== options.expectedVersionId
   )
     throw new PptdError(
       'REVISION_CONFLICT',
       'The selected slide version changed. Reopen Export and try again.',
     );
+  return selected;
 }
 
 function selectCutForExport(snapshot: DeckSnapshot, options: CutExportSelection): DeckSnapshot {
@@ -76,9 +129,20 @@ export function prepareStaticExportSnapshot(
   snapshot: DeckSnapshot,
   options: StaticExportSelection,
 ): { frozen: DeckSnapshot; previewScope?: RenderScope } {
+  if (
+    options.format !== 'png' &&
+    (options.pageId !== undefined ||
+      options.occurrenceId !== undefined ||
+      options.expectedVersionId !== undefined)
+  )
+    throw new PptdError(
+      'INVALID_REQUEST',
+      'PDF/PPTX export the complete selected sequence; omit pageId, occurrenceId and expectedVersionId.',
+    );
   if (options.previewScope && options.includeCut)
     throw new PptdError('INVALID_REQUEST', 'Exact saved-page previews exclude Cut Desk layers.');
-  if (options.format === 'png') assertOutputAppearance(snapshot, options);
+  const appearance =
+    options.format === 'png' ? resolveOutputAppearance(snapshot, options) : undefined;
   const selected = selectCutForExport(snapshot, options);
   const frozen = structuredClone(
     options.format === 'png' ? selected : visibleSnapshot(selected, options.includeHidden),
@@ -107,16 +171,12 @@ export function prepareStaticExportSnapshot(
       };
     const requested =
       scoped ??
-      frozen.pages.find(
-        (page) =>
-          (options.occurrenceId
-            ? page.occurrenceId === options.occurrenceId
-            : page.pageId === options.pageId) ||
-          (!options.occurrenceId &&
-            page.metadata.label?.toLowerCase() === options.pageId?.toLowerCase()) ||
-          (!options.occurrenceId &&
-            page.shortCode?.toLowerCase() === options.pageId?.toLowerCase()),
-      ) ??
+      (appearance
+        ? frozen.pages.find(
+            (page) =>
+              page.pageId === appearance.pageId && page.occurrenceId === appearance.occurrenceId,
+          )
+        : undefined) ??
       (!options.pageId && !options.occurrenceId ? frozen.pages[0] : undefined);
     if (!requested) throw new PptdError('TARGET_NOT_FOUND', 'Page to render was not found.');
     if (options.companionNativeReference)
@@ -226,7 +286,7 @@ export class ExportManager {
       CutExportSelection &
       ExportAppearance & { serverUrl: string; writeToProject?: boolean },
   ) {
-    assertOutputAppearance(snapshot, options);
+    resolveOutputAppearance(snapshot, options);
     const frozen = structuredClone(selectCutForExport(snapshot, options));
     const plan = createVideoPlan(frozen, options);
     frozen.pages = plan.segments.map((segment) => frozen.pages[segment.pageIndex]);

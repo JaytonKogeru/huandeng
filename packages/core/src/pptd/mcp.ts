@@ -17,6 +17,7 @@ import {
   acquireImage,
   acquireVideo,
 } from './asset-acquisition';
+import { authoringPlanSchema } from './authoring-actions';
 import { type AuthoringGateInput, assessAuthoringGate } from './authoring-gate';
 import { type HuandengClient, queryPath } from './client.ts';
 import type { DesignAuditReport } from './design-audit';
@@ -28,7 +29,11 @@ import {
   captureViewports,
   captureViews,
 } from './editor-capture-options';
+import { editorRequestSchema } from './editor-control-contract';
+import { capabilityDomains } from './functional-capabilities';
 import { type McpProjectSelection, mcpProjects } from './mcp-projects';
+import { transactionSchema as fullTransactionSchema, operationSchemas } from './operation-schema';
+import { performProjectAction, projectActionSchema } from './project-actions';
 import { canonicalToolName } from './tool-names.ts';
 import type { TransactionRequest } from './types.ts';
 
@@ -46,17 +51,81 @@ const objectSchema = (properties: Record<string, object>, required: string[] = [
 });
 const read = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 const transactionSchema = {
-  type: 'object',
+  ...fullTransactionSchema,
   properties: {
-    requestId: { type: 'string' },
-    deckId: { type: 'string' },
-    actor: { type: 'string' },
-    expected: { type: 'object' },
-    operations: { type: 'array', items: { type: 'object' } },
+    ...fullTransactionSchema.properties,
+    operations: {
+      type: 'array',
+      minItems: 1,
+      description:
+        'Exact operation field shapes are available on demand at huandeng://schema/operations or huandeng_capabilities domain=document. The writer validates all fields and preconditions.',
+      items: {
+        type: 'object',
+        properties: { op: { type: 'string', enum: Object.keys(operationSchemas) } },
+        required: ['op'],
+      },
+    },
   },
-  required: ['requestId', 'deckId', 'actor', 'expected', 'operations'],
 };
 const tools: Tool[] = [
+  {
+    name: 'huandeng_capabilities',
+    description:
+      'Discover executable document, authoring, live Editor, Paint and project operation schemas on demand. Summary gives supported domains and actual connected editor identities; readiness and permissions remain explicit.',
+    inputSchema: objectSchema({ domain: { type: 'string', enum: [...capabilityDomains] } }),
+    annotations: read,
+  },
+  {
+    name: 'huandeng_authoring_plan',
+    description:
+      'Plan grouping, alignment, distribution, duplication, transforms, text and table changes with the same helpers as the UI. Returns exact transaction, new selection and writer preview; apply that unchanged transaction with its previewHash when authorized.',
+    inputSchema: authoringPlanSchema,
+    annotations: read,
+  },
+  {
+    name: 'huandeng_editor',
+    description:
+      'Read actual live Editor clients or a saved command receipt, or execute one typed command on an explicit clientId. Read capabilities for command shapes. Preserve requestId and the exact payload on retry. Indeterminate delivery must be reconciled, never blindly replayed. Terminal close acceptance is distinct from observed completion.',
+    inputSchema: {
+      ...objectSchema(
+        {
+          action: { type: 'string', enum: ['clients', 'execute', 'receipt'] },
+          request: editorRequestSchema,
+          requestId: { type: 'string' },
+        },
+        ['action'],
+      ),
+      oneOf: [
+        {
+          properties: { action: { const: 'clients' } },
+          not: { anyOf: [{ required: ['request'] }, { required: ['requestId'] }] },
+        },
+        {
+          properties: { action: { const: 'execute' } },
+          required: ['request'],
+          not: { required: ['requestId'] },
+        },
+        {
+          properties: { action: { const: 'receipt' } },
+          required: ['requestId'],
+          not: { required: ['request'] },
+        },
+      ],
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  {
+    name: 'huandeng_project_action',
+    description:
+      'Typed access to redo, whole-project checkpoints, integrity diagnostics, project file previews, recovery, Cut reads, image import, local Figure recognition and bounded MP4-to-GIF conversion. Uses existing writer endpoints and explicit Project identity.',
+    inputSchema: projectActionSchema,
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
   {
     name: 'huandeng_projects_list',
     description: 'List authenticated local Projects without selecting one. Returns no credentials.',
@@ -233,6 +302,18 @@ const tools: Tool[] = [
     inputSchema: objectSchema(
       {
         ...pageProperty,
+        includeHidden: {
+          type: 'boolean',
+          description: 'Include hidden pages when composing Cut layers for this explicit page.',
+        },
+        includeCut: {
+          type: 'boolean',
+          description: 'Include saved Cut Desk layers for this presentation occurrence.',
+        },
+        expectedVersionId: {
+          type: ['string', 'null'],
+          description: 'Pin the expected occurrence version; null requires live.',
+        },
         presentationId: { type: 'string' },
         occurrenceId: {
           type: 'string',
@@ -290,10 +371,19 @@ const tools: Tool[] = [
   {
     name: 'huandeng_export',
     description:
-      'Export saved work as PDF/PPTX, start a silent MP4 job, or archive the entire editable Project as ZIP. ZIP and MP4 return a job id: read export_status until completed. ZIP accepts no slide, Presentation or video options and includes original assets and portable named versions. Extract and open the original .pptd. Sources remain unchanged.',
+      'Export saved work as PDF/PPTX or one PNG, start a silent MP4 job, or archive the entire editable Project as ZIP. ZIP and MP4 return a job id: read export_status until completed. ZIP accepts no slide, Presentation or video options and includes original assets and portable named versions. Extract and open the original .pptd. Sources remain unchanged.',
     inputSchema: objectSchema(
       {
-        format: { type: 'string', enum: ['pdf', 'pptx', 'mp4', 'zip'] },
+        format: { type: 'string', enum: ['pdf', 'pptx', 'png', 'mp4', 'zip'] },
+        includeCut: {
+          type: 'boolean',
+          description: 'Include saved Cut layers; omit for whole-project ZIP.',
+        },
+        expectedVersionId: {
+          type: ['string', 'null'],
+          description:
+            'PNG/MP4 only: exact Presentation occurrence version precondition; null requires live.',
+        },
         includeHidden: {
           type: 'boolean',
           description:
@@ -307,11 +397,11 @@ const tools: Tool[] = [
         pageId: {
           type: 'string',
           description:
-            'MP4 only: one page UUID or short code. Repeated pages require occurrenceId.',
+            'PNG/MP4 only: one page UUID or short code. Repeated pages require occurrenceId.',
         },
         occurrenceId: {
           type: 'string',
-          description: 'MP4 only: exact resolved presentation appearance.',
+          description: 'PNG/MP4 only: exact resolved presentation appearance.',
         },
         resolution: { type: 'number', enum: [720, 1080], description: 'MP4 only; default 720.' },
         fps: { type: 'number', enum: [24, 30], description: 'MP4 only; default 30.' },
@@ -630,6 +720,10 @@ const tools: Tool[] = [
 
 const requiredCapability: Record<string, string> = {
   huandeng_live_drawing: 'live-drawing',
+  huandeng_capabilities: 'agent-functional-parity',
+  huandeng_authoring_plan: 'authoring-actions',
+  huandeng_editor: 'editor-control',
+  huandeng_project_action: 'agent-functional-parity',
   huandeng_propose: 'proposals',
   huandeng_proposals: 'proposals',
 };
@@ -690,6 +784,28 @@ export function createMcpServer(
         );
       let result: unknown;
       switch (name) {
+        case 'huandeng_capabilities':
+          result = await client.request(queryPath('/capabilities', { domain: args.domain }));
+          break;
+        case 'huandeng_authoring_plan':
+          result = await client.request('/authoring/plan', args);
+          break;
+        case 'huandeng_editor':
+          if (args.action === 'clients' && Object.keys(args).length === 1)
+            result = await client.request('/editor/clients');
+          else if (args.action === 'execute' && args.request && Object.keys(args).length === 2)
+            result = await client.request('/editor/execute', args.request);
+          else if (
+            args.action === 'receipt' &&
+            typeof args.requestId === 'string' &&
+            Object.keys(args).length === 2
+          )
+            result = await client.request(`/editor/receipts/${encodeURIComponent(args.requestId)}`);
+          else throw new Error('Supply clients, execute with request, or receipt with requestId.');
+          break;
+        case 'huandeng_project_action':
+          result = await performProjectAction(client, args);
+          break;
         case 'huandeng_live_drawing':
           result =
             args.action === 'read'
@@ -716,6 +832,7 @@ export function createMcpServer(
           const snapshot = await client.session();
           result = {
             deckId: snapshot.deckId,
+            epoch: snapshot.epoch,
             ...(snapshot.projectGuidance ? { projectGuidance: snapshot.projectGuidance } : {}),
             title: snapshot.title,
             size: snapshot.size,

@@ -27,6 +27,7 @@ function sourceFixture() {
   const hidden = {
     ...structuredClone(live),
     pageId: 'hidden-page',
+    shortCode: 'H1DD',
     occurrenceId: 'hidden-one',
     metadata: { ...live.metadata, hidden: true },
   };
@@ -48,6 +49,113 @@ function foreground(page: PageSnapshot) {
 }
 
 describe('cut export snapshot', () => {
+  it('rejects page, occurrence and version options on collection-only PDF/PPTX exports', () => {
+    const source = sourceFixture();
+    const scopes = [
+      { pageId: source.pages[2].pageId },
+      { occurrenceId: 'pin-two' },
+      { expectedVersionId: 'checkpoint:old' },
+      { expectedVersionId: null },
+    ];
+    for (const format of ['pdf', 'pptx'] as const) {
+      for (const scope of scopes) {
+        expect(() => prepareStaticExportSnapshot(source, { format, ...scope })).toThrow(
+          'PDF/PPTX export the complete selected sequence',
+        );
+      }
+      expect(
+        prepareStaticExportSnapshot(source, { format, includeCut: true }).frozen.pages,
+      ).toHaveLength(2);
+    }
+  });
+
+  it('requires a real Presentation occurrence for an explicit live-version precondition', () => {
+    const source = sourceFixture();
+    delete source.presentationId;
+    expect(() =>
+      prepareStaticExportSnapshot(source, {
+        format: 'png',
+        pageId: source.pages[0].pageId,
+        expectedVersionId: null,
+      }),
+    ).toThrow('Select an exact Presentation occurrence');
+  });
+
+  it('resolves UUID, short-code and legacy label before checking an exact pinned or live appearance', () => {
+    const source = sourceFixture();
+    source.pages[0].metadata.label = 'S01';
+    source.pages[2].metadata.label = 'S01';
+    for (const pageId of [
+      source.pages[0].pageId,
+      String(source.pages[0].shortCode).toLowerCase(),
+      's01',
+    ]) {
+      const pinned = prepareStaticExportSnapshot(source, {
+        format: 'png',
+        pageId,
+        occurrenceId: 'pin-two',
+        expectedVersionId: 'checkpoint:pinned',
+        includeCut: true,
+      }).frozen;
+      expect(pinned.pages[0].versionId).toBe('checkpoint:pinned');
+      const live = prepareStaticExportSnapshot(source, {
+        format: 'png',
+        pageId,
+        occurrenceId: 'live-one',
+        expectedVersionId: null,
+      }).frozen;
+      expect(live.pages[0].occurrenceId).toBe('live-one');
+    }
+  });
+
+  it('rejects contradictory page and occurrence identities with or without a version precondition', () => {
+    const source = sourceFixture();
+    for (const expectedVersionId of [undefined, 'checkpoint:pinned']) {
+      expect(() =>
+        prepareStaticExportSnapshot(source, {
+          format: 'png',
+          pageId: 'hidden-page',
+          occurrenceId: 'pin-two',
+          expectedVersionId,
+        }),
+      ).toThrow('occurrence does not belong');
+    }
+  });
+
+  it('requires occurrenceId for a page that appears more than once instead of rendering the first match', () => {
+    const source = sourceFixture();
+    for (const pageId of [source.pages[0].pageId, String(source.pages[0].shortCode)]) {
+      expect(() => prepareStaticExportSnapshot(source, { format: 'png', pageId })).toThrow(
+        'Supply occurrenceId',
+      );
+    }
+    const main = deckFixture();
+    expect(
+      prepareStaticExportSnapshot(main, {
+        format: 'png',
+        pageId: String(main.pages[0].shortCode).toLowerCase(),
+      }).frozen.pages[0].pageId,
+    ).toBe(main.pages[0].pageId);
+    expect(prepareStaticExportSnapshot(main, { format: 'png' }).frozen.pages).toHaveLength(1);
+  });
+
+  it('rejects an ambiguous alias or duplicated occurrence identity before rendering', () => {
+    const source = sourceFixture();
+    source.pages[1].shortCode = source.pages[0].shortCode;
+    expect(() =>
+      prepareStaticExportSnapshot(source, {
+        format: 'png',
+        pageId: String(source.pages[0].shortCode),
+        occurrenceId: 'pin-two',
+      }),
+    ).toThrow('alias identifies more than one page');
+    source.pages[1].shortCode = 'H1DD';
+    source.pages[1].occurrenceId = 'pin-two';
+    expect(() =>
+      prepareStaticExportSnapshot(source, { format: 'png', occurrenceId: 'pin-two' }),
+    ).toThrow('duplicate occurrence identities');
+  });
+
   it('selects an exact pinned occurrence after composing the full visible sequence', () => {
     const source = sourceFixture();
     const before = structuredClone(source);
@@ -116,6 +224,22 @@ describe('cut export snapshot', () => {
     expect(
       prepareStaticExportSnapshot(source, { format: 'png', pageId: 'hidden-page' }).frozen.pages,
     ).toEqual([source.pages[1]]);
+    const hiddenSource = prepareStaticExportSnapshot(source, {
+      format: 'png',
+      pageId: 'hidden-page',
+      includeCut: true,
+    }).frozen.pages[0];
+    expect(hiddenSource.pageId).toBe('hidden-page');
+    expect(foreground(hiddenSource)).toEqual([]);
+    const hiddenComposition = prepareStaticExportSnapshot(source, {
+      format: 'png',
+      pageId: 'hidden-page',
+      includeCut: true,
+      includeHidden: true,
+    }).frozen.pages[0];
+    expect(hiddenComposition.pageId).toBe('hidden-page');
+    expect(foreground(hiddenComposition)).toHaveLength(2);
+    expect(foreground(hiddenComposition)[1].content?.text).toBe('2 / 3');
     expect(
       prepareStaticExportSnapshot(source, { format: 'pptx' }).frozen.pages.map(foreground),
     ).toEqual([[], []]);

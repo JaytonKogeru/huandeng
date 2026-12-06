@@ -12,6 +12,7 @@ let lastDirty;
 let hostLocale = typeof navigator === 'undefined' ? 'en' : navigator.language;
 let updateInspectorLabels = () => {};
 let referenceLabel;
+let commandRunning = false;
 const emitDirty = (dirty) => {
   if (lastDirty === dirty) return;
   lastDirty = dirty;
@@ -32,11 +33,16 @@ const settle = (id, ok, error, rejected = false) => {
     pending = undefined;
     status.hidden = true;
     current.succeed();
+    for (const waiter of current.waiters ?? []) waiter.resolve();
+    current.waiters = [];
   } else {
     if (rejected) pending = undefined;
     showError(error || 'Save failed. Retry Save to confirm the same artwork.');
     if (!current.failed) current.fail();
     current.failed = true;
+    for (const waiter of current.waiters ?? [])
+      waiter.reject(new Error(error || 'Save was not acknowledged.'));
+    current.waiters = [];
   }
 };
 const sendAttempt = (current) => {
@@ -181,6 +187,59 @@ const mountInspectorLabels = () => {
 window.addEventListener('message', async (event) => {
   if (event.source !== parentWindow || event.origin !== origin) return;
   const request = event.data;
+  if (request?.type === 'huandeng-paint:command') {
+    if (typeof request.id !== 'string' || request.id.length > 160) return;
+    let wasInert;
+    let result;
+    try {
+      if (!editor?.executePaintCommand || !hostSize)
+        throw Object.assign(new Error('Painting tools are not initialized.'), {
+          code: 'NOT_READY',
+        });
+      if (commandRunning || checkingRecovery || preparingArtwork)
+        throw Object.assign(new Error('Painting is processing another command or recovery.'), {
+          code: 'BUSY',
+        });
+      if (
+        pending &&
+        !['state', 'export', 'save'].includes(request.command?.op) &&
+        !(request.command?.op === 'close' && request.command.discard === true && pending.failed)
+      )
+        throw Object.assign(new Error('Confirm the retained save before changing the painting.'), {
+          code: 'SAVE_UNCONFIRMED',
+        });
+      commandRunning = true;
+      wasInert = document.body.inert;
+      document.body.inert = true;
+      const { validatePaintCommand } = await import('./paint-command-contract.js');
+      validatePaintCommand(request.command);
+      if (pending && request.command?.op === 'save') {
+        const state = await editor.executePaintCommand({ op: 'state' });
+        if (state.paintRevision !== request.command.expectedPaintRevision)
+          throw Object.assign(new Error('The painting changed. Read state before retrying.'), {
+            code: 'REVISION_CONFLICT',
+          });
+        await new Promise((resolve, reject) => {
+          pending.waiters ??= [];
+          pending.waiters.push({ resolve, reject });
+          sendAttempt(pending);
+        });
+        result = await editor.executePaintCommand({ op: 'state' });
+      } else result = await editor.executePaintCommand(request.command);
+      send({ type: 'huandeng-paint:command-result', id: request.id, result });
+    } catch (cause) {
+      send({
+        type: 'huandeng-paint:command-result',
+        id: request.id,
+        error: cause instanceof Error ? cause.message : String(cause),
+        code: typeof cause?.code === 'string' ? cause.code : 'OPERATION_FAILED',
+      });
+    } finally {
+      if (wasInert !== undefined && !result?.closed) document.body.inert = wasInert;
+      if (wasInert !== undefined) commandRunning = false;
+    }
+    return;
+  }
   if (request?.type === 'huandeng-paint:theme') {
     applyHostTheme(request);
     return;

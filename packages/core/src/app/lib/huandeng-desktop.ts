@@ -1,3 +1,5 @@
+import type { DesktopAction } from '../../pptd/desktop-command-contract';
+
 export interface ProjectTabLayout {
   orientation: 'horizontal' | 'vertical';
   collapsed: boolean;
@@ -31,6 +33,7 @@ export interface HuandengDesktop {
   platform: string;
   session?(): Promise<{ token: string; epoch: string; expiresAt: number }>;
   workspaceTabs?: boolean;
+  controlNative?(command: DesktopAction): Promise<unknown>;
   getTabLayout?(): Promise<ProjectTabLayout>;
   setTabLayout?(update: Partial<ProjectTabLayout>): Promise<ProjectTabLayout>;
   onTabLayoutChanged?(callback: (layout: ProjectTabLayout) => void): () => void;

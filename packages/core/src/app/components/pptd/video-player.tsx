@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { uiText as t, useHuandengLocale } from '@/lib/huandeng-locale';
 import { revisionedAssetUrl } from '@/lib/pptd-asset-revision';
 import { pptdAssetUrl } from '@/lib/pptd-backend';
 import { usePptdResourceRefresh } from '@/lib/use-pptd-resource-refresh';
+import { executeVideoRuntime, VideoControlContext } from '@/lib/video-control';
 import type { PageSnapshot, PptdElement } from '../../../pptd/types';
 import { videoPlayback, videoPoster } from '../../../pptd/video-element';
 import { Button } from '../ui/button';
@@ -12,10 +13,14 @@ export function VideoPlayer({
   element,
   assetUrl,
   active = true,
+  pageId,
+  scope = 'presentation',
 }: {
   element: PptdElement;
   assetUrl: (source: string) => string;
   active?: boolean;
+  pageId?: string;
+  scope?: 'preview' | 'presentation';
 }) {
   useHuandengLocale();
   const refresh = usePptdResourceRefresh();
@@ -25,6 +30,17 @@ export function VideoPlayer({
   const posterUrl = typeof poster.src === 'string' ? assetUrl(poster.src) : undefined;
   const playback = videoPlayback(element);
   const key = `${source}:${refresh}`;
+  const control = useContext(VideoControlContext);
+  useLayoutEffect(() => {
+    if (!control || !pageId || !active) return;
+    return control.registerPlayer(
+      { pageId, elementId: element.elementId, scope },
+      async (command) => {
+        if (!video.current) throw new Error('The media element is unavailable.');
+        return executeVideoRuntime(video.current, active, command);
+      },
+    );
+  }, [control, pageId, element.elementId, scope, active]);
   const [failed, setFailed] = useState<string | null>(null);
   useLayoutEffect(() => {
     if (!active) video.current?.pause();
@@ -85,6 +101,15 @@ export function VideoPlayer({
 
 export function VideoPreview({ element, page }: { element: PptdElement; page: PageSnapshot }) {
   const [open, setOpen] = useState(false);
+  const control = useContext(VideoControlContext);
+  useLayoutEffect(
+    () =>
+      control?.registerPreview(
+        { pageId: page.pageId, elementId: element.elementId, scope: 'preview' },
+        setOpen,
+      ),
+    [control, page.pageId, element.elementId],
+  );
   useHuandengLocale();
   return (
     <>
@@ -102,6 +127,8 @@ export function VideoPreview({ element, page }: { element: PptdElement; page: Pa
           <div className="aspect-video min-h-0 overflow-hidden bg-black">
             {open && (
               <VideoPlayer
+                pageId={page.pageId}
+                scope="preview"
                 element={element}
                 assetUrl={(source) => revisionedAssetUrl(source, pptdAssetUrl(source), page)}
               />

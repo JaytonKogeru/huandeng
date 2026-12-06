@@ -35,7 +35,16 @@ jobs:
       - run: node --test plugins/huandeng/scripts/discovery.test.mjs
       - run: pnpm --filter @open-slide/core exec playwright install --with-deps chromium
       - run: pnpm test:reliability
+      - name: Verify every native Paint operation against the pinned engine
+        run: node packages/core/scripts/verify-paint-commands.mjs
       - run: pnpm test:native
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-paint-evidence
+          include-hidden-files: true
+          path: .verification/paint-commands-result.json
+          if-no-files-found: warn
 
   offline-figure:
     runs-on: ubuntu-latest
@@ -83,6 +92,9 @@ jobs:
       - name: Verify native review and workspace workflows
         shell: pwsh
         run: node scripts/verify-upgrade-workflows.mjs "$PWD/dist/Windows 验收/HUANDENG Editor/HUANDENG Editor.exe"
+      - name: Verify Agent operations against the packaged editor
+        shell: pwsh
+        run: node scripts/verify-agent-parity.mjs "$PWD/dist/Windows 验收/HUANDENG Editor/HUANDENG Editor.exe"
       - name: Archive package and checksums
         shell: pwsh
         run: |
@@ -103,6 +115,9 @@ jobs:
             .verification/windows-release-*/science.pptx
             .verification/upgrade-workflows-*/report.json
             .verification/upgrade-workflows-*/*.png
+            .verification/agent-parity-*/report.json
+            .verification/agent-parity-*/*.png
+            .verification/agent-parity-*/*.psd
             .verification/installer-contract-*/result.json
             dist/Windows 验收/HUANDENG Editor/huandeng-build.json
           if-no-files-found: warn

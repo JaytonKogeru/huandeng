@@ -1,8 +1,10 @@
 import {
   type ComponentProps,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -16,7 +18,20 @@ import { AnimationPanel } from './animation-panel';
 import { PptdEditorCanvas } from './editor-canvas';
 import { type EmptySlideActions, EmptySlideStart } from './empty-slide-start';
 
+export interface AuthoringWorkspaceControls {
+  getState(): {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    scrollWidth: number;
+    scrollHeight: number;
+  } | null;
+  scrollTo(left: number, top: number): void;
+}
+
 interface AuthoringWorkspaceProps {
+  controlsRef?: RefObject<AuthoringWorkspaceControls | null>;
   canvas: ComponentProps<typeof PptdEditorCanvas>;
   footer?: ReactNode;
   paint?: ReactNode;
@@ -40,6 +55,7 @@ interface AuthoringWorkspaceProps {
 }
 
 export function AuthoringWorkspace({
+  controlsRef,
   canvas,
   footer,
   paint,
@@ -56,6 +72,30 @@ export function AuthoringWorkspace({
   emptySlideActions,
 }: AuthoringWorkspaceProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
+  useImperativeHandle(
+    controlsRef,
+    () => ({
+      getState: () => {
+        const viewport = viewportRef.current;
+        return viewport
+          ? {
+              left: viewport.scrollLeft,
+              top: viewport.scrollTop,
+              width: viewport.clientWidth,
+              height: viewport.clientHeight,
+              scrollWidth: viewport.scrollWidth,
+              scrollHeight: viewport.scrollHeight,
+            }
+          : null;
+      },
+      scrollTo: (left, top) => {
+        const viewport = viewportRef.current;
+        if (!viewport || paint) throw new Error('The canvas viewport is unavailable.');
+        viewport.scrollTo({ left, top, behavior: 'instant' });
+      },
+    }),
+    [paint],
+  );
   const measuredScale = useRef(canvas.scale ?? 1);
   const zoomAnchor = useRef<{ x: number; y: number; clientX: number; clientY: number } | null>(
     null,

@@ -1,4 +1,5 @@
 import editorialGuide from './editorial-guide.generated.json';
+import { operationSchemaDocument } from './operation-schema';
 
 export const agentGuides = [
   {
@@ -65,6 +66,14 @@ Every slide or Project-structure change uses a TransactionRequest. Acquisition t
 
 Use actual values returned by the service, not these placeholders. expected.pages keys are canonical page UUIDs even when an operation accepts a short code. Missing preconditions reject a write. Include the current page revision for any edited page, metadata for Story/project/identity changes, and manifest for page-order changes. Metadata may be null only when that is the actual baseline. Extra stale unrelated page preconditions do not constrain untouched pages.
 
+## Discoverable capabilities and prepared actions
+
+huandeng_capabilities (CLI capabilities) returns the selected writer's transaction schemas, supported authoring actions, actual Editor command contracts and functional coverage. huandeng://schema/operations provides JSON shapes without an open Project. The shared writer remains authoritative for current identities, revisions, values and cross-object consistency; a schema match alone is not a successful operation.
+
+huandeng_authoring_plan (CLI authoring-plan <JSON path>) accepts {requestId,deckId,actor,pageId,pageRevision,action}. Use an active canonical Main page ID and its read revision. It prepares a transaction and actual writer preview without writing. Higher-level actions reuse the Editor helpers for grouping, ungrouping, duplicate/copy with animation, arrangement, rich-text property changes and table edits. Read their schemas from capabilities. Apply its unchanged transaction with its preview.previewHash through huandeng_apply. An identical planning request on an unchanged snapshot produces the same new object IDs. Replanning after an intervening edit requires reviewing that edit and a fresh requestId.
+
+huandeng_project_action exposes typed project/history/media operations; huandeng_editor addresses an explicitly selected live Editor client by its advertised identity and epoch. Read capability requirements and receipts. Programmatic operations do not turn agent feedback into human approval.
+
 ## Existing page content
 
 - element.patch: {op, pageId, elementId, set: {"content.text":"...", "bounds":[x,y,w,h]}, unset?: ["field"]}. Use actual schema fields read from the object; set/unset use dotted paths. Do not replace an entire object to change one property. Do not set elementId or elementType through patch.
@@ -95,6 +104,7 @@ metadata.patch allows exactly these top-level fields, including dotted descendan
 | components | Recipe binding map; preserve the existing binding schema and unrelated entries | metadata + target page + manifest |
 | themeOverride | Page theme override object | metadata |
 | hidden | Boolean only; no dotted descendants; unset removes the override | metadata |
+| reviewAnnotations | Complete revision-bound annotation list; no dotted descendants | metadata + target page |
 
 These are the writable roots, not permission to invent nested schema. Read the existing values first. label, shortCode, path, state and lastAuthorReview are not writable through metadata.patch. Identity/legacy labels are not the slide's visible title. Position is derived from collection order, not editable metadata. project changes use project.replace, not metadata.patch.
 
@@ -121,6 +131,18 @@ project.title.set takes {op:"project.title.set",title:"Project title"} and requi
 project.replace takes {op:"project.replace", project: COMPLETE_CURRENT_PROJECT_WITH_EDITS}. Read context.project first and preserve all unrelated sections/presentations. The project schema is {schemaVersion:1,mainStory:{purpose,audience,takeaway},sections:[{id,title,story:{purpose,audience,takeaway},pageIds:[...]}],presentations:[{id,title,story:{purpose,audience,takeaway},items:[...],notes?:string}]}. A Section may have startPageId:"FIRST_SLIDE_UUID" or range:{startPageId,endPageId}, never both. With startPageId, its stable first Slide anchors a continuous Section through the Slide before the next Section start in current Main order; the final Section extends to the end. The next start can come from another first-Slide Section, a fixed range start, or the first saved legacy member. With range, both stable boundaries define the continuous range. In either mode pageIds is a compatibility snapshot, not the authoritative membership. New slides inside these boundaries join automatically. Without either field, saved pageIds membership and order remain authoritative. Preserve the existing mode unless explicitly changing it. An unavailable first Slide prevents automatic ends from being resolved; missing/reversed boundaries and overlapping Sections require explicit repair before presenting affected references. Never substitute position numbers for stable IDs.
 
 Presentation items are {id,kind:"page",pageId,notes?:string,versionId?:string} or {id,kind:"section",sectionId}. Each repeated page needs its own item ID. Occurrence-specific notes belong to the page item, not the Main page. Keep existing item IDs when reordering. Dynamic sections must be explicitly expanded into page items before giving each appearance its own notes/pin. Never use position numbers as identity. Use a valid named versionId returned by history; do not manufacture one.
+
+## Cut Desk composition
+
+cut.replace takes {op:"cut.replace",sheet:{schemaVersion:1,sequenceId:null,groups:[...]}} and replaces one complete sequence sheet. Read metadata.cutSheets first and preserve other groups/layers. sequenceId null selects Main Slides; a Presentation ID selects that Presentation's sheet. Include current metadata and manifest revisions. All layer, group, scope, span, override and binding shapes are in huandeng://schema/operations.
+
+Cut layer bounds are normalized [left,top,width,height], unlike page-object bounds in page units. Existing project media paths remain local assets. Scopes use occurrence identities: Main uses main:PAGE_UUID; Presentation anchors use the exact occurrenceId returned by presentation_read, including repeated and pinned appearances. A page number or plain Main UUID is not a Cut occurrence ID. Spans carry from/to and a map of layer overrides; single-appearance overrides carry occurrenceId. Unspecified properties inherit. Binding number/fraction uses text; progress uses shape. The writer enforces layer counts, coordinate bounds, existing anchors and safe native values.
+
+For example, replacing the placeholder with a real Main page UUID produces a number layer scoped to that appearance:
+
+    {"op":"cut.replace","sheet":{"schemaVersion":1,"sequenceId":null,"groups":[{"id":"footer","title":"Footer","scope":{"kind":"pages","occurrenceIds":["main:PAGE_UUID"]},"layers":[{"id":"number","binding":"number","element":{"elementId":"number","elementType":"text","bounds":[0.02,0.9,0.2,0.05],"content":{"fontSize":12}}}]}]}}
+
+An empty groups array removes this sequence's overlay while leaving Main artwork intact. To inspect or export the composition, supply includeCut:true to render/export/video and the exact Presentation/occurrence scope when needed. expectedVersionId can bind a pinned appearance. Main source pages remain unchanged by Cut composition.
 
 ## Page organization
 
@@ -159,10 +181,16 @@ huandeng_preview returns up to 200 changes/files/diagnostics, 100 page impacts a
 huandeng_apply accepts {transaction,previewHash?}. When previewHash is present, all transaction fields must match the preview. The writer still performs CAS and ordinary idempotency/recovery. An existing valid apply call without the optional hash remains supported.
 `,
   },
+  {
+    uri: 'huandeng://schema/operations',
+    name: 'HUANDENG writer operation schemas',
+    mimeType: 'application/json',
+    text: JSON.stringify(operationSchemaDocument(), null, 2),
+  },
 ] as const;
 
 export function agentGuide(topic: string) {
   const guide = agentGuides.find((item) => item.uri === topic || item.uri.endsWith(`/${topic}`));
-  if (!guide) throw new Error('Choose the story or operations HUANDENG guide.');
+  if (!guide) throw new Error('Choose an advertised HUANDENG guide or schema resource.');
   return guide;
 }

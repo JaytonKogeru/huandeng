@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { patchKlecksCommands } from './patch-klecks-commands.mjs';
 import { patchKlecksDirty } from './patch-klecks-dirty.mjs';
 import { patchKlecksViewport } from './patch-klecks-viewport.mjs';
 
@@ -85,6 +86,7 @@ export async function stagePaint(output) {
       throw new Error('Klecks source revision does not match the release pin.');
     await patchKlecksViewport(source);
     await patchKlecksDirty(source);
+    await patchKlecksCommands(source);
     // Upstream logo art is not under the code's MIT license. The host supplies its own.
     await fs.writeFile(
       path.join(source, 'src/app/img/klecks-logo.png'),
@@ -104,6 +106,7 @@ export async function stagePaint(output) {
     for (const file of [
       'index.html',
       'paint-frame.js',
+      'paint-command-contract.js',
       'paint-inspector.css',
       'huandeng-paint.svg',
     ])

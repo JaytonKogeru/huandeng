@@ -26,7 +26,14 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
-const { pathKey, readPreferences, writePreferences } = require('./project.cjs');
+const {
+  pathKey,
+  readPreferences,
+  writePreferences,
+  createProject,
+  projectLocation,
+} = require('./project.cjs');
+const { createNativeControl } = require('./agent-control.cjs');
 const { chooseNewProject } = require('./new-project.cjs');
 const { startService, stopService, readUiSession, controlServiceClose } = require('./service.cjs');
 const { resolveProjectEntry } = require('./project-entry.cjs');
@@ -1118,6 +1125,99 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+const executeNativeControl = createNativeControl({
+  state: (_command, sender) => ({
+    ...workspaceState(),
+    projectId: sender.project?.id ?? null,
+    version: editorVersion,
+    window: {
+      bounds: window.getBounds(),
+      normalBounds: window.getNormalBounds(),
+      minimized: window.isMinimized(),
+      maximized: window.isMaximized(),
+      fullscreen: window.isFullScreen(),
+      zoom: sender.contents.getZoomLevel(),
+    },
+    preferences: {
+      locale: getCurrentLocale(),
+      theme: currentInterfaceTheme(),
+      appearance: currentInterfaceAppearance() ?? 'glass',
+      snapping: preferences.snapping !== false,
+    },
+    closing,
+  }),
+  open: (command) => {
+    if (presentationOwner !== null)
+      throw new Error('End the presentation before opening a Project.');
+    return navigate((activate) =>
+      loadProject(command.entryPath, { readOnly: command.readOnly, activate }),
+    );
+  },
+  create: (command) => {
+    if (presentationOwner !== null)
+      throw new Error('End the presentation before creating a Project.');
+    const location = projectLocation(command.directory, command.title);
+    return navigate(async (activate) => {
+      const entry = await createProject(path.join(command.directory, `${location.name}.pptd`), {
+        template: command.template ?? 'blank',
+        locale: getCurrentLocale(),
+      });
+      return loadProject(entry, { activate });
+    });
+  },
+  'activate-project': (command) => {
+    if (!tabs.get(command.projectId)) throw new Error('This Project tab is no longer open.');
+    return navigateNow(() => activateProject(command.projectId));
+  },
+  'move-project': (command) => operate(() => moveProject(command.projectId, command.beforeId)),
+  'close-project': (command) => {
+    if (!tabs.get(command.projectId)) throw new Error('This Project tab is no longer open.');
+    return navigate(() => closeProject(command.projectId));
+  },
+  home: () => navigateNow(showHome),
+  'close-window': () => {
+    window.close();
+    return { accepted: true };
+  },
+  bounds: (command) => {
+    if (window.isFullScreen()) throw new Error('Leave fullscreen before resizing the window.');
+    window.setBounds(command.bounds);
+    return window.getBounds();
+  },
+  maximize: (command) => {
+    if (command.enabled) window.maximize();
+    else window.unmaximize();
+    return { maximized: window.isMaximized() };
+  },
+  minimize: () => {
+    window.minimize();
+    return { minimized: window.isMinimized() };
+  },
+  restore: () => {
+    window.restore();
+    return { minimized: window.isMinimized() };
+  },
+  fullscreen: (command, sender) => {
+    if (requireProject(sender).id !== tabs.activeId)
+      throw new Error('Only the active Project can change fullscreen.');
+    return setNativeFullscreen(command.enabled);
+  },
+  zoom: (command, sender) => {
+    sender.contents.setZoomLevel(command.zoom);
+    return { zoom: sender.contents.getZoomLevel() };
+  },
+  reveal: (command, sender) => revealPath(command.path, requireProject(sender)),
+  'identify-folder': (_command, sender) => {
+    const project = requireProject(sender);
+    if (project.service.readOnly) throw new Error('This Project is read-only.');
+    return operate(() =>
+      markProjectFolder(path.dirname(project.service.entryPath), {
+        entryPath: project.service.entryPath,
+      }),
+    );
+  },
+});
+
 function assertSender(event) {
   if (!window || event.senderFrame !== event.sender.mainFrame)
     throw new Error(desktopText('此操作只适用于当前 HUANDENG 窗口。'));
@@ -1182,6 +1282,10 @@ function registerIpc() {
   handle('huandeng:get-context', (sender) => context(sender.project));
   handle('huandeng:session', (sender) => readUiSession(requireProject(sender).service));
   handle('huandeng:get-workspace', () => workspaceState());
+  handle('huandeng:control-native', (sender, command) => {
+    requireProject(sender);
+    return executeNativeControl(command, sender);
+  });
   handle('huandeng:activate-project', (sender, id, focus = true) => {
     if (!sender.shell) throw new Error('Project switching belongs to the workspace.');
     if (typeof focus !== 'boolean') throw new Error('Invalid Project focus value.');

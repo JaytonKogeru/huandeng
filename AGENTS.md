@@ -14,6 +14,7 @@ HUANDENG is a React/Electron slide editor using PPTD. Preserve upstream licenses
 
 - Commands and automated gates: `package.json`, `.github/workflows/ci.yml`.
 - Durability and recovery contracts: [engineering contracts](docs/engineering-contracts.json).
+- Programmatic controls and on-demand schemas: [Agent operations](docs/AGENT-FUNCTIONAL-PARITY.md).
 - Context inventory, evidence handling, and the preregistered evaluation: [context management](docs/CONTEXT-MANAGEMENT.md).
 - Version provenance and publication: [release policy](docs/RELEASE-POLICY.md).
 - Desktop interaction judgment: [desktop interaction](docs/DESKTOP-INTERACTION.md).

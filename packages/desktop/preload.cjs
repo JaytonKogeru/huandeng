@@ -85,6 +85,7 @@ contextBridge.exposeInMainWorld('huandengDesktop', {
   session: () => ipcRenderer.invoke('huandeng:session'),
   workspaceTabs: true,
   getWorkspace: () => ipcRenderer.invoke('huandeng:get-workspace'),
+  controlNative: (command) => ipcRenderer.invoke('huandeng:control-native', command),
   showApplicationMenu: () => ipcRenderer.invoke('huandeng:show-application-menu'),
   activateProject: (id, focus = true) => ipcRenderer.invoke('huandeng:activate-project', id, focus),
   moveProject: (id, beforeId) => ipcRenderer.invoke('huandeng:move-project', id, beforeId),

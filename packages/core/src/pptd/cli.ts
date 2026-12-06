@@ -23,6 +23,92 @@ const print = (value: unknown): void => {
 };
 const client = () => connectClient(program.opts());
 
+async function readCommandFile(file: string, limitMiB = 40) {
+  if ((await fs.stat(file)).size > limitMiB * 1024 * 1024)
+    throw new Error(`Command JSON exceeds ${limitMiB} MiB.`);
+  return JSON.parse(await fs.readFile(file, 'utf8'));
+}
+const expectedVersion = (value: string | undefined) => (value === 'live' ? null : value);
+
+program
+  .command('capabilities')
+  .description('Discover live clients and typed operation schemas on demand')
+  .option(
+    '--domain <domain>',
+    'summary, document, authoring, editor, paint, project, coverage or all',
+    'summary',
+  )
+  .action(async (options) =>
+    print(await (await client()).request(queryPath('/capabilities', { domain: options.domain }))),
+  );
+program
+  .command('authoring-plan <requestFile>')
+  .description(
+    'Plan a typed authoring action and return its exact transaction, selection and writer preview',
+  )
+  .action(async (file) =>
+    print(await (await client()).request('/authoring/plan', await readCommandFile(file))),
+  );
+program
+  .command('project-action <requestFile>')
+  .description(
+    'Execute a typed project action from capabilities: redo, checkpoints, diagnostics, files, recovery or assets',
+  )
+  .action(async (file) => {
+    const { performProjectAction } = await import('./project-actions');
+    print(await performProjectAction(await client(), await readCommandFile(file, 48)));
+  });
+const editor = program
+  .command('editor')
+  .description('Control an explicitly identified live Editor through typed commands');
+editor
+  .command('clients')
+  .action(async () => print(await (await client()).request('/editor/clients')));
+editor
+  .command('execute <requestFile>')
+  .description(
+    'Submit an explicit requestId/deckId/epoch/clientId/command envelope; preserve identical bytes on retry',
+  )
+  .action(async (file) =>
+    print(await (await client()).request('/editor/execute', await readCommandFile(file))),
+  );
+editor
+  .command('receipt <requestId>')
+  .description('Read status without executing again; indeterminate means reconcile actual state')
+  .action(async (requestId) =>
+    print(await (await client()).request(`/editor/receipts/${encodeURIComponent(requestId)}`)),
+  );
+program
+  .command('image-import <file>')
+  .description('Import bounded original local image bytes through the shared writer')
+  .action(async (file) => {
+    if ((await fs.stat(file)).size > 32 * 1024 * 1024)
+      throw new Error('Image must be at most 32 MiB.');
+    const connection = await client();
+    const snapshot = await connection.session();
+    const { acquireImage } = await import('./asset-acquisition');
+    print(
+      await acquireImage(connection, {
+        deckId: snapshot.deckId,
+        name: path.basename(file),
+        base64: (await fs.readFile(file)).toString('base64'),
+      }),
+    );
+  });
+program
+  .command('redo <operationId>')
+  .description('Redo using the operationId from an undo receipt and its saved preconditions')
+  .requiredOption('--request-id <id>', 'stable request identity for identical retries')
+  .action(async (operationId, options) =>
+    print(
+      await (await client()).request('/redo', {
+        operationId,
+        requestId: options.requestId,
+        actor: 'huandeng-cli',
+      }),
+    ),
+  );
+
 program
   .command('init <directory>')
   .description('Create a complete new Project folder; refuses any existing target')
@@ -303,11 +389,12 @@ program
   .command('history [pageId] [versionId]')
   .description('Read named page versions, document operations, or a historical page snapshot')
   .option('--operations', 'show granular page operations instead of named versions')
+  .option('--diagnostics', 'show named checkpoint integrity diagnostics')
   .action(async (pageId, versionId, options) =>
     print(
       await (await client()).request(
         pageId
-          ? `/pages/${encodeURIComponent(pageId)}/versions${versionId ? `/${encodeURIComponent(versionId)}` : options.operations ? '?view=operations' : ''}`
+          ? `/pages/${encodeURIComponent(pageId)}/versions${versionId ? `/${encodeURIComponent(versionId)}` : options.operations ? '?view=operations' : options.diagnostics ? '?view=diagnostics' : ''}`
           : '/history',
       ),
     ),
@@ -475,33 +562,48 @@ program
   .description('Render a frozen committed page to PNG')
   .option('--presentation <id>', 'render from this presentation')
   .option('--occurrence <id>', 'render the exact repeated or pinned occurrence')
+  .option(
+    '--include-hidden',
+    'include hidden pages when composing Cut layers for this explicit page',
+  )
+  .option('--include-cut', 'include saved Cut Desk layers')
+  .option('--expected-version <id>', 'require this pinned version, or live')
   .action(async (pageId, options) =>
     print(
       await (await client()).request('/render', {
         pageId,
         presentationId: options.presentation,
         occurrenceId: options.occurrence,
+        includeHidden: options.includeHidden === true,
+        includeCut: options.includeCut === true,
+        expectedVersionId: expectedVersion(options.expectedVersion),
       }),
     ),
   );
 program
   .command('export <format>')
-  .description('Export PDF/PPTX, or start an entire editable Project ZIP job')
+  .description('Export PDF/PPTX/PNG, or start an entire editable Project ZIP job')
   .option('--presentation <id>', 'export one Presentation Slides instead of Main Slides')
+  .option('--page <id>', 'PNG only: export this exact source page')
+  .option('--occurrence <id>', 'PNG only: export the exact repeated or pinned occurrence')
+  .option('--include-cut', 'include saved Cut Desk layers; not applicable to whole-project ZIP')
+  .option(
+    '--expected-version <id>',
+    'PNG only: require this exact Presentation occurrence version, or live',
+  )
   .option('--include-hidden', 'include hidden slides in the exported collection')
   .action(async (format, options) =>
     print(
       await (await client()).request('/export', {
         format,
-        ...(format === 'zip'
-          ? {
-              ...(options.presentation ? { presentationId: options.presentation } : {}),
-              ...(options.includeHidden ? { includeHidden: true } : {}),
-            }
-          : {
-              presentationId: options.presentation,
-              includeHidden: options.includeHidden === true,
-            }),
+        ...(options.presentation ? { presentationId: options.presentation } : {}),
+        ...(options.page ? { pageId: options.page } : {}),
+        ...(options.occurrence ? { occurrenceId: options.occurrence } : {}),
+        ...(options.includeHidden ? { includeHidden: true } : {}),
+        ...(options.includeCut ? { includeCut: true } : {}),
+        ...(options.expectedVersion !== undefined
+          ? { expectedVersionId: expectedVersion(options.expectedVersion) }
+          : {}),
       }),
     ),
   );
@@ -512,6 +614,8 @@ program
   .option('--presentation <id>', 'export the saved presentation order')
   .option('--page <id>', 'export only this source page')
   .option('--occurrence <id>', 'export the exact repeated or pinned appearance')
+  .option('--include-cut', 'include saved Cut Desk layers')
+  .option('--expected-version <id>', 'require this pinned version, or live')
   .option('--resolution <height>', '720 or 1080', '720')
   .option('--fps <fps>', '24 or 30', '30')
   .option('--static-ms <ms>', 'duration of each page without a timeline', '3000')
@@ -524,6 +628,8 @@ program
         pageId: options.page,
         includeHidden: options.includeHidden === true,
         occurrenceId: options.occurrence,
+        includeCut: options.includeCut === true,
+        expectedVersionId: expectedVersion(options.expectedVersion),
         resolution: Number(options.resolution),
         fps: Number(options.fps),
         staticDurationMs: Number(options.staticMs),

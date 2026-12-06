@@ -4,6 +4,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { projectSlideTitle } from '../app/lib/pptd-project-source';
 import { agentGuide } from './agent-guide';
+import { type CutReplaceOperation, composeCut } from './cut-sheet';
+import { operationSchemaDocument } from './operation-schema';
 import { projectTestDirectory } from './project-directory.test-utils';
 import { openPptdStore, type PptdStore } from './store';
 import type { MetadataPatchOperation, PptdOperation, TransactionRequest } from './types';
@@ -50,6 +52,45 @@ function transaction(store: PptdStore, operations: PptdOperation[]): Transaction
 }
 
 describe('Agent authoring guide contract', () => {
+  it('serves the exact generated transaction schema on demand', () => {
+    const guide = agentGuide('huandeng://schema/operations');
+    expect(guide.mimeType).toBe('application/json');
+    expect(JSON.parse(guide.text)).toEqual(operationSchemaDocument());
+    expect(agentGuide('operations').mimeType).toBe('text/markdown');
+  });
+
+  it('executes the Cut example with shared CAS while preserving Main artwork', async () => {
+    const store = await fixture();
+    const before = store.getSnapshot().pages[0];
+    const example = agentGuide('operations')
+      .text.split('\n')
+      .find((line) => line.trim().startsWith('{"op":"cut.replace"'));
+    if (!example) throw new Error('The guide must include an executable Cut example.');
+    const operation = JSON.parse(
+      example.trim().replace('PAGE_UUID', before.pageId),
+    ) as CutReplaceOperation;
+    const request = transaction(store, [operation]);
+    const { metadata: _metadata, ...withoutMetadata } = request.expected;
+    await expect(store.preview({ ...request, expected: withoutMetadata })).rejects.toMatchObject({
+      code: 'MISSING_PRECONDITION',
+    });
+    const { manifest: _manifest, ...withoutManifest } = request.expected;
+    await expect(store.preview({ ...request, expected: withoutManifest })).rejects.toMatchObject({
+      code: 'MISSING_PRECONDITION',
+    });
+    const preview = await store.preview(request);
+    await store.commit(request, preview.previewHash);
+    const snapshot = store.getSnapshot();
+    expect(snapshot.pages[0].data).toEqual(before.data);
+    expect(snapshot.pages[0].pageRevision).toBe(before.pageRevision);
+    const composed = composeCut(snapshot, operation.sheet);
+    expect(composed.pages[0].data.elements).toHaveLength(1);
+    expect(composed.pages[0].data.elements[0]).toMatchObject({
+      bounds: [19.2, 486, 192, 27],
+      content: { text: '1' },
+    });
+  });
+
   it('documents only metadata roots accepted by the writer, with their additional preconditions', async () => {
     const store = await fixture();
     const pageId = store.getSnapshot().pages[0].pageId;
@@ -59,6 +100,7 @@ describe('Agent authoring guide contract', () => {
       components: {},
       themeOverride: { background: '#ffffff' },
       hidden: true,
+      reviewAnnotations: [],
     };
     const guide = agentGuide('operations').text;
     const documented = [...guide.matchAll(/^\| (\w+) \| .+ \| (metadata[^|]*) \|$/gm)];

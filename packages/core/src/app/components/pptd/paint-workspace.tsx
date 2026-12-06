@@ -1,6 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useHuandengLocale } from '@/lib/huandeng-locale';
+import {
+  type PaintCommand,
+  type PaintCommandHandler,
+  type PaintCommandResult,
+  validatePaintCommand,
+} from '../../../pptd/paint-commands';
 import {
   decodePaintBytes,
   paintCanvasSize,
@@ -55,15 +61,18 @@ export interface PaintSession {
 export interface PaintSaveTarget {
   pageRevision: string;
   elementId?: string;
+  operationId?: string;
 }
 
 export function PaintWorkspace({
   session,
   onClose,
   onSave,
+  commandRef,
 }: {
   session: PaintSession;
   onClose: () => void;
+  commandRef?: RefObject<PaintCommandHandler | null>;
   onSave: (
     session: PaintSession,
     target: PaintSaveTarget,
@@ -102,6 +111,14 @@ export function PaintWorkspace({
     ambiguous?: boolean;
   } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [commandRunning, setCommandRunning] = useState(false);
+  const commandActive = useRef(false);
+  const pendingCommand = useRef<{
+    id: string;
+    timeout: number;
+    resolve: (result: PaintCommandResult) => void;
+    reject: (error: Error) => void;
+  } | null>(null);
   const [dirty, setDirty] = useState<boolean | null>(null);
   const [saved, setSaved] = useState(false);
   const [discard, setDiscard] = useState(false);
@@ -111,6 +128,65 @@ export function PaintWorkspace({
     pageRevision: session.pageRevision,
     elementId: session.artwork?.elementId,
   });
+
+  useImperativeHandle(
+    commandRef,
+    () => async (raw: PaintCommand) => {
+      const command = validatePaintCommand(raw);
+      const target = frame.current?.contentWindow;
+      if (!target || dirty === null)
+        throw Object.assign(new Error('Painting tools are not initialized.'), {
+          code: 'NOT_READY',
+        });
+      if (
+        commandActive.current ||
+        inFlight.current ||
+        checkingRecoveryRef.current ||
+        pendingSnapshot.current
+      )
+        throw Object.assign(new Error('Painting is busy.'), { code: 'BUSY' });
+      if (command.op === 'close' && unsavedRecovery && command.discard !== true)
+        throw Object.assign(
+          new Error('Save the recovered painting or explicitly discard it before closing.'),
+          { code: 'UNSAVED_CHANGES' },
+        );
+      commandActive.current = true;
+      setCommandRunning(true);
+      try {
+        const result = await new Promise<PaintCommandResult>((resolve, reject) => {
+          const id = crypto.randomUUID();
+          const timeout = window.setTimeout(() => {
+            if (pendingCommand.current?.id !== id) return;
+            pendingCommand.current = null;
+            reject(
+              Object.assign(
+                new Error('Paint command result is unknown. Read state before another mutation.'),
+                { code: 'RESULT_UNKNOWN' },
+              ),
+            );
+          }, 90000);
+          pendingCommand.current = { id, timeout, resolve, reject };
+          target.postMessage({ type: 'huandeng-paint:command', id, command }, location.origin);
+        });
+        const resolved = {
+          ...result,
+          pageId: session.pageId,
+          pageRevision: targetRevision.current.pageRevision,
+          ...(command.op === 'save' ? { savedTarget: { ...targetRevision.current } } : {}),
+        };
+        if (command.op === 'import.psd') {
+          setUnsavedRecovery(true);
+          setSaved(false);
+        }
+        if (result.closed) onClose();
+        return resolved;
+      } finally {
+        commandActive.current = false;
+        setCommandRunning(false);
+      }
+    },
+    [session, dirty, unsavedRecovery, onClose],
+  );
 
   useEffect(() => {
     let opened = false;
@@ -127,7 +203,15 @@ export function PaintWorkspace({
       const target = frame.current?.contentWindow ?? null;
       const message = paintFrameMessage(event, target, location.origin);
       if (!target || !message) return;
-      if (message.type === 'huandeng-paint:ready') {
+      if (message.type === 'huandeng-paint:command-result') {
+        const pending = pendingCommand.current;
+        if (!pending || pending.id !== message.id) return;
+        window.clearTimeout(pending.timeout);
+        pendingCommand.current = null;
+        if (message.error !== undefined)
+          pending.reject(Object.assign(new Error(message.error), { code: message.code }));
+        else pending.resolve(message.result);
+      } else if (message.type === 'huandeng-paint:ready') {
         if (opened) return;
         opened = true;
         target.postMessage(paintTheme(hostLocale.current), location.origin);
@@ -277,6 +361,15 @@ export function PaintWorkspace({
       pendingRecovery.current = null;
       if (pendingSnapshot.current) window.clearTimeout(pendingSnapshot.current.timeout);
       pendingSnapshot.current = null;
+      if (pendingCommand.current) {
+        window.clearTimeout(pendingCommand.current.timeout);
+        pendingCommand.current.reject(
+          Object.assign(new Error('Painting workspace was replaced or closed.'), {
+            code: 'RESULT_UNKNOWN',
+          }),
+        );
+        pendingCommand.current = null;
+      }
       checkingRecoveryRef.current = false;
       window.removeEventListener('message', receive);
     };
@@ -363,7 +456,13 @@ export function PaintWorkspace({
   };
 
   const requestClose = () => {
-    if (inFlight.current || checkingRecoveryRef.current || pendingSnapshot.current) return;
+    if (
+      commandActive.current ||
+      inFlight.current ||
+      checkingRecoveryRef.current ||
+      pendingSnapshot.current
+    )
+      return;
     if (dirty === false && !unsavedRecovery && (!attempt.current || attempt.current.result))
       onClose();
     else setDiscard(true);
@@ -397,7 +496,7 @@ export function PaintWorkspace({
           <Button
             size="sm"
             variant="outline"
-            disabled={saving || checkingRecovery || exportingDraft}
+            disabled={commandRunning || saving || checkingRecovery || exportingDraft}
             onClick={requestClose}
           >
             {zh ? '\u7f16\u8f91\u5bf9\u8c61' : 'Edit objects'}
@@ -406,6 +505,7 @@ export function PaintWorkspace({
             size="sm"
             variant="outline"
             disabled={
+              commandRunning ||
               saving ||
               checkingRecovery ||
               exportingDraft ||
@@ -419,7 +519,7 @@ export function PaintWorkspace({
           <Button
             size="sm"
             variant="outline"
-            disabled={checkingRecovery || exportingDraft || dirty === null}
+            disabled={commandRunning || checkingRecovery || exportingDraft || dirty === null}
             onClick={downloadDraft}
           >
             {exportingDraft
@@ -500,9 +600,14 @@ export function PaintWorkspace({
             <Button
               size="sm"
               variant="outline"
-              disabled={saving || checkingRecovery || exportingDraft}
+              disabled={commandRunning || saving || checkingRecovery || exportingDraft}
               onClick={() => {
-                if (!inFlight.current && !checkingRecoveryRef.current && !pendingSnapshot.current)
+                if (
+                  !commandActive.current &&
+                  !inFlight.current &&
+                  !checkingRecoveryRef.current &&
+                  !pendingSnapshot.current
+                )
                   onClose();
               }}
             >
@@ -531,7 +636,7 @@ export function PaintWorkspace({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={saving || exportingDraft}
+                disabled={commandRunning || saving || exportingDraft}
                 onClick={retrySave}
               >
                 {zh ? '确认上次保存' : 'Retry previous save'}
@@ -554,7 +659,7 @@ export function PaintWorkspace({
       <iframe
         key={imported?.key ?? 0}
         ref={frame}
-        inert={checkingRecovery || !!recoveryFile}
+        inert={commandRunning || checkingRecovery || !!recoveryFile}
         src="/paint/"
         title={title}
         className="min-h-0 w-full flex-1 border-0"

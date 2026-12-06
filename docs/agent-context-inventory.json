@@ -39,15 +39,15 @@
     ]
   },
   "interpretation": "File byte sizes and hashes describe their exact contents without newline normalization. Symlink bytes and hashes describe the link target path, identically for native links and Git symlink placeholders; targets are not followed or counted again. Link type/target and entryPoint are repository metadata, not measured loading or agent exposure. Keyword categories do not prove semantic redundancy, enforceability or scientific validity. No automatic deletion is authorized.",
-  "files": 869,
+  "files": 881,
   "classificationCoverage": {
-    "reviewedAtFileLevel": 21,
+    "reviewedAtFileLevel": 33,
     "provisionalKeywordIndex": 823,
     "linkReferences": 25,
     "sectionDecisions": "docs/agent-context-review.json",
     "completeManualSemanticAudit": false
   },
-  "bytes": 6327369,
+  "bytes": 6500074,
   "entries": [
     {
       "path": ".agents/skills/apple-design/SKILL.md",
@@ -2608,8 +2608,8 @@
     {
       "path": "AGENTS.md",
       "type": "file",
-      "bytes": 1683,
-      "sha256": "bf81231ee09290a51068967df4b5fc6011ded423684e144985d7d86f8f635daf",
+      "bytes": 1783,
+      "sha256": "3b448785b0c23cac5c01f2ab528fa194848b0fd80790bcb89b5df25ac06c596d",
       "classification": {
         "status": "reviewed-at-file-level",
         "categories": [
@@ -3400,6 +3400,21 @@
         "status": "provisional-keyword-index",
         "categories": [
           "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "docs/AGENT-FUNCTIONAL-PARITY.md",
+      "type": "file",
+      "bytes": 7982,
+      "sha256": "fabd3177df3373fc4f6c8dd16087accf6f72b30045054f07a64191187435bbd9",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "irreducible-judgment",
           "mechanically-enforceable"
         ]
       },
@@ -5360,6 +5375,19 @@
       "entryPoint": null
     },
     {
+      "path": "docs/RELEASE-V0290-AGENT-PARITY.md",
+      "type": "file",
+      "bytes": 8059,
+      "sha256": "13aeee1d110a0395947706ed5ad11a14e7106620cf6d1791d7c5a1dc6714d8bd",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
       "path": "docs/RELEASE-V03.md",
       "type": "file",
       "bytes": 3211,
@@ -6403,8 +6431,8 @@
     {
       "path": "docs/engineering-contracts.json",
       "type": "file",
-      "bytes": 10294,
-      "sha256": "984d4d556ee90bbdf4e3b6de57180b07284de51fa45aab2a1767d57cc9323b4c",
+      "bytes": 16170,
+      "sha256": "71baab24ab5f69ece5a9f93106059c08e2c72e7621435d35a76a4ecb908662b6",
       "classification": {
         "status": "reviewed-at-file-level",
         "categories": [
@@ -11431,6 +11459,22 @@
       "entryPoint": null
     },
     {
+      "path": "packages/core/paint/paint-command-contract.js",
+      "type": "file",
+      "bytes": 14779,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Shared executable Paint command/brush/filter schemas and bounded parameter validation; on-demand engine discovery.",
+      "sha256": "acd031687d04f86004fda5fa130e04b758c49950dc88e320a2fb66b0bceb8d72",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
       "path": "packages/core/skills/apply-comments/SKILL.md",
       "type": "file",
       "bytes": 6742,
@@ -11615,10 +11659,10 @@
     {
       "path": "packages/core/src/pptd/agent-guide.ts",
       "type": "file",
-      "bytes": 37517,
+      "bytes": 41277,
       "byteScope": "whole-mixed-source-file",
       "contentScope": "Runtime Story and operations guide strings plus resource registration code; whole source bytes include executable code.",
-      "sha256": "d7e12b288e44efe86ef7d047df6b80b6480ee42329f992066e1c030795bf3457",
+      "sha256": "9f3ecb48273f6cd19048ee4e26303138fe583f5553f9005697471c4eaa39546c",
       "classification": {
         "status": "reviewed-at-file-level",
         "categories": [
@@ -11626,6 +11670,102 @@
           "irreducible-judgment",
           "mechanically-enforceable",
           "restates-code-or-configuration"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/authoring-actions.ts",
+      "type": "file",
+      "bytes": 14575,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Executable prepared authoring actions and public parameter schemas; whole source file includes validation and planning code.",
+      "sha256": "ca0282f65608bb88130646a5c6cc45454f4abc7778003a6400abf93fd48753b7",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/authoring-capabilities.ts",
+      "type": "file",
+      "bytes": 18459,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Source-linked semantic operation map with prerequisites and check references; implementation inventory, not observed test outcomes.",
+      "sha256": "322e716cbf7ffb2477e5ed2d86f2babbf899466e49529f452c627ceb0f85bbcf",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/cli.ts",
+      "type": "file",
+      "bytes": 26536,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Actual CLI help and command options plus executable entrypoint/dispatch implementation.",
+      "sha256": "6791770ea2d604a98843ae70a3a9bb6f24c1a6a722dbfd4b847572b7606304c1",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/desktop-capabilities.ts",
+      "type": "file",
+      "bytes": 24452,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Source-linked live/native operation map and explicit authority/environment boundaries; implementation inventory, not a tested coverage percentage.",
+      "sha256": "e6cddf4d7a1c81a5c27e5da93a7e8d4a89d7c0631015079a0f04f42286c52604",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/desktop-command-contract.ts",
+      "type": "file",
+      "bytes": 15666,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Closed live Editor command schemas, descriptions and validator; whole source file includes code.",
+      "sha256": "03281006a3fc8fd5dc6b2ddee3b8a4c0f32f0caa2a747cf81d11c5661769eee7",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/editor-control-contract.ts",
+      "type": "file",
+      "bytes": 3225,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Composed public renderer/Paint command schema, request descriptions and validation code.",
+      "sha256": "680c19808d64a95a5d1e0148157acde9cc1a538b6b1162fa20b69968cef916dc",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
         ]
       },
       "entryPoint": null
@@ -11666,16 +11806,64 @@
       "entryPoint": null
     },
     {
+      "path": "packages/core/src/pptd/functional-capabilities.ts",
+      "type": "file",
+      "bytes": 4345,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "On-demand capability discovery, receipt interpretation and permission explanations plus executable dispatch; whole source file bytes.",
+      "sha256": "5dbf70b782261af28d018957294f61fe5b3391c39e16f1ef9629b5143258572b",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
       "path": "packages/core/src/pptd/mcp.ts",
       "type": "file",
-      "bytes": 38211,
+      "bytes": 43494,
       "byteScope": "whole-mixed-source-file",
       "contentScope": "Actual MCP tool descriptions, parameter schemas and dispatch implementation; whole source bytes include executable code.",
-      "sha256": "6933798fa92bc62fcb6d752a9a2443311b4010e0275138a002b6d5d324d65d34",
+      "sha256": "63e4354f737af8d884c7326d556dc5ad7ad880c53727b9258d6878ca25c4e14d",
       "classification": {
         "status": "reviewed-at-file-level",
         "categories": [
           "irreducible-judgment",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/operation-schema.ts",
+      "type": "file",
+      "bytes": 12724,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Executable JSON schemas and field descriptions for writer transactions; whole source file includes code.",
+      "sha256": "e88d84beb41f90cce507ae6c1b67cfb86526631b04aa0f9ea7837fc2143d6801",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
+          "mechanically-enforceable"
+        ]
+      },
+      "entryPoint": null
+    },
+    {
+      "path": "packages/core/src/pptd/project-actions.ts",
+      "type": "file",
+      "bytes": 6884,
+      "byteScope": "whole-mixed-source-file",
+      "contentScope": "Typed project action descriptions, closed schemas and existing service dispatch.",
+      "sha256": "145d06372459d89c88dc19129425b9cb40531aca01e8357299796d2bf74f95a3",
+      "classification": {
+        "status": "reviewed-at-file-level",
+        "categories": [
+          "evidence-rationale-history",
           "mechanically-enforceable"
         ]
       },
