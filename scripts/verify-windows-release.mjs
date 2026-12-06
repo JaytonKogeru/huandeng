@@ -84,6 +84,76 @@ async function until(read, accepts, message, timeout = 30000) {
   throw new Error(message);
 }
 
+async function readyNewProject(modal, parent, name) {
+  return until(
+    () =>
+      modal.evaluate(() => ({
+        parent: document.getElementById('parent-folder').value,
+        name: document.getElementById('project-name').value,
+        destination: document.getElementById('destination').textContent,
+        error: document.getElementById('error').textContent,
+        disabled: document.getElementById('create').disabled,
+      })),
+    (state) =>
+      state.parent &&
+      state.name &&
+      !state.disabled &&
+      !state.error &&
+      (parent === undefined || state.parent === parent) &&
+      (name === undefined || state.name === name) &&
+      state.destination ===
+        path.join(parent ?? state.parent, (name ?? state.name).trim(), 'deck.pptd'),
+    'New Project inputs and destination did not become ready.',
+  );
+}
+
+async function captureFailureWindows() {
+  return Promise.all(
+    (application?.context().pages() ?? []).map(async (candidate) => {
+      const snapshot = { url: candidate.url().split(/[?#]/, 1)[0] };
+      let timeout;
+      try {
+        await Promise.race([
+          (async () => {
+            Object.assign(
+              snapshot,
+              await candidate.evaluate(async () => ({
+                modal: window.newProject
+                  ? {
+                      html: document.documentElement.outerHTML,
+                      controls: Array.from(document.querySelectorAll('input, button, output')).map(
+                        (element) => ({
+                          id: element.id,
+                          value: element.value,
+                          checked: element.checked,
+                          disabled: element.disabled,
+                          text: element.textContent,
+                        }),
+                      ),
+                      error: document.getElementById('error')?.textContent,
+                    }
+                  : null,
+                entryPath: (await window.huandengDesktop?.getContext?.())?.entryPath ?? null,
+              })),
+            );
+          })(),
+          new Promise((resolve) => {
+            timeout = setTimeout(() => {
+              snapshot.captureError = 'Window diagnostics timed out after 5 seconds.';
+              resolve();
+            }, 5000);
+          }),
+        ]);
+      } catch (error) {
+        snapshot.captureError = String(error.message ?? error);
+      } finally {
+        clearTimeout(timeout);
+      }
+      return snapshot;
+    }),
+  );
+}
+
 async function verifyReaderIsolation(writerEpoch) {
   const children = [];
   async function openReader() {
@@ -781,8 +851,11 @@ try {
     Boolean,
     'New Project dialog did not open.',
   );
-  await modal.locator('#project-name').fill('Cancelled project');
+  await readyNewProject(modal);
   await modal.locator('#browse').click();
+  await readyNewProject(modal, evidence);
+  await modal.locator('#project-name').fill('Cancelled project');
+  await readyNewProject(modal, evidence, 'Cancelled project');
   const cancelled = modal.waitForEvent('close');
   await modal
     .locator('#cancel')
@@ -818,15 +891,15 @@ try {
     Boolean,
     'New Project dialog did not reopen.',
   );
+  await readyNewProject(modal);
   await modal.locator('#browse').click();
-  await modal.locator('#project-name').fill('Native practice 练习');
+  await readyNewProject(modal, evidence);
+  const practiceName = 'Native practice 练习';
+  const nativeEntry = path.join(evidence, practiceName, 'deck.pptd');
+  report.newProjectExpected = { parent: evidence, name: practiceName, entryPath: nativeEntry };
+  await modal.locator('#project-name').fill(practiceName);
   await modal.locator('input[value="guide"]').check();
-  await modal.locator('#create').waitFor({ state: 'visible' });
-  const nativeEntry = await until(
-    () => modal.locator('#destination').textContent(),
-    (value) => value?.includes('Native practice 练习'),
-    'New Project destination was not updated.',
-  );
+  await readyNewProject(modal, evidence, practiceName);
   await modal.locator('#create').click();
   const practice = await editor(nativeEntry);
   await practice.locator('[data-hd-editor-canvas]').waitFor({ state: 'visible' });
@@ -864,6 +937,9 @@ try {
   report.passed = true;
 } catch (error) {
   report.error = String(error.message ?? error);
+  report.failureWindows = await captureFailureWindows().catch((captureError) => [
+    { captureError: String(captureError.message ?? captureError) },
+  ]);
   if (page && !page.isClosed())
     await page.screenshot({ path: path.join(evidence, 'failure.png') }).catch(() => {});
   throw error;
