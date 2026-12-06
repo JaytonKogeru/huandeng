@@ -84,6 +84,51 @@ test('tracked inputs remain covered even if they match an ignore rule, and delet
   assert.equal(missing.fileCount, changed.fileCount);
 });
 
+test('native directory links and Git placeholders fingerprint only their target path', async (t) => {
+  const { root, git } = await fixture(t);
+  const target = path.join(root, '.verification', '\u7814\u7a76 skill');
+  const link = path.join(root, 'linked-skill');
+  await fs.mkdir(target, { recursive: true });
+  await fs.writeFile(path.join(target, 'evidence.md'), 'Original target contents');
+  try {
+    await fs.symlink(path.relative(root, target), link, 'dir');
+  } catch (error) {
+    if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code))
+      throw error;
+    await fs.symlink(target, link, 'junction');
+    t.diagnostic(
+      'Using a native Windows directory junction because symlink creation is unavailable.',
+    );
+  }
+  assert.equal((await fs.lstat(link)).isSymbolicLink(), true);
+  // Junctions may expose an absolute target: index the actual pointer bytes, not an assumed path.
+  const targetBytes = await fs.readlink(link, { encoding: 'buffer' });
+  const objectId = execFileSync('git', ['-C', root, 'hash-object', '-w', '--stdin'], {
+    input: targetBytes,
+    encoding: 'utf8',
+    windowsHide: true,
+  }).trim();
+  git('update-index', '--add', '--cacheinfo', '120000,' + objectId + ',linked-skill');
+  const native = await readPackageSource(root);
+  await fs.writeFile(path.join(target, 'evidence.md'), 'Changed target contents');
+  await fs.writeFile(path.join(target, 'new-evidence.md'), 'New target file');
+  assert.equal((await readPackageSource(root)).contentSha256, native.contentSha256);
+  await fs.rm(target, { recursive: true });
+  assert.equal((await readPackageSource(root)).contentSha256, native.contentSha256);
+
+  await fs.unlink(link);
+  await fs.writeFile(link, targetBytes);
+  git('config', 'core.symlinks', 'false');
+  const placeholder = await readPackageSource(root);
+  assert.equal(placeholder.contentSha256, native.contentSha256);
+  assert.equal(placeholder.fileCount, native.fileCount);
+  await fs.writeFile(link, Buffer.concat([targetBytes, Buffer.from('-changed')]));
+  assert.notEqual((await readPackageSource(root)).contentSha256, placeholder.contentSha256);
+  await fs.writeFile(link, targetBytes);
+  git('update-index', '--cacheinfo', '100644,' + objectId + ',linked-skill');
+  assert.notEqual((await readPackageSource(root)).contentSha256, placeholder.contentSha256);
+});
+
 test('source helper CLI returns the same content identity as its reusable API', async (t) => {
   const { root } = await fixture(t);
   const script = fileURLToPath(new URL('./package-source.mjs', import.meta.url));
