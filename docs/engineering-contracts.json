@@ -80,6 +80,7 @@
       "checks": [
         "scripts/guard-product-publish.mjs",
         "scripts/release-tools.test.mjs",
+        "scripts/verify-desktop-package.mjs",
         "scripts/verify-windows-release.mjs",
         "scripts/package-source.test.mjs"
       ],

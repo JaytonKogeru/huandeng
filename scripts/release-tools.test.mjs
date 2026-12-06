@@ -6,7 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { desktopRuntimeDependencies } from './desktop-runtime-dependencies.mjs';
+import {
+  desktopRuntimeDependencies,
+  verifyDesktopLocalDependencies,
+} from './desktop-runtime-dependencies.mjs';
 import { productManifests, setProductVersion } from './set-product-version.mjs';
 import { compareDesktopBuilds, verifyReplaceableBuild } from './verify-replaceable-build.mjs';
 
@@ -66,6 +69,103 @@ test('desktop dependency graph retains scientific export while excluding browser
     assert.equal(dependencies[name], undefined, name);
   assert.ok(files.includes('dist/huandeng/bin.js'));
   assert.ok(!files.includes('dist/huandeng/dev.js'));
+});
+
+async function desktopModuleFixture(t, files) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'huandeng-desktop-modules-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  for (const [file, content] of Object.entries(files)) {
+    await fs.mkdir(path.dirname(path.join(directory, file)), { recursive: true });
+    await fs.writeFile(path.join(directory, file), content);
+  }
+  return directory;
+}
+
+test('the desktop package whitelist includes the complete local native module graph', async (t) => {
+  const desktop = path.join(root, 'packages/desktop');
+  const manifest = JSON.parse(await fs.readFile(path.join(desktop, 'package.json'), 'utf8'));
+  const directory = await desktopModuleFixture(t, {
+    'package.json': JSON.stringify(manifest),
+  });
+  for (const file of manifest.files.filter((name) => /\.(?:(?:c|m)?js|json)$/.test(name)))
+    await fs.copyFile(path.join(desktop, file), path.join(directory, file));
+  const { files } = await verifyDesktopLocalDependencies(directory);
+  assert.ok(files.includes('main.cjs'));
+  assert.ok(files.includes('preload.cjs'));
+  assert.ok(files.includes('new-project-preload.cjs'));
+  assert.ok(files.includes('agent-control.cjs'));
+
+  // Reproduce the actual omitted-whitelist regression, not just a missing listed file.
+  manifest.files = manifest.files.filter((file) => file !== 'agent-control.cjs');
+  await fs.writeFile(path.join(directory, 'package.json'), JSON.stringify(manifest));
+  await fs.rm(path.join(directory, 'agent-control.cjs'));
+  await assert.rejects(
+    verifyDesktopLocalDependencies(directory),
+    /Missing packaged desktop dependency: main\.cjs -> \.\/agent-control\.cjs/,
+  );
+  const verifier = spawnSync(
+    process.execPath,
+    [path.join(root, 'scripts/verify-desktop-package.mjs'), directory],
+    { encoding: 'utf8', windowsHide: true },
+  );
+  assert.equal(verifier.status, 1);
+  assert.match(
+    verifier.stderr,
+    /Missing packaged desktop dependency: main\.cjs -> \.\/agent-control\.cjs/,
+  );
+});
+
+test('desktop dependency checks cover lazy imports, preload dependencies and cycles without execution', async (t) => {
+  const directory = await desktopModuleFixture(t, {
+    'package.json': JSON.stringify({ main: 'main.cjs', files: ['main.cjs', 'preload.cjs'] }),
+    'main.cjs': `throw new Error('Entry points must not execute during package validation');
+require('electron');
+require('node:fs');
+const example = 'require("./not-a-dependency.cjs")';
+// require('./also-not-a-dependency.cjs');
+require('./helper');
+import('./lazy.mjs');
+`,
+    'helper.js': "if (false) require('./nested');\n",
+    'nested/index.js': "require('../helper'); require('../config.json');\n",
+    'config.json': '{}',
+    'lazy.mjs': "export { value } from './leaf.mjs';\n",
+    'leaf.mjs': 'export const value = 1;\n',
+    'preload.cjs': "require('./preload-only.cjs');\n",
+    'preload-only.cjs': 'module.exports = {};\n',
+  });
+  assert.deepEqual((await verifyDesktopLocalDependencies(directory)).files, [
+    'helper.js',
+    'lazy.mjs',
+    'leaf.mjs',
+    'main.cjs',
+    'nested/index.js',
+    'preload-only.cjs',
+    'preload.cjs',
+  ]);
+  await fs.rm(path.join(directory, 'preload-only.cjs'));
+  await assert.rejects(
+    verifyDesktopLocalDependencies(directory),
+    /Missing packaged desktop dependency: preload\.cjs -> \.\/preload-only\.cjs/,
+  );
+  await fs.writeFile(path.join(directory, 'preload-only.cjs'), 'module.exports = {};\n');
+  await fs.rm(path.join(directory, 'leaf.mjs'));
+  await assert.rejects(
+    verifyDesktopLocalDependencies(directory),
+    /Missing packaged desktop dependency: lazy\.mjs -> \.\/leaf\.mjs/,
+  );
+});
+
+test('desktop module validation rejects dependencies outside the packaged application', async (t) => {
+  const directory = await desktopModuleFixture(t, {
+    'outside.cjs': 'module.exports = {};\n',
+    'app/package.json': JSON.stringify({ main: 'main.cjs' }),
+    'app/main.cjs': "require('../outside.cjs');\n",
+  });
+  await assert.rejects(
+    verifyDesktopLocalDependencies(path.join(directory, 'app')),
+    /Desktop module escapes the application package/,
+  );
 });
 
 test('package replacement rejects personal additions and modified files before deletion', async () => {

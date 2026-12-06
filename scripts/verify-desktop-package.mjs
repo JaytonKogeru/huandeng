@@ -2,9 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { verifyDesktopLocalDependencies } from './desktop-runtime-dependencies.mjs';
 import { desktopSourceMapBytes } from './prune-desktop-sourcemaps.mjs';
 
 const application = await fs.realpath(path.resolve(process.argv[2]));
+const desktopModules = await verifyDesktopLocalDependencies(application);
 const desktopPackage = JSON.parse(
   await fs.readFile(path.join(application, 'package.json'), 'utf8'),
 );
@@ -137,5 +139,5 @@ const output = execFileSync(process.execPath, [path.join(core, 'huandeng.js'), '
 if (!output.includes('HUANDENG Editor'))
   throw new Error('The packaged document service did not start.');
 process.stdout.write(
-  `${JSON.stringify({ portable: true, nodeLinker: 'hoisted', desktopVersion: desktopPackage.version, coreVersion: corePackage.version, pluginVersion: pluginManifest.version, storySkillSha256, directories, relativeExecutableLinks })}\n`,
+  `${JSON.stringify({ portable: true, nodeLinker: 'hoisted', desktopModules: desktopModules.files.length, desktopVersion: desktopPackage.version, coreVersion: corePackage.version, pluginVersion: pluginManifest.version, storySkillSha256, directories, relativeExecutableLinks })}\n`,
 );
