@@ -624,6 +624,7 @@ export function HuandengEditor() {
       pages: activePresentation?.pages ?? [],
     };
   }, [cutMode, snapshot, selectedPresentationId, activePresentation]);
+  const cutSequenceRefreshing = !!selectedPresentationId && !outputSequence && !emptyPresentation;
   const cutSheet = cutSource
     ? cutSheetFor(cutSource.metadata, cutSource.presentationId ?? null)
     : undefined;
@@ -3896,7 +3897,7 @@ export function HuandengEditor() {
                 </>
               )}
             </div>
-            {cutMode && selectedPresentationId && !outputSequence && !emptyPresentation ? (
+            {cutMode && cutSequenceRefreshing && !activePresentation ? (
               <div
                 className="grid min-h-0 flex-1 place-items-center p-4 text-sm text-muted-foreground"
                 role="status"
@@ -3923,14 +3924,20 @@ export function HuandengEditor() {
                 storageWarning={cutStorageWarning}
                 canRetryDraft={
                   snapshot.writable &&
+                  !cutSequenceRefreshing &&
                   !state.recoveryRequired &&
                   (!state.canRetry || (!!cutDraft && client.pendingFor(cutDraft.id)))
                 }
                 canDiscardDraft={!state.canRetry && !state.recoveryRequired && !state.saving}
                 theme={theme}
                 backend={backend}
-                readonly={!snapshot.writable || state.canRetry || state.recoveryRequired}
-                externalBusy={busy}
+                readonly={
+                  !snapshot.writable ||
+                  state.canRetry ||
+                  state.recoveryRequired ||
+                  cutSequenceRefreshing
+                }
+                externalBusy={busy || cutSequenceRefreshing}
                 navigateRef={cutNavigate}
                 onSelect={(entry) => selectPage(entry.pageId, entry.occurrenceId)}
                 undoOperationId={state.undoStack.at(-1)}
