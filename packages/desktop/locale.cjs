@@ -49,6 +49,7 @@ const english = {
   全屏: 'Fullscreen',
   界面语言: 'Interface language',
   界面外观: 'Interface theme',
+  工作区材质: 'Workspace appearance',
   跟随系统: 'Follow system',
   浅色: 'Light',
   深色: 'Dark',

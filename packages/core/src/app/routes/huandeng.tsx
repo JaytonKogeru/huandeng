@@ -3,6 +3,7 @@ import {
   AlertCircle,
   BookmarkPlus,
   Bot,
+  Brush,
   Check,
   ChevronDown,
   Circle,
@@ -42,7 +43,7 @@ import { AuthoringWorkspace } from '@/components/pptd/authoring-workspace';
 import { type CanvasHandoffScope, sameCanvasHandoffScope } from '@/components/pptd/canvas-handoff';
 import { ConflictReviewDialog } from '@/components/pptd/conflict-review-dialog';
 import { CreateSectionDialog } from '@/components/pptd/create-section-dialog';
-import { CutDesk } from '@/components/pptd/cut-desk';
+import { CutDesk, TrackRecovery } from '@/components/pptd/cut-desk';
 import { type DesignIntentDraft, DesignIntentPanel } from '@/components/pptd/design-intent-panel';
 import { DesignQualityDialog } from '@/components/pptd/design-quality-dialog';
 import { DrawingToolbar } from '@/components/pptd/drawing-toolbar';
@@ -123,7 +124,7 @@ import { type DesktopEditCommand, desktopHost } from '@/lib/huandeng-desktop';
 import { useHuandengLocale } from '@/lib/huandeng-locale';
 import type { Alignment } from '@/lib/inspector/geometry';
 import { assetVersionUrl } from '@/lib/pptd-asset-revision';
-import { pptdAssetUrl } from '@/lib/pptd-backend';
+import { PptdClientError, pptdAssetUrl } from '@/lib/pptd-backend';
 import { type CutDraft, cutDraftKey, readCutDraft, saveCutDraft } from '@/lib/pptd-cut-draft';
 import { cutIntentAllowed } from '@/lib/pptd-cut-workbench';
 import { draftHasChanges } from '@/lib/pptd-document';
@@ -148,6 +149,7 @@ import {
   topLevelElementIds,
 } from '@/lib/pptd-keyboard';
 import { MAX_FIGURE_BYTES, readLocalFigure } from '@/lib/pptd-local-figure';
+import { acknowledgeMarkupDraft } from '@/lib/pptd-markup-draft';
 import {
   type LayerDirection,
   reorderElementIds,
@@ -201,7 +203,6 @@ import {
   resolvePresentation,
   resolveProjectSections,
 } from '../../pptd/project-model';
-import { rasterPaintArtifact } from '../../pptd/raster-paint-layer';
 import { createScienceElement } from '../../pptd/science-model';
 import { createSectionTitlePage } from '../../pptd/section-title';
 import {
@@ -238,6 +239,7 @@ function pageForRoute(
 export function HuandengEditor() {
   const { locale, t } = useHuandengLocale();
   const paintScopeLocked = useRef(false);
+  const paintPageRef = useRef<PageSnapshot | null>(null);
   const [paintSession, setPaintSession] = useState<PaintSession | null>(null);
   const [markupOpen, setMarkupOpen] = useState(false);
   const [markupDrafts, setMarkupDrafts] = useState<Record<string, SlideReviewAnnotation>>({});
@@ -269,6 +271,7 @@ export function HuandengEditor() {
     occurrenceId?: string;
   } | null>(null);
   const cutNavigate = useRef<((key: string) => void) | null>(null);
+  const cutSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const [compactDock, setCompactDock] = useState<'navigation' | 'inspector'>('navigation');
   const editingWorkspace = !cutMode && workspaceEditing(workspaceView);
   const [sectionsTarget, setSectionsTarget] = useState<HTMLDivElement | null>(null);
@@ -317,6 +320,8 @@ export function HuandengEditor() {
     !!cutDraft ||
     paintActive ||
     markupDirty;
+  const auxiliaryDirtyRef = useRef(auxiliaryDirty);
+  auxiliaryDirtyRef.current = auxiliaryDirty;
   const { client, backend, state } = usePptdDocument(
     auxiliaryDirty || historyBusy,
     importingImages,
@@ -326,10 +331,15 @@ export function HuandengEditor() {
   useEffect(() => {
     setLiveDrawing(null);
     setLiveReceipt(null);
-    return backend.subscribeLiveDrawing(setLiveDrawing, setLiveReceipt);
-  }, [backend]);
+    return backend.subscribeLiveDrawing(setLiveDrawing, (receipt) => {
+      setLiveReceipt(receipt);
+      if (receipt.transaction)
+        void client.recordExternalCommit(receipt.transaction).catch(() => {});
+      else void client.refresh().catch(() => {});
+    });
+  }, [backend, client]);
   useEffect(() => {
-    if (!liveDrawing) return;
+    if (!liveDrawing || liveDrawing.strokes.length) return;
     const timer = setTimeout(
       () => setLiveDrawing((current) => (current === liveDrawing ? null : current)),
       Math.max(0, liveDrawing.expiresAt - Date.now()),
@@ -463,6 +473,8 @@ export function HuandengEditor() {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const figureInputRef = useRef<HTMLInputElement | null>(null);
   const [figureCandidate, setFigureCandidate] = useState<LocalFigureCandidate | null>(null);
+  const figureRecognition = useRef<AbortController | null>(null);
+  useEffect(() => () => figureRecognition.current?.abort(), []);
   const [leftTab, setLeftTabState] = useState<'pages' | 'files' | 'project' | 'assets'>('pages');
   const [projectView, setProjectView] = useState<'overview' | 'organize' | 'rules'>('overview');
   const setLeftTab = useCallback((tab: 'pages' | 'files' | 'project' | 'assets') => {
@@ -731,8 +743,6 @@ export function HuandengEditor() {
     openProjectOrganization();
     setOccurrenceNotesRequest({ presentationId: selectedPresentationId, itemId: item.id });
   };
-  const hasLegacyPaint =
-    page?.data.elements.some((element) => !!rasterPaintArtifact(element)) ?? false;
   const paintLabel = locale.startsWith('zh')
     ? '\u7ed8\u753b\u5de5\u4f5c\u533a'
     : 'Painting workspace';
@@ -833,6 +843,7 @@ export function HuandengEditor() {
         client.getState().snapshot?.deckId !== snapshot.deckId
       )
         return;
+      paintPageRef.current = nativePage;
       setPaintSession({
         deckId: snapshot.deckId,
         pageId,
@@ -857,17 +868,19 @@ export function HuandengEditor() {
     target: PaintSaveTarget,
     png: ArrayBuffer,
     psd: ArrayBuffer,
+    requestId: string,
   ): Promise<PaintSaveTarget> => {
     if (
       client.getState().snapshot?.deckId !== session.deckId ||
       currentPageIdRef.current !== session.pageId
     )
-      throw new Error(
+      throw new PptdClientError(
+        'REVISION_CONFLICT',
         locale.startsWith('zh')
           ? '\u9875\u9762\u5df2\u5207\u6362\u3002'
           : 'The current slide changed.',
+        409,
       );
-    const requestId = crypto.randomUUID();
     const result = await backend.saveRasterArt({
       pageId: session.pageId,
       pageRevision: target.pageRevision,
@@ -877,7 +890,15 @@ export function HuandengEditor() {
       png: encodePaintBytes(png),
       psd: encodePaintBytes(psd),
     });
-    await client.recordExternalCommit(result);
+    try {
+      await client.recordExternalCommit(result);
+    } catch (error) {
+      // A durable save receipt is already known; a later refresh error cannot reject it.
+      throw new Error(
+        'Drawing was saved, but refreshing the Project failed. Retry this save to recover its receipt.',
+        { cause: error },
+      );
+    }
     return {
       pageRevision: result.newRevisions.pages[session.pageId] ?? target.pageRevision,
       elementId: target.elementId ?? 'paint-' + requestId,
@@ -891,7 +912,11 @@ export function HuandengEditor() {
         timelinePageRef.current?.versionId === page.versionId))
   )
     timelinePageRef.current = page;
-  const authoringPage = timelineDirty ? (timelinePageRef.current ?? page) : page;
+  const authoringPage = paintSession
+    ? (paintPageRef.current ?? page)
+    : timelineDirty
+      ? (timelinePageRef.current ?? page)
+      : page;
   const markupScope =
     authoringPage && snapshot && !authoringPage.versionId && !selectedPresentationId
       ? {
@@ -916,10 +941,9 @@ export function HuandengEditor() {
       : undefined;
   const activeMark =
     currentMarks.find((item) => item.id === selectedMark)?.id ?? currentMarks.at(-1)?.id;
-  const handoffMark =
-    markupOpen && markupScope
-      ? currentMarks.find((mark) => mark.id === activeMark && markIsCurrent(mark, markupScope))
-      : undefined;
+  const handoffMark = markupScope
+    ? currentMarks.find((mark) => mark.id === activeMark && markIsCurrent(mark, markupScope))
+    : undefined;
   const setMarkupDraft = (draft?: SlideReviewAnnotation) => {
     if (!markupScope) return;
     setMarkupDrafts((before) => {
@@ -998,6 +1022,7 @@ export function HuandengEditor() {
           referenceAnnotationId: handoffMark?.id,
         }
       : undefined;
+  const archiveBlocked = state.canRetry || state.recoveryRequired || auxiliaryDirty || historyBusy;
   const presentationBlocked =
     state.canRetry ||
     state.recoveryRequired ||
@@ -1031,26 +1056,24 @@ export function HuandengEditor() {
   }, []);
 
   const saveProjectCheckpoint = async () => {
-    if (historyMutation.current) return;
+    if (historyMutation.current || textComposing) return;
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && editorKeyboardScope(focused) === 'input') focused.blur();
     setCheckpointNotice(null);
     onHistoryBusyChange(true);
     try {
       await run(async () => {
-        if (
-          storyDirty ||
-          chartDirty ||
-          timelineDirty ||
-          paintSession ||
-          Object.keys(markupDrafts).length
-        ) {
-          if (storyDirty || chartDirty || timelineDirty) setPendingDraftsOpen(true);
+        if (auxiliaryDirtyRef.current || paintScopeLocked.current) {
+          setPendingDraftsOpen(true);
           throw new Error(t('Finish the open slide drafts before saving a project checkpoint.'));
         }
         // Inline text can finish on the next frame after leaving its input.
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        if (auxiliaryDirtyRef.current || paintScopeLocked.current)
+          throw new Error(t('Finish the open slide drafts before saving a project checkpoint.'));
         const current = await client.checkpointSnapshot();
+        if (auxiliaryDirtyRef.current || paintScopeLocked.current)
+          throw new Error(t('Finish the open slide drafts before saving a project checkpoint.'));
         const result = await backend.recordProjectCheckpoints({
           requestId: crypto.randomUUID(),
           deckId: current.deckId,
@@ -1531,22 +1554,40 @@ export function HuandengEditor() {
     });
   }, [page]);
 
+  const selectionSequence = useRef(0);
   useEffect(() => {
     if (!snapshot) return;
-    void backend
-      .selection(
-        selectedPageId,
-        selectedIds,
-        client.clientId,
-        selectedPresentationId && selectedView
-          ? {
-              presentationId: selectedPresentationId,
-              occurrenceId: selectedView.occurrenceId,
-              versionId: selectedView.versionId,
-            }
-          : undefined,
-      )
-      .catch(() => {});
+    const publish = () => {
+      void backend
+        .selection(
+          selectedPageId,
+          selectedIds,
+          client.clientId,
+          selectedPresentationId && selectedView
+            ? {
+                presentationId: selectedPresentationId,
+                occurrenceId: selectedView.occurrenceId,
+                versionId: selectedView.versionId,
+              }
+            : undefined,
+          {
+            sequence: ++selectionSequence.current,
+            foreground: document.visibilityState === 'visible' && document.hasFocus(),
+          },
+        )
+        .catch(() => {});
+    };
+    publish();
+    const heartbeat = window.setInterval(publish, 10000);
+    window.addEventListener('focus', publish);
+    window.addEventListener('blur', publish);
+    document.addEventListener('visibilitychange', publish);
+    return () => {
+      window.clearInterval(heartbeat);
+      window.removeEventListener('focus', publish);
+      window.removeEventListener('blur', publish);
+      document.removeEventListener('visibilitychange', publish);
+    };
   }, [
     backend,
     client.clientId,
@@ -1556,6 +1597,18 @@ export function HuandengEditor() {
     selectedPresentationId,
     selectedView,
   ]);
+
+  useEffect(
+    () => () => {
+      void backend
+        .selection(null, [], client.clientId, undefined, {
+          sequence: ++selectionSequence.current,
+          foreground: false,
+        })
+        .catch(() => {});
+    },
+    [backend, client.clientId],
+  );
 
   const apply = useCallback(
     (operations: PptdOperation[]) =>
@@ -1799,18 +1852,48 @@ export function HuandengEditor() {
   const reviewLocalFigure = async (file: File) => {
     if (!page || !snapshot || readonly || busy || importingImages) return;
     const pageId = page.pageId;
+    const saved = /\.cell\.json$/i.test(file.name);
+    const controller = new AbortController();
+    figureRecognition.current?.abort();
+    figureRecognition.current = controller;
+    const fallback: LocalFigureCandidate = {
+      pageId,
+      source: saved ? undefined : file,
+      elements: [],
+      textCount: 0,
+      warnings: [],
+      needsReview: true,
+      previewBounds: [0, 0, ...snapshot.size],
+    };
+    if (!saved) setFigureCandidate({ ...fallback, recognizing: true });
     await run(async () => {
       setImportingImages(true);
       try {
         if (file.size > MAX_FIGURE_BYTES)
           throw new Error('Choose a local figure no larger than 8 MiB.');
-        const saved = /\.cell\.json$/i.test(file.name);
-        const raw = saved ? await file.text() : (await backend.recognizeLocalFigure(file)).raw;
-        if (currentPageIdRef.current === pageId)
+        const raw = saved
+          ? await file.text()
+          : (await backend.recognizeLocalFigure(file, controller.signal)).raw;
+        if (currentPageIdRef.current === pageId && figureRecognition.current === controller)
           setFigureCandidate({
             ...readLocalFigure(raw, snapshot.size),
             pageId,
             source: saved ? undefined : file,
+          });
+      } catch (error) {
+        if (saved) throw error;
+        if (currentPageIdRef.current === pageId && figureRecognition.current === controller)
+          setFigureCandidate({
+            ...fallback,
+            warnings: [
+              controller.signal.aborted
+                ? locale.startsWith('zh')
+                  ? '识别已停止，可以插入原图。'
+                  : 'Recognition stopped. You can insert the original.'
+                : error instanceof Error
+                  ? error.message
+                  : String(error),
+            ],
           });
       } finally {
         setImportingImages(false);
@@ -2302,6 +2385,12 @@ export function HuandengEditor() {
         return;
       }
       if (command.type === 'save') {
+        if (cutMode) {
+          void run(async () => {
+            if (!(await cutSaveRef.current?.()) && cutDraft) setPendingDraftsOpen(true);
+          });
+          return;
+        }
         if (auxiliaryDirty) setPendingDraftsOpen(true);
         if (editorKeyboardScope(target) === 'input' && target instanceof HTMLElement) target.blur();
         void run(async () => {
@@ -2577,6 +2666,7 @@ export function HuandengEditor() {
       copyElements,
       historyCommandBlocked,
       cutMode,
+      cutDraft,
       exporting,
       groupSelection,
       layer,
@@ -2730,11 +2820,18 @@ export function HuandengEditor() {
     });
   }, [executeKeyboardCommand, presenting, filePreviewPath]);
 
-  const beforeExport = async () => {
-    if (presentationBlocked || !outputSequence) throw new Error('请先保存草稿并解决演讲引用问题。');
+  const beforeExport = async (format: 'pptx' | 'pdf' | 'png' | 'mp4' | 'zip') => {
+    if (archiveBlocked || (format !== 'zip' && (presentationBlocked || !outputSequence)))
+      throw new Error('请先保存草稿并解决演讲引用问题。');
     await client.waitForPageSave();
     await client.flushAll();
     const saved = client.getState().snapshot;
+    if (format === 'zip') {
+      if (!saved || saved.deckId !== snapshot?.deckId)
+        throw new Error('The Project changed. Open the output again.');
+      return { hasTracks: false };
+    }
+    if (!outputSequence) throw new Error('The selected sequence is unavailable.');
     if (
       new URLSearchParams(window.location.search).get('presentation') !==
         (outputSequence.presentationId ?? null) ||
@@ -2999,7 +3096,7 @@ export function HuandengEditor() {
           >
             <RefreshCw className={refreshingView ? 'animate-spin' : undefined} />
           </Button>
-          {desktopHost() && (
+          {desktopHost() && snapshot.capabilities?.includes('tablet-companion') && (
             <Button
               variant="ghost"
               size="sm"
@@ -3091,7 +3188,14 @@ export function HuandengEditor() {
               size="sm"
               aria-label={t('Save Project checkpoint')}
               title={t('Save Project checkpoint')}
-              disabled={!snapshot?.writable || busy || textComposing || previewActive}
+              disabled={
+                !snapshot?.writable ||
+                busy ||
+                textComposing ||
+                previewActive ||
+                auxiliaryDirty ||
+                historyBusy
+              }
               data-hd-project-checkpoint
               onClick={() => void saveProjectCheckpoint()}
             >
@@ -3170,7 +3274,7 @@ export function HuandengEditor() {
                     ? t('Save or discard the pending drafts before exporting.')
                     : undefined
               }
-              disabled={outputBusy || presentationBlocked}
+              disabled={outputBusy || archiveBlocked}
               onClick={() => setExportOpen(true)}
             >
               {exporting ? <Loader2 className="animate-spin" /> : <Download />}
@@ -3470,7 +3574,23 @@ export function HuandengEditor() {
                     if (workspaceView !== 'sections') setLeftTab('pages');
                   }}
                   onSelectOccurrence={selectOccurrence}
-                  onApply={(operations, expected) => client.apply(operations, expected)}
+                  onApply={(operations, expected) => {
+                    if (
+                      paintScopeLocked.current ||
+                      historyMutation.current ||
+                      textComposing ||
+                      timelineDirty ||
+                      cutDraft
+                    )
+                      return Promise.reject(
+                        new Error(
+                          t(
+                            'Save or discard the pending drafts before changing Project organization.',
+                          ),
+                        ),
+                      );
+                    return client.apply(operations, expected);
+                  }}
                   sectionEditorRequest={sectionEditorRequest}
                   occurrenceNotesRequest={occurrenceNotesRequest}
                   sectionsTarget={sectionsTarget}
@@ -3514,7 +3634,15 @@ export function HuandengEditor() {
                   }
                   onDirtyChange={setProjectDirty}
                   loadVersions={(id) => backend.pageHistory(id)}
-                  disabled={!snapshot.writable || busy}
+                  disabled={
+                    !snapshot.writable ||
+                    busy ||
+                    paintActive ||
+                    historyBusy ||
+                    textComposing ||
+                    timelineDirty ||
+                    !!cutDraft
+                  }
                 />
               </div>
             </div>
@@ -3931,14 +4059,11 @@ export function HuandengEditor() {
                 canDiscardDraft={!state.canRetry && !state.recoveryRequired && !state.saving}
                 theme={theme}
                 backend={backend}
-                readonly={
-                  !snapshot.writable ||
-                  state.canRetry ||
-                  state.recoveryRequired ||
-                  cutSequenceRefreshing
-                }
-                externalBusy={busy || cutSequenceRefreshing}
+                readonly={!snapshot.writable || state.canRetry || state.recoveryRequired}
+                refreshing={cutSequenceRefreshing}
+                externalBusy={busy}
                 navigateRef={cutNavigate}
+                saveRef={cutSaveRef}
                 onSelect={(entry) => selectPage(entry.pageId, entry.occurrenceId)}
                 undoOperationId={state.undoStack.at(-1)}
                 onUndo={async (operationId) => !!(await client.history('undo', operationId))}
@@ -3962,16 +4087,13 @@ export function HuandengEditor() {
                       <Button
                         size="xs"
                         variant="ghost"
-                        disabled={busy || readonly}
+                        disabled={
+                          busy || readonly || state.undoStack.at(-1) !== liveReceipt.operationId
+                        }
                         onClick={() =>
                           void run(async () => {
-                            await backend.revert(
-                              'undo',
-                              liveReceipt.operationId,
-                              crypto.randomUUID(),
-                              'canvas-agent-receipt',
-                            );
-                            setLiveReceipt(null);
+                            if (await client.history('undo', liveReceipt.operationId))
+                              setLiveReceipt(null);
                           })
                         }
                       >
@@ -3981,29 +4103,62 @@ export function HuandengEditor() {
                   )}
                 {editingWorkspace &&
                   !paintSession &&
-                  liveDrawing?.pageId === page?.pageId &&
                   liveDrawing &&
-                  liveDrawing.pageRevision === page?.pageRevision &&
-                  !selectedView?.versionId && (
+                  (liveDrawing.strokes.length > 0 || liveDrawing.pageId === page?.pageId) && (
                     <div
                       data-hd-live-drawing-status
                       role="status"
                       className="flex items-center justify-between gap-2 border-b border-border bg-brand-soft px-3 py-1 text-xs"
                     >
                       <span>
-                        {locale.startsWith('zh')
-                          ? `AI 正在画 · ${liveDrawing.strokes.length} 笔`
-                          : `Agent is drawing · ${liveDrawing.strokes.length} strokes`}
+                        {liveDrawing.status === 'conflicted' ||
+                        liveDrawing.pageId !== page?.pageId ||
+                        liveDrawing.pageRevision !== page?.pageRevision
+                          ? locale.startsWith('zh')
+                            ? `AI 绘画草稿已保留 · ${liveDrawing.strokes.length} 笔 · 原页面已变化`
+                            : `Agent drawing draft retained · ${liveDrawing.strokes.length} strokes · original slide changed`
+                          : locale.startsWith('zh')
+                            ? `AI 正在画 · ${liveDrawing.strokes.length} 笔`
+                            : `Agent is drawing · ${liveDrawing.strokes.length} strokes`}
                       </span>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        onClick={() =>
-                          void run(() => backend.stopLiveDrawing(liveDrawing.sessionId))
-                        }
-                      >
-                        {locale.startsWith('zh') ? '停止' : 'Stop drawing'}
-                      </Button>
+                      <div className="flex shrink-0 gap-1">
+                        {liveDrawing.strokes.length > 0 && (
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => {
+                              const url = URL.createObjectURL(
+                                new Blob([JSON.stringify(liveDrawing, null, 2)], {
+                                  type: 'application/json',
+                                }),
+                              );
+                              const link = document.createElement('a');
+                              link.href = url;
+                              link.download = `drawing-${liveDrawing.sessionId}.json`;
+                              link.click();
+                              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                            }}
+                          >
+                            {locale.startsWith('zh') ? '下载草稿' : 'Download draft'}
+                          </Button>
+                        )}
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={liveDrawing.status === 'finishing'}
+                          onClick={() =>
+                            void run(() => backend.stopLiveDrawing(liveDrawing.sessionId))
+                          }
+                        >
+                          {liveDrawing.strokes.length
+                            ? locale.startsWith('zh')
+                              ? '丢弃绘画'
+                              : 'Discard drawing'
+                            : locale.startsWith('zh')
+                              ? '停止'
+                              : 'Stop drawing'}
+                        </Button>
+                      </div>
                     </div>
                   )}
                 {editingWorkspace && !paintSession && (
@@ -4040,6 +4195,20 @@ export function HuandengEditor() {
                       onTool={chooseTool}
                       onFocus={() => setCanvasFocus((value) => !value)}
                     />
+                    <ToolbarButton
+                      variant="ghost"
+                      size="sm"
+                      data-hd-start-paint
+                      aria-label={paintLabel}
+                      title={paintLabel}
+                      disabled={readonly || busy || !page || auxiliaryDirty}
+                      onClick={() => void openPaint()}
+                    >
+                      <Brush />
+                      <span className="hd-toolbar-label">
+                        {locale.startsWith('zh') ? '绘画' : 'Paint'}
+                      </span>
+                    </ToolbarButton>
                     <div className="hd-toolbar-group" data-hd-toolbar-group="insert">
                       <ToolbarButton
                         variant="ghost"
@@ -4381,6 +4550,7 @@ export function HuandengEditor() {
                             session={paintSession}
                             onClose={() => {
                               paintScopeLocked.current = false;
+                              paintPageRef.current = null;
                               setPaintSession(null);
                             }}
                             onSave={savePaint}
@@ -4433,10 +4603,15 @@ export function HuandengEditor() {
                                     target.renderRevision !== markupDraft.renderRevision
                                   )
                                     throw new Error('The saved slide changed. Redraw the markup.');
-                                  return [...marks, markupDraft];
+                                  return [
+                                    ...marks.filter((mark) => mark.id !== markupDraft.id),
+                                    markupDraft,
+                                  ];
                                 });
                                 setSelectedMark(markupDraft.id);
-                                setMarkupDraft();
+                                setMarkupDrafts((current) =>
+                                  acknowledgeMarkupDraft(current, markupScope.pageId, markupDraft),
+                                );
                               })
                             }
                             onCancel={() => setMarkupDraft()}
@@ -4445,9 +4620,7 @@ export function HuandengEditor() {
                               if (markupDirty) setPendingDraftsOpen(true);
                             }}
                             onSelect={setSelectedMark}
-                            onPaint={
-                              hasLegacyPaint ? (id) => void openPaint(markupScope, id) : undefined
-                            }
+                            onPaint={(id) => void openPaint(markupScope, id)}
                             onResolve={(mark) =>
                               void run(() =>
                                 persistMarkup((marks) =>
@@ -4798,6 +4971,7 @@ export function HuandengEditor() {
                   >
                     <h2 className="px-3 pt-3 text-xs font-semibold">{t('Speaker notes')}</h2>
                     <NotesEditor
+                      key={`${page.pageId}:${page.occurrenceId ?? ''}:${page.versionId ?? ''}`}
                       value={page.data.notes ?? ''}
                       disabled={readonly}
                       presentation={!!selectedPresentationId}
@@ -4959,7 +5133,7 @@ export function HuandengEditor() {
           onChange: (next) => void run(() => snapping.change(next)),
         }}
       />
-      {desktopHost() && (
+      {desktopHost() && snapshot.capabilities?.includes('tablet-companion') && (
         <TabletCompanionDialog
           open={tabletCompanionOpen}
           onOpenChange={setTabletCompanionOpen}
@@ -5005,13 +5179,7 @@ export function HuandengEditor() {
         }
         projectTitle={snapshot.title}
         onOpenPaint={
-          hasLegacyPaint &&
-          page &&
-          !readonly &&
-          !busy &&
-          !filePreviewPath &&
-          !auxiliaryDirty &&
-          !paintLaunching
+          page && !readonly && !busy && !filePreviewPath && !auxiliaryDirty && !paintLaunching
             ? (target) => {
                 setAgentConnectionOpen(false);
                 void openPaint(target);
@@ -5110,7 +5278,15 @@ export function HuandengEditor() {
           ))}
           {cutDraft && (
             <section className="space-y-2 border-t pt-3">
-              <h3 className="text-sm">{t('Unsaved track draft')}</h3>
+              <TrackRecovery
+                draft={cutDraft}
+                reason={presentationIssue ? t(presentationIssue) : null}
+                canRetry={false}
+                canDiscard={!state.saving && !state.canRetry && !state.recoveryRequired}
+                storageWarning={cutStorageWarning}
+                onRetry={async () => {}}
+                onDiscard={() => retainCutDraft(null)}
+              />
               <Button
                 size="xs"
                 onClick={() => {
@@ -5172,8 +5348,18 @@ export function HuandengEditor() {
                 />
                 <Button
                   size="xs"
-                  disabled={timelineDirty}
+                  disabled={
+                    timelineDirty || paintActive || historyBusy || textComposing || !!cutDraft
+                  }
                   onClick={() => {
+                    if (
+                      paintScopeLocked.current ||
+                      historyMutation.current ||
+                      timelineDirty ||
+                      textComposing ||
+                      cutDraft
+                    )
+                      return;
                     selectMainPage(id);
                     setFilePreviewPath(null);
                     setInspectorCollapsed(false);
@@ -5205,8 +5391,18 @@ export function HuandengEditor() {
                 <Textarea readOnly aria-label={t('保留的图表数据草稿')} value={draft.value} />
                 <Button
                   size="xs"
-                  disabled={timelineDirty}
+                  disabled={
+                    timelineDirty || paintActive || historyBusy || textComposing || !!cutDraft
+                  }
                   onClick={() => {
+                    if (
+                      paintScopeLocked.current ||
+                      historyMutation.current ||
+                      timelineDirty ||
+                      textComposing ||
+                      cutDraft
+                    )
+                      return;
                     selectMainPage(id);
                     setSelectedIds([elementId]);
                     setFilePreviewPath(null);
@@ -5274,7 +5470,12 @@ export function HuandengEditor() {
         <LocalFigureDialog
           candidate={figureCandidate}
           page={page}
-          close={() => setFigureCandidate(null)}
+          close={() => {
+            figureRecognition.current?.abort();
+            figureRecognition.current = null;
+            setFigureCandidate(null);
+          }}
+          stop={() => figureRecognition.current?.abort()}
           insert={acceptLocalFigure}
           useOriginal={() => {
             const source = figureCandidate.source;
@@ -5388,10 +5589,10 @@ export function HuandengEditor() {
             !snapshot.writable
           }
           onClose={() => setProposalsOpen(false)}
-          onSaved={async (operationId) => {
-            await client.refresh();
+          onSaved={async (receipt) => {
+            await client.recordExternalCommit(receipt);
             setProposalsOpen(false);
-            setOperationReview({ operationId, backend });
+            setOperationReview({ operationId: receipt.operationId, backend });
           }}
         />
       )}
@@ -5400,6 +5601,8 @@ export function HuandengEditor() {
         onOpenChange={setExportOpen}
         backend={backend}
         snapshot={outputSequence}
+        projectSnapshot={snapshot}
+        archiveBlocked={archiveBlocked}
         hasTracks={hasOutputTracks}
         page={page}
         blocked={presentationBlocked}

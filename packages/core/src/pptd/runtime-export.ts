@@ -21,6 +21,7 @@ import { isRasterPaintLayer } from './raster-paint-layer';
 import { type RenderScope, requireRenderScope } from './render-scope.ts';
 import type { SessionAuthority } from './session-authority.ts';
 import { type DeckSnapshot, PptdError } from './types.ts';
+import { videoArtifactName } from './video-artifact-name';
 import { videoPosterWarnings } from './video-element';
 import { createVideoEncoder, findVideoEncoder, type VideoCapabilities } from './video-encoder.ts';
 import { createVideoPlan, type VideoExportOptions, videoFrameTime } from './video-plan.ts';
@@ -292,13 +293,6 @@ export class ExportManager {
         }
         job.status.state = 'encoding';
         await encoder.finish();
-        const base = path.basename(frozen.entry, path.extname(frozen.entry));
-        const suffix =
-          options.pageId || options.occurrenceId
-            ? `-${frozen.pages[0].shortCode ?? 'page'}`
-            : frozen.presentationId
-              ? `-${frozen.presentationId.slice(0, 8)}`
-              : '';
         const report = {
           format: 'mp4',
           codec: 'h264',
@@ -336,7 +330,7 @@ export class ExportManager {
         };
         await this.workspace.publish(
           job,
-          `${base}${suffix}${options.includeCut ? '-cut' : ''}.mp4`,
+          videoArtifactName(frozen, options, job.id),
           options.writeToProject ?? snapshot.writable,
           report,
         );

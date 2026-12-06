@@ -31,6 +31,7 @@ function chooseNewProject({
       sandbox: true,
     },
   });
+  view.setMenu(null);
   let parentDirectory = directory;
   let creating = false;
   let result = null;

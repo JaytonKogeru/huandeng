@@ -106,6 +106,16 @@ function validate(value: unknown, deckId: string, pageId: string): StoredCheckpo
     value.pageId !== pageId ||
     !isRecord(value.summary) ||
     value.summary.kind !== 'checkpoint' ||
+    typeof value.summary.versionId !== 'string' ||
+    !/^checkpoint:[a-f0-9]{32}$/.test(value.summary.versionId) ||
+    value.summary.pageId !== pageId ||
+    typeof value.summary.createdAt !== 'string' ||
+    !Number.isFinite(Date.parse(value.summary.createdAt)) ||
+    typeof value.summary.actor !== 'string' ||
+    typeof value.summary.summary !== 'string' ||
+    typeof value.summary.pageRevision !== 'string' ||
+    !/^sha256:[a-f0-9]{64}$/.test(value.summary.pageRevision) ||
+    typeof value.summary.current !== 'boolean' ||
     !isRecord(value.state) ||
     typeof value.state.source !== 'string' ||
     !isRecord(value.state.metadata) ||
@@ -147,6 +157,17 @@ export class PageCheckpointArchive {
     pageId: string,
     current: CheckpointState,
   ): Promise<StoredCheckpoint[]> {
+    return (await this.listWithDiagnostics(deckId, pageId, current)).checkpoints;
+  }
+
+  async listWithDiagnostics(
+    deckId: string,
+    pageId: string,
+    current: CheckpointState,
+  ): Promise<{
+    checkpoints: StoredCheckpoint[];
+    failures: { versionId: string; message: string }[];
+  }> {
     const directory = await resolveProjectPath(
       this.root,
       `.huandeng/checkpoints/${hashBytes(pageId).slice(7, 39)}`,
@@ -155,33 +176,52 @@ export class PageCheckpointArchive {
     try {
       files = await fs.readdir(directory);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+        return { checkpoints: [], failures: [] };
       throw error;
     }
     const revision = stateRevision(current);
+    const failures: { versionId: string; message: string }[] = [];
     const checkpoints = await Promise.all(
       files
         .filter((file) => /^[a-f0-9]{32}\.json$/.test(file))
         .map(async (file) => {
-          const raw = await readOptional(
-            await resolveProjectPath(
-              this.root,
-              path.relative(this.root, path.join(directory, file)),
-            ),
-          );
-          if (raw === null) return null;
-          const checkpoint = validate(JSON.parse(raw), deckId, pageId);
-          checkpoint.summary.current = checkpoint.stateRevision === revision;
-          return checkpoint;
+          const versionId = `checkpoint:${file.slice(0, -5)}`;
+          try {
+            const raw = await readOptional(
+              await resolveProjectPath(
+                this.root,
+                path.relative(this.root, path.join(directory, file)),
+              ),
+            );
+            if (raw === null) return null;
+            const checkpoint = validate(JSON.parse(raw), deckId, pageId);
+            if (checkpoint.summary.versionId !== versionId)
+              throw new PptdError(
+                'INVALID_DOCUMENT',
+                'Page checkpoint identity does not match its filename.',
+              );
+            checkpoint.summary.current = checkpoint.stateRevision === revision;
+            return checkpoint;
+          } catch (error) {
+            failures.push({
+              versionId,
+              message: error instanceof Error ? error.message : String(error),
+            });
+            return null;
+          }
         }),
     );
-    return checkpoints
-      .filter((item): item is StoredCheckpoint => item !== null)
-      .sort(
-        (a, b) =>
-          b.summary.createdAt.localeCompare(a.summary.createdAt) ||
-          b.summary.versionId.localeCompare(a.summary.versionId),
-      );
+    return {
+      checkpoints: checkpoints
+        .filter((item): item is StoredCheckpoint => item !== null)
+        .sort(
+          (a, b) =>
+            b.summary.createdAt.localeCompare(a.summary.createdAt) ||
+            b.summary.versionId.localeCompare(a.summary.versionId),
+        ),
+      failures: failures.sort((a, b) => a.versionId.localeCompare(b.versionId)),
+    };
   }
 
   async find(deckId: string, pageId: string, versionId: string): Promise<StoredCheckpoint> {

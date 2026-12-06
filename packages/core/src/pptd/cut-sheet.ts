@@ -294,14 +294,16 @@ export function validateCutSheet(value: unknown): CutSheet {
         layers,
         ...(item.spans !== undefined
           ? {
-              spans: list(item.spans, `${path}.spans`, 100).map((value) => {
-                const raw = record(value, path);
-                return {
-                  id: unique(id(raw.id, path), spanIds, path),
-                  ...parseRange(raw, path),
-                  layers: parseLayers(raw.layers),
-                };
-              }),
+              spans: list(item.spans, `${path}.spans`, 100)
+                .map((value) => {
+                  const raw = record(value, path);
+                  return {
+                    id: unique(id(raw.id, path), spanIds, path),
+                    ...parseRange(raw, path),
+                    layers: parseLayers(raw.layers),
+                  };
+                })
+                .filter((span) => Object.keys(span.layers).length > 0),
             }
           : {}),
         ...(item.overrides !== undefined
@@ -320,10 +322,20 @@ export function validateCutSheet(value: unknown): CutSheet {
   };
 }
 
-export function readCutSheets(metadata: Pick<ProjectMetadata, 'cutSheets'>): CutSheet[] {
+export function readCutSheets(
+  metadata: Pick<ProjectMetadata, 'cutSheets' | 'project'>,
+): CutSheet[] {
   if (metadata.cutSheets === undefined) return [];
   try {
-    const sheets = list(metadata.cutSheets, 'cutSheets', 80).map(validateCutSheet);
+    const sheets = list(metadata.cutSheets, 'cutSheets', 160).map(validateCutSheet);
+    const presentations = Array.isArray(metadata.project?.presentations)
+      ? new Set(metadata.project.presentations.map((presentation) => presentation.id))
+      : undefined;
+    const active = sheets.filter(
+      (sheet) => sheet.sequenceId === null || !presentations || presentations.has(sheet.sequenceId),
+    ).length;
+    if (active > 80 || sheets.length - active > 80)
+      invalid('cutSheets', 'expected at most 80 active and 80 retained orphan sheets.');
     if (new Set(sheets.map((sheet) => sheet.sequenceId)).size !== sheets.length)
       invalid('cutSheets', 'one cut sheet per sequence.');
     return sheets;

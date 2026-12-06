@@ -12,6 +12,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   if (
     path.dirname(path.resolve(temporary)) !== path.resolve(os.tmpdir()) ||
     !path.basename(temporary).startsWith('huandeng-project-')
@@ -21,6 +22,37 @@ afterEach(async () => {
 });
 
 describe('new project directory', () => {
+  it.each(['initial.page', 'practice.svg'])(
+    'allows the same name after a failed %s write',
+    async (failedFile) => {
+      const original = fs.writeFile;
+      const write = vi.spyOn(fs, 'writeFile').mockImplementation(async (file, ...args) => {
+        if (path.basename(String(file)) === failedFile)
+          throw Object.assign(new Error('Injected I/O failure'), { code: 'EIO' });
+        return original(file, ...args);
+      });
+      const target = path.join(temporary, 'Retry.pptd');
+      await expect(
+        createProject(target, { template: 'guide', folderMarker: { platform: 'linux' } }),
+      ).rejects.toThrow('Injected I/O failure');
+      expect(await fs.readdir(temporary)).toEqual([]);
+      write.mockRestore();
+      const entry = await createProject(target, {
+        template: 'guide',
+        folderMarker: { platform: 'linux' },
+      });
+      expect(JSON.parse(await fs.readFile(entry, 'utf8')).pages).toHaveLength(3);
+    },
+  );
+
+  it('preserves an existing empty folder and never publishes over it', async () => {
+    const target = path.join(temporary, 'Existing');
+    await fs.mkdir(target);
+    await expect(createProject(target + '.pptd')).rejects.toThrow();
+    expect(await fs.readdir(target)).toEqual([]);
+    expect(await fs.readdir(temporary)).toEqual(['Existing']);
+  });
+
   it('previews a named folder and rejects traversal and Windows reserved names', () => {
     expect(projectLocation(temporary, '研究 project')).toEqual({
       name: '研究 project',

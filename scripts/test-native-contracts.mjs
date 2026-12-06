@@ -11,6 +11,8 @@ for (const folder of ['packages/desktop', 'plugins/huandeng/scripts']) {
   }
 }
 files.push(path.join(root, 'scripts/release-tools.test.mjs'));
+files.push(path.join(root, 'scripts/package-source.test.mjs'));
+files.push(path.join(root, 'scripts/agent-context-entry.test.mjs'));
 files.sort();
 if (!files.length) throw new Error('Native client contracts were not found.');
 const result = spawnSync(process.execPath, ['--test', ...files], { cwd: root, stdio: 'inherit' });

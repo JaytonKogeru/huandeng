@@ -20,6 +20,7 @@ const {
   Menu,
   nativeTheme,
   shell,
+  webContents,
 } = require('electron');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
@@ -45,6 +46,7 @@ const {
   createRendererRecovery,
 } = require('./project-tabs.cjs');
 const { createPublisherScheduler } = require('./publisher.cjs');
+const { closeWorkspace } = require('./close-workspace.cjs');
 const {
   parseLaunchRequest,
   createLaunchData,
@@ -132,6 +134,7 @@ function context(project = tabs.active) {
     entryPath: project?.service.entryPath ?? null,
     readOnly: project?.service.readOnly ?? false,
     serviceUrl: project?.service.url ?? null,
+    capabilities: project?.service.capabilities ?? [],
   };
 }
 function workspaceState() {
@@ -217,6 +220,7 @@ async function changeAppearance(appearance) {
     throw error;
   }
   updateWindowChrome();
+  buildMenu();
   broadcast('huandeng:appearance-changed', appearance);
   return appearance;
 }
@@ -306,9 +310,11 @@ function operate(action) {
   return result;
 }
 function navigate(action) {
+  if (closing) return Promise.reject(new Error('The workspace is preparing to close.'));
   return navigation.run(action);
 }
 function navigateNow(action) {
+  if (closing) return Promise.reject(new Error('The workspace is preparing to close.'));
   return navigation.now(action);
 }
 function showError(error) {
@@ -343,6 +349,7 @@ function layoutViews() {
   }
 }
 function activateProject(id, focus = true) {
+  if (closing) throw new Error('The workspace is preparing to close.');
   if (presentationOwner !== null && id !== presentationOwner)
     throw new Error('End the presentation before switching Projects.');
   const project = tabs.activate(id);
@@ -361,14 +368,14 @@ function activateProject(id, focus = true) {
   return context(project);
 }
 function cycleProject(direction) {
-  if (presentationOwner !== null) return;
+  if (closing || presentationOwner !== null) return;
   const projects = tabs.list();
   if (!projects.length) return;
   const index = projects.findIndex((item) => item.id === tabs.activeId);
   navigation.capture();
   activateProject(projects[(index + direction + projects.length) % projects.length].id);
 }
-async function flushBeforeLeave(project) {
+async function flushBeforeLeave(project, phase = 'flush') {
   if (!rendererRecovery.canFlush(project)) return;
   const requestId = randomUUID();
   const result = await new Promise((resolve, reject) => {
@@ -386,7 +393,10 @@ async function flushBeforeLeave(project) {
       timer,
       contentsId: project.view.webContents.id,
     });
-    project.view.webContents.send('huandeng:before-leave', requestId);
+    project.view.webContents.send(
+      phase === 'freeze' ? 'huandeng:prepare-close' : 'huandeng:before-leave',
+      requestId,
+    );
   });
   if (result?.workspaceLayout) await project.layoutWriter.save(result.workspaceLayout);
 }
@@ -590,6 +600,31 @@ async function loadProject(entry, options = {}) {
   await rememberProject(service, !activated);
   return { entryPath: service.entryPath };
 }
+async function openProjectInteractive(entry, options = {}) {
+  const activate = options.activate ?? navigation.activation();
+  const eligible = () =>
+    !closing &&
+    window &&
+    !window.isDestroyed() &&
+    (typeof activate === 'function' ? activate() : activate !== false);
+  try {
+    return await loadProject(entry, { ...options, activate });
+  } catch (error) {
+    if (error?.code !== 'WRITER_LOCKED' || options.readOnly) throw error;
+    if (!eligible()) return;
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'warning',
+      title: 'HUANDENG Editor',
+      message: desktopText('当前无法进入编辑模式。要以只读方式打开吗？'),
+      detail: path.basename(path.dirname(entry)),
+      buttons: [desktopText('以只读方式打开'), desktopText('取消')],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (response === 0 && eligible())
+      return loadProject(entry, { ...options, readOnly: true, activate });
+  }
+}
 async function showHome() {
   activateProject(null);
   send(homeView?.webContents, 'huandeng:recents-changed');
@@ -603,7 +638,7 @@ async function chooseProject(project = tabs.active, folder = false) {
   });
   if (selection.canceled || !selection.filePaths.length) return null;
   let result;
-  for (const entry of selection.filePaths) result = await loadProject(entry);
+  for (const entry of selection.filePaths) result = await openProjectInteractive(entry);
   return result;
 }
 async function identifyProjectFolder(project = tabs.active) {
@@ -708,18 +743,23 @@ async function revealPath(relativePath, project = tabs.active) {
 }
 function menuAction(action, navigation = false) {
   return () => {
+    if (closing || !window?.isEnabled() || BrowserWindow.getFocusedWindow() !== window) return;
     void (navigation ? navigate(action) : operate(action)).catch(showError);
   };
 }
 const nativeEditCommands = new Set(['cut', 'copy', 'paste', 'selectAll', 'undo', 'redo']);
 function editNative(command, contents = activeContents()) {
+  if (closing) return;
   if (!nativeEditCommands.has(command)) throw new Error(desktopText('不支持这个编辑命令。'));
   if (contents && !contents.isDestroyed()) contents[command]();
 }
 function editCommand(command) {
-  const contents = activeContents();
+  if (closing) return;
+  const contents = webContents.getFocusedWebContents();
   if (!contents || contents.isDestroyed()) return;
-  if (tabs.active && focusedPaintFrame(contents)) {
+  const project = tabs.forContents(contents.id);
+  if (project && (!window?.isEnabled() || BrowserWindow.getFocusedWindow() !== window)) return;
+  if (project && focusedPaintFrame(contents)) {
     if (command === 'undo' || command === 'redo') {
       const modifiers = [process.platform === 'darwin' ? 'meta' : 'control'];
       if (command === 'redo') modifiers.push('shift');
@@ -728,11 +768,11 @@ function editCommand(command) {
     } else editNative(command, contents);
     return;
   }
-  if (tabs.active) contents.send('huandeng:edit-command', command);
+  if (project) contents.send('huandeng:edit-command', command);
   else editNative(command, contents);
 }
 function closeCurrentDocument() {
-  if (presentationOwner !== null) return;
+  if (closing || presentationOwner !== null || BrowserWindow.getFocusedWindow() !== window) return;
   if (tabs.active) send(activeContents(), 'huandeng:close-document');
   else window.close();
 }
@@ -798,7 +838,7 @@ function buildMenu() {
   const recent = preferences.recentProjects.map((item) => ({
     label: item.title || path.basename(path.dirname(item.entryPath)),
     sublabel: item.entryPath,
-    click: menuAction(() => loadProject(item.entryPath), true),
+    click: menuAction(() => openProjectInteractive(item.entryPath), true),
   }));
   const template = [
     {
@@ -965,6 +1005,18 @@ function buildMenu() {
           })),
         },
         {
+          label: desktopText('工作区材质'),
+          submenu: [
+            ['glass', 'Liquid Glass'],
+            ['classic', 'Classic'],
+          ].map(([value, label]) => ({
+            label,
+            type: 'radio',
+            checked: (currentInterfaceAppearance() ?? 'glass') === value,
+            click: menuAction(() => changeAppearance(value)),
+          })),
+        },
+        {
           label: desktopText('界面语言'),
           submenu: [
             {
@@ -1025,8 +1077,25 @@ function requireProject(sender) {
   return sender.project;
 }
 function registerIpc() {
+  const closeReads = new Set([
+    'huandeng:project-state',
+    'huandeng:session',
+    'huandeng:get-context',
+    'huandeng:get-workspace',
+    'huandeng:get-workspace-layout',
+    'huandeng:get-locale',
+    'huandeng:get-theme',
+    'huandeng:get-appearance',
+    'huandeng:get-snapping',
+    'huandeng:get-tab-layout',
+    'huandeng:recent-projects',
+  ]);
   const handle = (name, handler) =>
-    ipcMain.handle(name, (event, ...args) => handler(assertSender(event), ...args));
+    ipcMain.handle(name, (event, ...args) => {
+      const sender = assertSender(event);
+      if (closing && !closeReads.has(name)) throw new Error('The workspace is preparing to close.');
+      return handler(sender, ...args);
+    });
   handle('huandeng:show-application-menu', (sender) => {
     if (!sender.shell) throw new Error('Application menu belongs to the workspace.');
     Menu.getApplicationMenu()?.popup({ window });
@@ -1046,7 +1115,7 @@ function registerIpc() {
     return navigate(async () => {
       const entries = await Promise.all(paths.map((entry) => resolveProjectEntry(entry)));
       let result;
-      for (const entry of [...new Set(entries)]) result = await loadProject(entry);
+      for (const entry of [...new Set(entries)]) result = await openProjectInteractive(entry);
       return result;
     });
   });
@@ -1152,25 +1221,7 @@ function registerIpc() {
       (candidate) => pathKey(candidate.entryPath) === pathKey(entry),
     );
     if (!item) throw new Error(desktopText('这个项目不在最近项目中，请通过“打开项目”选择。'));
-    return navigate(async (activate) => {
-      try {
-        return await loadProject(item.entryPath, { activate });
-      } catch (error) {
-        if (error?.code !== 'WRITER_LOCKED') throw error;
-        if (!activate() || !window || window.isDestroyed()) return;
-        const { response } = await dialog.showMessageBox(window, {
-          type: 'warning',
-          title: 'HUANDENG Editor',
-          message: desktopText('当前无法进入编辑模式。要以只读方式打开吗？'),
-          detail: item.title || path.basename(item.entryPath),
-          buttons: [desktopText('以只读方式打开'), desktopText('取消')],
-          defaultId: 1,
-          cancelId: 1,
-        });
-        if (response === 0 && activate())
-          return loadProject(item.entryPath, { readOnly: true, activate });
-      }
-    });
+    return navigate((activate) => openProjectInteractive(item.entryPath, { activate }));
   });
   ipcMain.on('huandeng:before-leave-result', (event, result) => {
     try {
@@ -1255,19 +1306,29 @@ async function createWindow() {
     event.preventDefault();
     if (closing) return;
     closing = true;
+    broadcast('huandeng:closing-changed', true);
     startupRestore.stop();
     void operate(async () => {
       const ordered = [
         ...tabs.list().filter((item) => item.id !== tabs.activeId),
         ...(tabs.active ? [tabs.active] : []),
       ];
-      for (const project of ordered) await flushBeforeLeave(project);
-      preferences.windowBounds = window.getNormalBounds();
-      await saveTabPreferences().catch((error) => log(`Preferences: ${String(error)}\n`));
-      allowClose = true;
-      window.close();
+      await closeWorkspace(ordered, {
+        freeze: (project) => flushBeforeLeave(project, 'freeze'),
+        flush: flushBeforeLeave,
+        save: async () => {
+          preferences.windowBounds = window.getNormalBounds();
+          await saveTabPreferences().catch((error) => log(`Preferences: ${String(error)}\n`));
+        },
+        close: () => {
+          allowClose = true;
+          window.close();
+        },
+        resume: (project) => send(project.view.webContents, 'huandeng:closing-changed', false),
+      });
     }).catch((error) => {
       closing = false;
+      broadcast('huandeng:closing-changed', false);
       showError(error);
     });
   });
@@ -1303,6 +1364,7 @@ async function createWindow() {
   window.show();
 }
 function openLaunchRequest(requested, capturedActivation) {
+  if (closing) return;
   const activation =
     capturedActivation ??
     (requested.entry || requested.welcome ? navigation.capture() : () => true);
@@ -1319,7 +1381,7 @@ function openLaunchRequest(requested, capturedActivation) {
       if (requested.error)
         throw new Error('The --entry option requires a .pptd file or project folder path.');
       if (requested.entry)
-        return loadProject(requested.entry, { ...requested, activate: activation });
+        return openProjectInteractive(requested.entry, { ...requested, activate: activation });
       if (requested.welcome && activation()) return showHome();
     })
     .catch(showError);
@@ -1345,7 +1407,7 @@ else {
   app.on('open-file', (event, entry) => {
     event.preventDefault();
     if (!window) macEntry = entry;
-    else void navigate(() => loadProject(entry)).catch(showError);
+    else void navigate(() => openProjectInteractive(entry)).catch(showError);
   });
   void app
     .whenReady()

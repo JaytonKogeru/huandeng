@@ -30,7 +30,10 @@
     "check:editorial": "node scripts/sync-editorial-standard.mjs --check",
     "sync:editorial": "node scripts/sync-editorial-standard.mjs",
     "test:native": "node scripts/test-native-contracts.mjs",
-    "version:product": "node scripts/set-product-version.mjs"
+    "version:product": "node scripts/set-product-version.mjs",
+    "context:inventory": "node scripts/audit-agent-context.mjs --write",
+    "check:context": "node scripts/audit-agent-context.mjs --check",
+    "test:reliability": "vitest run --project browser packages/core/src/app/components/pptd/cut-reliability.browser.test.ts packages/core/src/app/components/pptd/audit-reliability.browser.test.ts packages/core/src/app/components/pptd/workspace-views.browser.test.ts packages/core/src/app/components/pptd/paint-recovery.browser.test.ts --maxWorkers=1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.7",

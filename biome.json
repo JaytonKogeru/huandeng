@@ -29,6 +29,10 @@
   },
   "overrides": [
     {
+      "includes": ["docs/agent-context-inventory.json"],
+      "formatter": { "enabled": false }
+    },
+    {
       "includes": ["**/slides/**", "apps/web/components/landing/**"],
       "linter": {
         "rules": {

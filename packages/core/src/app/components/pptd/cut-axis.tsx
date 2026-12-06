@@ -1,7 +1,15 @@
 import { EyeOff, Layers, Pin, Plus } from 'lucide-react';
-import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useHuandengLocale } from '@/lib/huandeng-locale';
-import { cutAxisDestination, cutRouteKey } from '@/lib/pptd-cut-workbench';
+import { capturePointerGesture } from '@/lib/pointer-gesture';
+import { cutAxisDestination, cutColumnWindow, cutRouteKey } from '@/lib/pptd-cut-workbench';
 import { projectSlideTitle } from '@/lib/pptd-project-source';
 import {
   type CutGroup,
@@ -67,9 +75,38 @@ export function CutAxis({
 }) {
   const { t } = useHuandengLocale();
   const section = useRef<HTMLElement>(null);
-  const resize = useRef<{ id: number; y: number; height: number }>(undefined);
+  const resize = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => resize.current?.(), []);
   const [available, setAvailable] = useState(280);
   const [preferred, setPreferred] = useState<number>();
+  const [columns, setColumns] = useState({ start: 0, end: Math.min(32, pages.length) });
+  useLayoutEffect(() => {
+    const view = viewport.current;
+    if (!view) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const sidebar = rem * 9;
+      const width = Math.max(rem * 7.75, (view.clientWidth - sidebar) / Math.max(1, pages.length));
+      const next = cutColumnWindow(pages.length, view.scrollLeft, view.clientWidth, width, sidebar);
+      setColumns((previous) =>
+        previous.start === next.start && previous.end === next.end ? previous : next,
+      );
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    view.addEventListener('scroll', schedule, { passive: true });
+    const observer = new ResizeObserver(schedule);
+    observer.observe(view);
+    return () => {
+      cancelAnimationFrame(frame);
+      view.removeEventListener('scroll', schedule);
+      observer.disconnect();
+    };
+  }, [viewport, pages.length]);
   useLayoutEffect(() => {
     const container = section.current?.parentElement;
     if (!container) return;
@@ -118,16 +155,19 @@ export function CutAxis({
         className="m-0 h-2.5 w-full touch-none cursor-row-resize border-0 bg-center bg-no-repeat [background-image:linear-gradient(var(--border),var(--border))] [background-size:1.75rem_2px] hover:bg-muted focus-visible:outline focus-visible:outline-ring"
         onPointerDown={(event) => {
           if (event.button !== 0) return;
-          resize.current = { id: event.pointerId, y: event.clientY, height };
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }}
-        onPointerMove={(event) => {
-          const drag = resize.current;
-          if (drag?.id === event.pointerId)
-            setPreferred(Math.max(AXIS_MIN, Math.min(limit, drag.height + drag.y - event.clientY)));
-        }}
-        onLostPointerCapture={() => {
-          resize.current = undefined;
+          resize.current?.();
+          const y = event.clientY;
+          const previous = preferred;
+          resize.current = capturePointerGesture({
+            target: event.currentTarget,
+            pointerId: event.pointerId,
+            onMove: (next) =>
+              setPreferred(Math.max(AXIS_MIN, Math.min(limit, height + y - next.clientY))),
+            onFinish: (cancelled) => {
+              resize.current = undefined;
+              if (cancelled) setPreferred(previous);
+            },
+          });
         }}
         onKeyDown={(event) => {
           if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -324,6 +364,7 @@ export function CutAxis({
               group={item}
               accent={TRACK_ACCENTS[index % TRACK_ACCENTS.length]}
               pages={pages}
+              columns={columns}
               positions={positions}
               active={active}
               selected={item.id === group?.id}
@@ -345,6 +386,7 @@ function CutTrackRow({
   group,
   accent,
   pages,
+  columns,
   positions,
   active,
   selected,
@@ -358,6 +400,7 @@ function CutTrackRow({
   group: CutGroup;
   accent: string;
   pages: PageSnapshot[];
+  columns: { start: number; end: number };
   positions: ReadonlyMap<string, number>;
   active?: string;
   selected: boolean;
@@ -372,6 +415,13 @@ function CutTrackRow({
   const title = group.title;
   const [draft, setDraft] = useState<readonly [number, number]>();
   const [focusedCell, setFocusedCell] = useState<string>();
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (focusedCell && row.current?.contains(document.activeElement))
+      row.current
+        .querySelector<HTMLElement>(`[data-hd-cut-cell="${CSS.escape(focusedCell)}"] button`)
+        ?.focus();
+  }, [focusedCell]);
   const edges =
     group.scope.kind === 'range'
       ? resolveCutRange(group.scope.from, group.scope.to, positions)
@@ -400,9 +450,19 @@ function CutTrackRow({
     }
     return onScope({ kind: 'pages', occurrenceIds: [...next] });
   });
-  const included = pages.map((entry) =>
-    pageSet ? pageSet.has(cutOccurrenceId(entry)) : cutGroupIncludes(display, entry, positions),
+  const included = (index: number) => {
+    const entry = pages[index];
+    return (
+      !!entry &&
+      (pageSet ? pageSet.has(cutOccurrenceId(entry)) : cutGroupIncludes(display, entry, positions))
+    );
+  };
+  const indices = Array.from(
+    { length: Math.max(0, Math.min(pages.length, columns.end) - columns.start) },
+    (_, index) => columns.start + index,
   );
+  const focusedIndex = focusedCell ? positions.get(focusedCell) : undefined;
+  if (focusedIndex !== undefined && !indices.includes(focusedIndex)) indices.push(focusedIndex);
   const local = new Set(group.overrides?.map((entry) => entry.occurrenceId));
   const commit = async (range?: readonly [number, number]) => {
     try {
@@ -419,6 +479,7 @@ function CutTrackRow({
   };
   return (
     <div
+      ref={row}
       data-hd-cut-row
       className="relative col-span-full grid grid-cols-subgrid"
       style={{ '--cut-track': accent } as CSSProperties}
@@ -435,9 +496,10 @@ function CutTrackRow({
         <Layers className="size-3 shrink-0 text-[var(--cut-track)]" />
         <span className="truncate">{title}</span>
       </button>
-      {pages.map((entry, index) => {
+      {indices.map((index) => {
+        const entry = pages[index];
         const id = cutOccurrenceId(entry);
-        const present = included[index];
+        const present = included(index);
         const override = local.has(id);
         return (
           <div
@@ -485,12 +547,11 @@ function CutTrackRow({
                 if (target === null) return;
                 event.preventDefault();
                 event.stopPropagation();
-                const row = event.currentTarget.closest('[data-hd-cut-row]');
-                row
-                  ?.querySelector<HTMLElement>(
-                    `[data-hd-cut-cell="${CSS.escape(target)}"] [data-hd-cut-membership]`,
-                  )
-                  ?.focus();
+                setFocusedCell(target);
+                event.currentTarget
+                  .closest('[data-hd-cut-scroll]')
+                  ?.querySelector<HTMLElement>(`[data-hd-cut-occurrence="${CSS.escape(target)}"]`)
+                  ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
               }}
             >
               {present && (
@@ -500,8 +561,8 @@ function CutTrackRow({
                     selected
                       ? 'bg-[color-mix(in_srgb,var(--cut-track)_32%,transparent)]'
                       : 'bg-[color-mix(in_srgb,var(--cut-track)_19%,transparent)]',
-                    included[index - 1] ? '' : 'ml-1 rounded-s-md border-s',
-                    included[index + 1] ? '' : 'mr-1 rounded-e-md border-e',
+                    included(index - 1) ? '' : 'ml-1 rounded-s-md border-s',
+                    included(index + 1) ? '' : 'mr-1 rounded-e-md border-e',
                     entry.metadata.hidden ? 'opacity-45' : '',
                   ].join(' ')}
                 >
@@ -519,14 +580,14 @@ function CutTrackRow({
       })}
       {selected &&
         edges &&
-        !readonly &&
         ([0, 1] as const).map((side) => (
           <CutTrimHandle
             key={side}
             side={side}
             range={edges}
             count={pages.length}
-            busy={busy}
+            busy={busy || readonly}
+            readonly={readonly}
             saving={saving}
             onDraft={setDraft}
             onCommit={commit}
@@ -541,6 +602,7 @@ function CutTrimHandle({
   range,
   count,
   busy,
+  readonly,
   saving,
   onDraft,
   onCommit,
@@ -549,22 +611,17 @@ function CutTrimHandle({
   range: readonly [number, number];
   count: number;
   busy: boolean;
+  readonly: boolean;
   saving: RefObject<boolean>;
   onDraft: (next: readonly [number, number]) => void;
   onCommit: (next?: readonly [number, number]) => Promise<boolean>;
 }) {
   const { t } = useHuandengLocale();
-  const drag = useRef<
-    | {
-        pointer: number;
-        x: number;
-        width: number;
-        scroll: number;
-        view: Element;
-        next?: readonly [number, number];
-      }
-    | undefined
-  >(undefined);
+  const cancel = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => cancel.current?.(), []);
+  useEffect(() => {
+    if (busy) cancel.current?.();
+  }, [busy]);
   const change = (steps: number, from = range) =>
     side === 0
       ? ([Math.max(0, Math.min(from[1], from[0] + steps)), from[1]] as const)
@@ -582,6 +639,7 @@ function CutTrimHandle({
       }
       aria-label={label}
       aria-busy={busy}
+      aria-disabled={readonly}
       title={label}
       data-hd-cut-trim={side === 0 ? 'start' : 'end'}
       style={{ gridColumn: String(range[side] + 2), gridRow: '1' }}
@@ -591,37 +649,30 @@ function CutTrimHandle({
         const view = event.currentTarget.closest('[data-hd-cut-scroll]');
         const width = cell?.getBoundingClientRect().width ?? 0;
         if (!view || !width) return;
-        drag.current = {
-          pointer: event.pointerId,
-          x: event.clientX,
-          width,
-          scroll: view.scrollLeft,
-          view,
-        };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={(event) => {
-        const state = drag.current;
-        if (!state || state.pointer !== event.pointerId) return;
-        state.next = change(
-          Math.round(
-            (event.clientX - state.x + state.view.scrollLeft - state.scroll) / state.width,
-          ),
-        );
-        onDraft(state.next);
-      }}
-      onPointerCancel={() => {
-        drag.current = undefined;
-        void onCommit();
-      }}
-      onPointerUp={(event) => {
-        const state = drag.current;
-        if (state?.pointer !== event.pointerId) return;
-        drag.current = undefined;
-        void onCommit(state.next);
+        cancel.current?.();
+        const x = event.clientX;
+        const scroll = view.scrollLeft;
+        let next: readonly [number, number] | undefined;
+        cancel.current = capturePointerGesture({
+          target: event.currentTarget,
+          pointerId: event.pointerId,
+          onMove: (event) => {
+            const value = change(
+              Math.round((event.clientX - x + view.scrollLeft - scroll) / width),
+            );
+            if (value[0] === (next ?? range)[0] && value[1] === (next ?? range)[1]) return;
+            next = value;
+            onDraft(value);
+          },
+          onFinish: (cancelled) => {
+            cancel.current = undefined;
+            void onCommit(cancelled ? undefined : next);
+          },
+        });
       }}
       onKeyDown={(event) => {
         if (
+          readonly ||
           event.altKey ||
           event.ctrlKey ||
           event.metaKey ||

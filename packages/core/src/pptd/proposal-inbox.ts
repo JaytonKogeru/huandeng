@@ -66,7 +66,7 @@ interface StoredProposal {
 }
 type Store = Pick<
   Awaited<ReturnType<typeof openPptdStore>>,
-  'getSnapshot' | 'previewForReview' | 'commitReviewed'
+  'getSnapshot' | 'previewForReview' | 'commitReviewed' | 'transactionReceipt'
 >;
 const recordLimit = 64;
 const byteLimit = 32 * 1024 * 1024;
@@ -81,11 +81,22 @@ export class ProposalInbox {
   private ready: Promise<void> | undefined;
   private nonces = new Map<string, { id: string; hash: string; epoch: string; expires: number }>();
   private submissions = Promise.resolve();
+  private deciding = new Set<string>();
+  private listeners = new Set<() => void>();
 
   constructor(
     private store: Store,
     private directory: string,
   ) {}
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private changed(): void {
+    for (const listener of this.listeners) listener();
+  }
 
   private load() {
     if (this.ready) return this.ready;
@@ -113,9 +124,16 @@ export class ProposalInbox {
         )
           throw new PptdError('INVALID_DOCUMENT', 'This proposal belongs to another project.');
         if (record.status === 'applying') {
-          record.status = 'needs-rebase';
-          record.failure =
-            'Check the saved operation history before preparing this proposal again.';
+          const receipt = await this.store.transactionReceipt(record.transaction);
+          if (receipt) {
+            record.receipt = receipt;
+            record.status = 'accepted';
+            delete record.failure;
+          } else {
+            record.status = 'needs-rebase';
+            record.failure =
+              'The interrupted proposal was not committed. Prepare and review it again.';
+          }
         }
         this.records.set(record.id, record);
       }
@@ -126,8 +144,8 @@ export class ProposalInbox {
   private async persist(record: StoredProposal) {
     const serialized = `${JSON.stringify(record)}\n`;
     const total = [...this.records.values()].reduce(
-      (sum, item) => sum + Buffer.byteLength(JSON.stringify(item)),
-      0,
+      (sum, item) => sum + (item.id === record.id ? 0 : Buffer.byteLength(JSON.stringify(item))),
+      Buffer.byteLength(serialized),
     );
     if (total > byteLimit)
       throw new PptdError('INVALID_REQUEST', 'The proposal inbox exceeds its size limit.');
@@ -279,6 +297,7 @@ export class ProposalInbox {
         this.records.delete(record.id);
         throw error;
       }
+      this.changed();
       return this.summary(record);
     });
     this.submissions = operation.then(
@@ -324,6 +343,7 @@ export class ProposalInbox {
     const current = this.store.getSnapshot();
     if (
       !ui ||
+      this.deciding.has(id) ||
       !nonce ||
       nonce.id !== id ||
       nonce.hash !== decision.previewHash ||
@@ -337,39 +357,58 @@ export class ProposalInbox {
         'INVALID_REQUEST',
         'This decision requires a fresh review in the Editor.',
       );
-    this.nonces.delete(decision.approvalNonce);
     if (decision.decision === 'accept' && this.summary(record).status !== 'pending')
       throw new PptdError(
         'REVISION_CONFLICT',
         'The project changed. Prepare and review a new proposal.',
       );
-    record.status = decision.decision === 'accept' ? 'applying' : 'rejected';
-    record.updatedAt = new Date().toISOString();
-    record.approval = {
-      source: 'editor-ui',
-      at: record.updatedAt,
-      epoch: current.epoch,
-      proposalHash: record.preview.previewHash,
-    };
-    await this.persist(record);
-    if (decision.decision === 'reject') return this.detail(id, false);
+    this.deciding.add(id);
     try {
-      if (!record.guard)
-        throw new PptdError('REVISION_CONFLICT', 'Prepare and review this proposal again.');
-      record.receipt = await this.store.commitReviewed(
-        record.transaction,
-        record.preview.previewHash,
-        record.guard,
-      );
-      record.status = 'accepted';
-      record.updatedAt = new Date().toISOString();
-      await this.persist(record);
-    } catch (error) {
-      if (!record.receipt) record.status = 'needs-rebase';
-      record.failure = error instanceof Error ? error.message : String(error);
-      await this.persist(record);
-      if (!record.receipt) throw error;
+      const updatedAt = new Date().toISOString();
+      const staged: StoredProposal = {
+        ...record,
+        status: decision.decision === 'accept' ? 'applying' : 'rejected',
+        updatedAt,
+        approval: {
+          source: 'editor-ui',
+          at: updatedAt,
+          epoch: current.epoch,
+          proposalHash: record.preview.previewHash,
+        },
+      };
+      await this.persist(staged);
+      this.records.set(id, staged);
+      this.nonces.delete(decision.approvalNonce);
+      this.changed();
+      if (decision.decision === 'reject') return this.detail(id, false);
+      try {
+        if (!staged.guard)
+          throw new PptdError('REVISION_CONFLICT', 'Prepare and review this proposal again.');
+        staged.receipt = await this.store.commitReviewed(
+          staged.transaction,
+          staged.preview.previewHash,
+          staged.guard,
+        );
+        staged.status = 'accepted';
+        staged.updatedAt = new Date().toISOString();
+        await this.persist(staged);
+      } catch (error) {
+        staged.receipt ??= await this.store.transactionReceipt(staged.transaction);
+        const snapshot = this.store.getSnapshot();
+        staged.status = staged.receipt
+          ? 'accepted'
+          : snapshot.epoch === staged.epoch && snapshot.sequence === staged.sequence
+            ? 'pending'
+            : 'needs-rebase';
+        staged.failure = error instanceof Error ? error.message : String(error);
+        await this.persist(staged).catch(() => {});
+        if (!staged.receipt) throw error;
+      } finally {
+        this.changed();
+      }
+      return this.detail(id, false);
+    } finally {
+      this.deciding.delete(id);
     }
-    return this.detail(id, false);
   }
 }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ExportWorkspace } from './export-workspace';
 import { deckFixture } from './fixtures.test-utils';
+import { videoArtifactName } from './video-artifact-name';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -39,6 +40,36 @@ async function setup(ttlMs?: number) {
 }
 
 describe('export job ownership and retention', () => {
+  it('preserves both artifacts and reports when two pinned occurrences export the same Main Slide', async () => {
+    const { workspace } = await setup();
+    const snapshot = deckFixture();
+    snapshot.entry = `${'\u7814\u7a76\u8bb0\u5f55'.repeat(40)}.pptd`;
+    expect(Buffer.byteLength(snapshot.entry)).toBeGreaterThan(200);
+    snapshot.presentationId = 'talk';
+    snapshot.pages[0].shortCode = 'S1';
+    const artifacts = [];
+    for (const [index, occurrenceId] of ['first-pin', 'second-pin'].entries()) {
+      snapshot.pages[0].occurrenceId = occurrenceId;
+      snapshot.pages[0].versionId = 'checkpoint:' + String(index).repeat(32);
+      const job = await workspace.begin(snapshot, 'mp4');
+      job.outputFile = path.join(job.directory, 'artifact.mp4');
+      await fs.writeFile(job.outputFile, 'video-' + index);
+      artifacts.push(
+        await workspace.publish(job, videoArtifactName(snapshot, { occurrenceId }, job.id), true, {
+          occurrenceId,
+        }),
+      );
+      await workspace.finish(job);
+    }
+    expect(artifacts[0].file).not.toBe(artifacts[1].file);
+    for (const [index, artifact] of artifacts.entries()) {
+      expect(await fs.readFile(artifact.file, 'utf8')).toBe('video-' + index);
+      expect(
+        JSON.parse(await fs.readFile(artifact.file + '.report.json', 'utf8')).occurrenceId,
+      ).toBe(index ? 'second-pin' : 'first-pin');
+    }
+  });
+
   it('exports authored folder names without treating table text as an asset', async () => {
     const { root, workspace } = await setup();
     await fs.mkdir(path.join(root, 'media'));

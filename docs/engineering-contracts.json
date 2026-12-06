@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "categories": [
+    "restates-code-or-configuration",
+    "mechanically-enforceable",
+    "evidence-rationale-history",
+    "provisional-hypothesis",
+    "irreducible-judgment"
+  ],
+  "rootInstructionBudgetBytes": 2400,
+  "contracts": [
+    {
+      "id": "paint-save-identity",
+      "source": "v0.28.0 A1",
+      "checks": [
+        "packages/core/src/app/components/pptd/paint-save-race.test.ts",
+        "packages/core/src/app/components/pptd/audit-reliability.browser.test.ts",
+        "packages/core/src/app/components/pptd/paint-recovery.browser.test.ts"
+      ],
+      "invariant": "Only the acknowledged artwork becomes clean; ambiguous retries retain request, bytes and base revision."
+    },
+    {
+      "id": "close-quiescence",
+      "source": "v0.28.0 E1",
+      "checks": [
+        "packages/desktop/audit-reliability.test.ts",
+        "scripts/verify-upgrade-workflows.mjs"
+      ],
+      "invariant": "Freeze every editor before prepare; validate again before destruction; resume every editor on veto."
+    },
+    {
+      "id": "durable-drawing",
+      "source": "v0.28.0 D1",
+      "checks": ["packages/core/src/pptd/live-drawing.test.ts"],
+      "invariant": "Keep recoverable strokes until durable acknowledgement; repeat finish does not apply twice."
+    },
+    {
+      "id": "markup-generations",
+      "source": "v0.28.0 A2",
+      "checks": [
+        "packages/core/src/app/lib/pptd-markup-draft.test.ts",
+        "packages/core/src/app/components/pptd/audit-reliability.browser.test.ts"
+      ],
+      "invariant": "A saved draft cannot erase later text."
+    },
+    {
+      "id": "cut-scope-and-recovery",
+      "source": "v0.28.0 A3/A4/C1/C2/C3",
+      "checks": ["packages/core/src/app/components/pptd/cut-reliability.browser.test.ts"],
+      "invariant": "Stage endpoints with their first style; preserve queued edits and recovery independent of sequence readiness; bound rendered track cells."
+    },
+    {
+      "id": "writer-proposals",
+      "source": "v0.28.0 D2/D5/D6",
+      "checks": [
+        "packages/core/src/pptd/proposal-inbox.test.ts",
+        "packages/core/src/pptd/mcp.test.ts"
+      ],
+      "invariant": "A failed transition remains recoverable; durable decisions are idempotent; only the Editor approves proposals."
+    },
+    {
+      "id": "native-edit-context",
+      "source": "v0.28.0 native-modal audit",
+      "checks": [
+        "packages/desktop/audit-reliability.test.ts",
+        "scripts/verify-upgrade-workflows.mjs"
+      ],
+      "invariant": "Modal input commands cannot mutate a background Project."
+    },
+    {
+      "id": "artifact-provenance",
+      "source": "release policy",
+      "checks": [
+        "scripts/guard-product-publish.mjs",
+        "scripts/release-tools.test.mjs",
+        "scripts/verify-windows-release.mjs",
+        "scripts/package-source.test.mjs"
+      ],
+      "invariant": "Product manifests agree, npm publishing is disabled, and package identity and checksums identify the tested code."
+    },
+    {
+      "id": "history-operation-identity",
+      "source": "v0.28.1 independent concurrency review",
+      "checks": ["packages/core/src/app/lib/pptd-document.test.ts"],
+      "invariant": "Completing an undo or redo removes its captured operation, preserving newer external receipts."
+    },
+    {
+      "id": "foreground-selection-leases",
+      "source": "v0.28.0 agent scope audit",
+      "checks": [
+        "packages/core/src/pptd/selection-leases.test.ts",
+        "packages/core/src/pptd/static-server.test.ts"
+      ],
+      "invariant": "Only current unambiguous foreground leases select a page; stale or conflicting selections cannot pick an arbitrary target."
+    },
+    {
+      "id": "resource-session-lifetime",
+      "source": "v0.28.0 resource scope audit",
+      "checks": ["packages/core/src/app/lib/pptd-session.test.ts"],
+      "invariant": "Bound resource tickets and invalidate asynchronous work when its Project session ends."
+    },
+    {
+      "id": "checkpoint-isolation",
+      "source": "v0.28.0 checkpoint audit",
+      "checks": ["packages/core/src/pptd/page-checkpoints.test.ts"],
+      "invariant": "One damaged checkpoint cannot hide healthy siblings; invalid restoration remains a failure."
+    }
+  ],
+  "provisional": [
+    {
+      "id": "glass-main-thread-cost",
+      "status": "unmeasured",
+      "required": false,
+      "question": "Does texture generation or document-wide observation materially increase input latency?",
+      "nextEvidence": "Profile actual frame timings and CPU on representative documents before changing the visual implementation."
+    },
+    {
+      "id": "context-improves-maintenance",
+      "status": "untested",
+      "required": false,
+      "question": "Which repository context improves independent fault finding and safe fixes?",
+      "nextEvidence": "Run the preregistered isolated evaluation; inventory bytes are not actual model exposure or quality evidence."
+    }
+  ],
+  "manualClassification": {
+    "AGENTS.md": ["irreducible-judgment"],
+    "docs/RELEASE-POLICY.md": [
+      "mechanically-enforceable",
+      "evidence-rationale-history",
+      "irreducible-judgment"
+    ],
+    "docs/DESKTOP-INTERACTION.md": [
+      "mechanically-enforceable",
+      "evidence-rationale-history",
+      "irreducible-judgment"
+    ],
+    "docs/RELEASE-V028-COHERENCE.md": ["evidence-rationale-history"],
+    "docs/CONTEXT-MANAGEMENT.md": [
+      "evidence-rationale-history",
+      "provisional-hypothesis",
+      "irreducible-judgment"
+    ],
+    "docs/engineering-contracts.json": ["mechanically-enforceable", "provisional-hypothesis"],
+    "docs/RELEASE-V0281-RELIABILITY.md": ["evidence-rationale-history", "provisional-hypothesis"],
+    "docs/experiments/context-ablation-v1.json": ["provisional-hypothesis", "irreducible-judgment"]
+  }
+}

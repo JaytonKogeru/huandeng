@@ -827,16 +827,25 @@ export class PptdStore {
     };
   }
 
-  pageCheckpoints(target: string): Promise<PageVersionSummary[]> {
+  async pageCheckpoints(target: string): Promise<PageVersionSummary[]> {
+    return (await this.pageCheckpointListing(target)).versions;
+  }
+
+  pageCheckpointListing(target: string): Promise<{
+    versions: PageVersionSummary[];
+    failures: { versionId: string; message: string }[];
+  }> {
     return this.enqueue(async () => {
       const { pageId } = resolvePageIdentity(this.documents.metadata, target);
-      return (
-        await this.checkpoints.list(
-          this.documents.metadata.deckId,
-          pageId,
-          this.checkpointState(this.documents, pageId),
-        )
-      ).map((version) => version.summary);
+      const listing = await this.checkpoints.listWithDiagnostics(
+        this.documents.metadata.deckId,
+        pageId,
+        this.checkpointState(this.documents, pageId),
+      );
+      return {
+        versions: listing.checkpoints.map((version) => version.summary),
+        failures: listing.failures,
+      };
     });
   }
 
@@ -1593,6 +1602,13 @@ export class PptdStore {
       } finally {
         reportTiming(this.onTiming, 'commit', started);
       }
+    });
+  }
+
+  transactionReceipt(request: TransactionRequest): Promise<TransactionResult | undefined> {
+    return this.enqueue(async () => {
+      validateTransactionRequest(request);
+      return (await this.persistence.receipt(request.requestId, hashPayload(request))) ?? undefined;
     });
   }
 

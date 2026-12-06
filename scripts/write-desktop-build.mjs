@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readPackageSource } from './package-source.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const stage = await fs.realpath(path.resolve(process.argv[2]));
@@ -20,8 +21,21 @@ const git = (...args) =>
     encoding: 'utf8',
     windowsHide: true,
   }).trim();
-const sourceRevision = git('rev-parse', 'HEAD');
-const sourceDirty = !!git('status', '--porcelain');
+const source = await readPackageSource(root);
+const sourceRevision = source.revision;
+const sourceDirty = !!source.changes;
+for (const [flag, actual] of [
+  ['--source-content-sha256', source.contentSha256],
+  ['--source-revision', sourceRevision],
+]) {
+  const index = process.argv.indexOf(flag);
+  if (index >= 0)
+    assert.equal(
+      actual,
+      process.argv[index + 1],
+      'Source changed before package identity was written.',
+    );
+}
 const expectedTag = `editor-v${release.version}`;
 const tags = git('tag', '--points-at', 'HEAD').split(/\r?\n/);
 if (official) {
@@ -42,6 +56,8 @@ const marker = {
   electronVersion,
   nodeLinker: 'hoisted',
   sourceRevision,
+  sourceContentSha256: source.contentSha256,
+  sourceFileCount: source.fileCount,
   sourceDirty,
   releaseTag: official ? expectedTag : null,
   channel: official ? 'release' : 'development',

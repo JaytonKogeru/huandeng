@@ -28,6 +28,8 @@ import {
   refreshProjectResources,
   resourceUrl,
   sessionHeaders,
+  startProjectResources,
+  stopProjectResources,
   subscribeAuthenticated,
 } from './pptd-session';
 import { prepareLocalVideo } from './pptd-video-import';
@@ -150,6 +152,28 @@ export class PptdBackend implements PptdTransport {
   }
   refreshResources(): Promise<void> {
     return refreshProjectResources(API);
+  }
+
+  subscribeProposals(listener: () => void): () => void {
+    return subscribeAuthenticated(
+      API,
+      '/events',
+      (event) => {
+        if (event === 'proposals') listener();
+      },
+      (connected) => {
+        if (connected) listener();
+      },
+    );
+  }
+
+  checkpointDiagnostics(pageId: string): Promise<{
+    versions: PageVersionSummary[];
+    failures: { versionId: string; message: string }[];
+  }> {
+    return this.request(
+      queryPath('/pages/' + encodeURIComponent(pageId) + '/versions', { view: 'diagnostics' }),
+    );
   }
 
   proposals(): Promise<ProposalSummary[]> {
@@ -379,7 +403,7 @@ export class PptdBackend implements PptdTransport {
     });
     return this.request('/assets/convert-gif', { name: file.name, base64: data });
   }
-  async recognizeLocalFigure(file: File): Promise<{ raw: string }> {
+  async recognizeLocalFigure(file: File, signal?: AbortSignal): Promise<{ raw: string }> {
     if (file.size > 8 * 1024 * 1024) throw new Error('Select an image no larger than 8 MiB.');
     const base64 = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -387,7 +411,7 @@ export class PptdBackend implements PptdTransport {
       reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
       reader.readAsDataURL(file);
     });
-    return this.request('/assets/recognize-local-figure', { name: file.name, base64 });
+    return this.request('/assets/recognize-local-figure', { name: file.name, base64 }, signal);
   }
 
   async importImage(
@@ -414,8 +438,9 @@ export class PptdBackend implements PptdTransport {
     elementIds: string[],
     clientId: string,
     context?: { presentationId: string; occurrenceId?: string; versionId?: string },
+    lease?: { sequence: number; foreground: boolean },
   ): Promise<unknown> {
-    return this.request('/selection', { pageId, elementIds, clientId, ...context });
+    return this.request('/selection', { pageId, elementIds, clientId, ...context, ...lease });
   }
 
   export(
@@ -488,7 +513,8 @@ export class PptdBackend implements PptdTransport {
     listener: (event: DocumentEvent) => void,
     onConnection: (connected: boolean) => void,
   ): () => void {
-    return subscribeAuthenticated(
+    startProjectResources(API);
+    const unsubscribe = subscribeAuthenticated(
       API,
       '/events',
       (event, data) => {
@@ -497,5 +523,9 @@ export class PptdBackend implements PptdTransport {
       },
       onConnection,
     );
+    return () => {
+      unsubscribe();
+      stopProjectResources();
+    };
   }
 }

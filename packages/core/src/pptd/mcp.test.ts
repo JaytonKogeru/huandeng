@@ -18,6 +18,7 @@ afterEach(async () => {
 
 async function connection() {
   const writer = new HuandengClient('http://127.0.0.1:4850', 'test-agent-token');
+  writer.capabilities = ['live-drawing', 'proposals'];
   const request = vi.spyOn(writer, 'request').mockResolvedValue({ ok: true });
   const server = createMcpServer(() => writer);
   const client = new Client({ name: 'huandeng-test', version: '1.0.0' });
@@ -109,7 +110,7 @@ describe('HUANDENG MCP project and Story context', () => {
     expect(properties?.agentFamily).toMatchObject({
       enum: expect.arrayContaining(['chatgpt', 'claude', 'deepseek', 'hermes', 'other']),
     });
-    expect(tools).toHaveLength(27);
+    expect(tools).toHaveLength(29);
     const args = {
       deckId: 'selected-project',
       requestId: 'phase',
@@ -175,7 +176,7 @@ describe('HUANDENG MCP project and Story context', () => {
   it('advertises the three context tools as read-only alongside the compatible writer tools', async () => {
     const { client } = await connection();
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(27);
+    expect(tools).toHaveLength(29);
     for (const name of [
       'huandeng_story_briefing',
       'huandeng_presentation_read',
@@ -424,5 +425,108 @@ describe('HUANDENG MCP project and Story context', () => {
     });
     expect(request).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith('/story-briefing?pageId=S18A&presentationId=talk');
+  });
+});
+
+describe('MCP discovery and proposal recovery', () => {
+  it.each([0, 2])(
+    'initializes with %i open Projects and requires explicit selection before document tools',
+    async (count) => {
+      const writer = new HuandengClient('http://127.0.0.1:4850', 'test-token');
+      writer.capabilities = ['live-drawing', 'proposals'];
+      const request = vi.spyOn(writer, 'request').mockResolvedValue({ pageId: 'selected-page' });
+      let selected = false;
+      const candidates = Array.from({ length: count }, (_, index) => ({
+        entry: '/project-' + index + '/deck.pptd',
+        deckId: 'deck-' + index,
+        epoch: 'epoch',
+        url: 'http://127.0.0.1:' + (4850 + index),
+        title: 'Project ' + index,
+        writable: true,
+        capabilities: writer.capabilities,
+      }));
+      const getClient = vi.fn(() => {
+        if (!selected) throw new Error('Select the intended Project.');
+        return writer;
+      });
+      const select = vi.fn(async ({ entry }: { entry?: string; url?: string }) => {
+        const project = candidates.find((item) => item.entry === entry);
+        if (!project) throw new Error('Unknown Project.');
+        selected = true;
+        return project;
+      });
+      const server = createMcpServer(getClient, { discover: async () => candidates, select });
+      const client = new Client({ name: 'fresh-client', version: '1' });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      close.push(
+        () => client.close(),
+        () => server.close(),
+      );
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      expect(getClient).not.toHaveBeenCalled();
+      expect(client.getServerVersion()?.name).toBe('HUANDENG Plugin');
+      const listed = await client.callTool({ name: 'huandeng_projects_list', arguments: {} });
+      expect(listed.isError).not.toBe(true);
+      expect(JSON.parse((listed.content as { text: string }[])[0].text)).toEqual(candidates);
+      expect(select).not.toHaveBeenCalled();
+      const unavailable = await client.callTool({
+        name: 'huandeng_page_read',
+        arguments: { pageId: 'some-page' },
+      });
+      expect(unavailable.isError).toBe(true);
+      expect(request).not.toHaveBeenCalled();
+      expect(
+        (await client.listTools()).tools.some((tool) => tool.name === 'huandeng_live_drawing'),
+      ).toBe(false);
+      if (count) {
+        await client.callTool({
+          name: 'huandeng_project_select',
+          arguments: { entry: candidates[1].entry },
+        });
+        await client.callTool({
+          name: 'huandeng_page_read',
+          arguments: { pageId: 'selected-page' },
+        });
+        expect(select).toHaveBeenCalledWith({ entry: candidates[1].entry });
+        expect(request).toHaveBeenLastCalledWith('/pages/selected-page');
+        expect(
+          (await client.listTools()).tools.some((tool) => tool.name === 'huandeng_live_drawing'),
+        ).toBe(true);
+      }
+    },
+  );
+  it('exposes submission and reading without an Agent approval endpoint', async () => {
+    const { client, request } = await connection();
+    const args = {
+      transaction: {
+        requestId: 'one',
+        deckId: 'deck',
+        actor: 'agent',
+        expected: {},
+        operations: [],
+      },
+      previewHash: 'hash',
+      title: 'Review this change',
+    };
+    await client.callTool({ name: 'huandeng_propose', arguments: args });
+    expect(request).toHaveBeenLastCalledWith('/proposals', args);
+    await client.callTool({ name: 'huandeng_proposals', arguments: { id: 'proposal/id' } });
+    expect(request).toHaveBeenLastCalledWith('/proposals/proposal%2Fid');
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(names.some((name) => /accept|reject|decision/.test(name))).toBe(false);
+  });
+  it('hides unsupported capabilities and rejects direct invocation against an older writer', async () => {
+    const { client, writer, request } = await connection();
+    writer.capabilities = [];
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(names).not.toContain('huandeng_live_drawing');
+    expect(names).not.toContain('huandeng_propose');
+    const result = await client.callTool({
+      name: 'huandeng_live_drawing',
+      arguments: { action: 'read' },
+    });
+    expect(result.isError).toBe(true);
+    expect(request).not.toHaveBeenCalled();
   });
 });

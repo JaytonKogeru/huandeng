@@ -30,6 +30,8 @@ export function ExportDialog({
   onOpenChange,
   backend,
   snapshot,
+  projectSnapshot = snapshot,
+  archiveBlocked,
   hasTracks = false,
   page,
   blocked,
@@ -41,10 +43,14 @@ export function ExportDialog({
   onOpenChange: (open: boolean) => void;
   backend: PptdBackend;
   snapshot?: DeckSnapshot;
+  projectSnapshot?: DeckSnapshot;
+  archiveBlocked?: boolean;
   hasTracks?: boolean;
   page?: PageSnapshot;
   blocked: boolean;
-  beforeExport: () => Promise<{ hasTracks: boolean } | undefined>;
+  beforeExport: (
+    format: 'pptx' | 'pdf' | 'png' | 'mp4' | 'zip',
+  ) => Promise<{ hasTracks: boolean } | undefined>;
   onReport: (reportUrl: string) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
@@ -56,8 +62,8 @@ export function ExportDialog({
   const selectedPresentationId = snapshot?.presentationId ?? null;
   const includeCut = hasTracks && !sourceOnly;
   const archiveEntry =
-    snapshot?.metadata.entry ||
-    snapshot?.entry.replace(/\\/g, '/').split('/').at(-1) ||
+    projectSnapshot?.metadata.entry ||
+    projectSnapshot?.entry.replace(/\\/g, '/').split('/').at(-1) ||
     'deck.pptd';
   const hiddenCount = snapshot?.pages.filter((item) => item.metadata.hidden).length ?? 0;
   const changeOpen = (next: boolean) => {
@@ -192,14 +198,15 @@ export function ExportDialog({
   }, [job?.id, active, backend, onReport]);
 
   const start = async () => {
-    if (!snapshot || blocked) return;
+    if (format === 'zip' ? !projectSnapshot || (archiveBlocked ?? blocked) : !snapshot || blocked)
+      return;
     setStarting(true);
     setError(null);
     setResult(null);
     setJob(null);
     setCancelling(false);
     try {
-      const prepared = await beforeExport();
+      const prepared = await beforeExport(format);
       // Freeze the choice at the click: tracks added during preparation never turn a source-only export into a cut.
       if (format !== 'zip' && includeCut && prepared?.hasTracks === false)
         throw new Error('Tracks changed. Review the output content and start again.');
@@ -458,7 +465,9 @@ export function ExportDialog({
               </p>
             )}
         </fieldset>
-        {(blocked || !snapshot) && (
+        {(format === 'zip'
+          ? (archiveBlocked ?? blocked) || !projectSnapshot
+          : blocked || !snapshot) && (
           <p role="alert" className="text-xs text-warning">
             {t('Save or discard the pending drafts before exporting.')}
           </p>
@@ -573,9 +582,9 @@ export function ExportDialog({
             <Button
               disabled={
                 starting ||
-                blocked ||
-                !snapshot ||
-                (format !== 'zip' && !snapshot.pages.length) ||
+                (format === 'zip'
+                  ? !projectSnapshot || (archiveBlocked ?? blocked)
+                  : blocked || !snapshot?.pages.length) ||
                 (format === 'mp4' && (!capability?.available || !!preview.error)) ||
                 (format === 'png' && !page)
               }

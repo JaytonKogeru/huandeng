@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CutGroup, CutLayer } from '../../pptd/cut-sheet';
-import { cutLayerEdit } from './pptd-cut-layers';
+import { type CutGroup, type CutLayer, validateCutSheet } from '../../pptd/cut-sheet';
+import { cutLayerEdit, patchCutLayer } from './pptd-cut-layers';
 
 const layer: CutLayer = {
   id: 'mark',
@@ -23,6 +23,76 @@ const spans: NonNullable<CutGroup['spans']> = [
 ];
 
 describe('Cut Desk geometry editing scope', () => {
+  it('normalizes legacy empty spans without weakening validation or mutating evidence', () => {
+    const empty = { id: 'empty', from: 'first', to: 'last', layers: {} };
+    const original = {
+      schemaVersion: 1,
+      sequenceId: null,
+      groups: [{ ...base, spans: [...spans, empty] }],
+    };
+    const normalized = validateCutSheet(original);
+    expect(normalized.groups[0].spans).toEqual(spans);
+    expect(original.groups[0].spans).toHaveLength(3);
+    expect(() =>
+      validateCutSheet({
+        ...original,
+        groups: [{ ...base, spans: [{ ...empty, from: undefined }] }],
+      }),
+    ).toThrow();
+  });
+  it('commits the chosen span with the first style and keeps its identity on later edits', () => {
+    const target = { id: 'chosen', from: 'first', to: 'last' };
+    const first = patchCutLayer(
+      base,
+      layer.id,
+      'span',
+      'middle',
+      positions,
+      { bounds: { x: 0.7 } },
+      target,
+    );
+    expect(first.spans).toEqual([{ ...target, layers: { mark: { bounds: { x: 0.7 } } } }]);
+    expect(
+      ['first', 'middle', 'last'].map(
+        (id) => cutLayerEdit(first, layer, 'span', id, positions).effective.bounds[0],
+      ),
+    ).toEqual([0.7, 0.7, 0.7]);
+    const second = patchCutLayer(
+      first,
+      layer.id,
+      'span',
+      'middle',
+      positions,
+      { bounds: { y: 0.6 } },
+      target,
+    );
+    expect(second.spans).toHaveLength(1);
+    expect(second.spans?.[0].layers.mark.bounds).toEqual({ x: 0.7, y: 0.6 });
+  });
+
+  it('removes legacy empty spans when saving without hiding or resetting a real override', () => {
+    const group = {
+      ...base,
+      spans: [
+        ...spans,
+        ...Array.from({ length: 98 }, (_, i) => ({
+          id: `empty-${i}`,
+          from: 'first',
+          to: 'last',
+          layers: {},
+        })),
+      ],
+    };
+    const next = patchCutLayer(group, layer.id, 'span', 'middle', positions, {
+      bounds: { height: 0.3 },
+    });
+    expect(next.spans).toHaveLength(2);
+    expect(next.spans?.[1].id).toBe('size');
+    expect(cutLayerEdit(next, layer, 'span', 'middle', positions).effective.bounds).toEqual([
+      0.62, 0.3, 0.2, 0.3,
+    ]);
+  });
+
   it('does not let an empty span hide an earlier real override', () => {
     const group = {
       ...base,

@@ -1,8 +1,9 @@
 import { Loader2, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useHuandengLocale } from '@/lib/huandeng-locale';
 import type { PptdBackend } from '@/lib/pptd-backend';
 import type { ProposalDetail, ProposalSummary } from '../../../pptd/proposal-inbox';
+import type { TransactionResult } from '../../../pptd/types';
 import { SlideCanvas } from '../slide-canvas';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
@@ -19,7 +20,7 @@ export function ProposalInboxDialog({
   sequence: number;
   blocked: boolean;
   onClose: () => void;
-  onSaved: (operationId: string) => Promise<void>;
+  onSaved: (receipt: TransactionResult) => Promise<void>;
 }) {
   const { t } = useHuandengLocale();
   const [items, setItems] = useState<ProposalSummary[]>([]);
@@ -31,8 +32,11 @@ export function ProposalInboxDialog({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestSequence = useRef(0);
   const refresh = useCallback(async () => {
+    const request = ++requestSequence.current;
     const next = await backend.proposals();
+    if (request !== requestSequence.current) return;
     setItems(next);
     setSelectedId((current) =>
       next.some((item) => item.id === current)
@@ -43,24 +47,24 @@ export function ProposalInboxDialog({
   }, [backend]);
   useEffect(() => {
     let active = true;
+    const reload = () => {
+      void refresh()
+        .catch((cause) => {
+          if (active) setError(String(cause));
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    };
     setLoading(true);
-    void backend
-      .proposals()
-      .then((next) => {
-        if (!active) return;
-        setItems(next);
-        setSelectedId(next.find((item) => item.status === 'pending')?.id ?? next[0]?.id ?? null);
-      })
-      .catch((cause) => {
-        if (active) setError(String(cause));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    const unsubscribe = backend.subscribeProposals(reload);
+    reload();
     return () => {
       active = false;
+      requestSequence.current++;
+      unsubscribe();
     };
-  }, [backend]);
+  }, [backend, refresh]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Refresh and document changes invalidate review authority even when the proposal ID is unchanged.
   useEffect(() => {
     setSelectedPages([]);
@@ -100,7 +104,7 @@ export function ProposalInboxDialog({
         approvalNonce: current.approvalNonce,
       });
       setDetail(result);
-      if (result.receipt) await onSaved(result.receipt.operationId);
+      if (result.receipt) await onSaved(result.receipt);
       await refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));

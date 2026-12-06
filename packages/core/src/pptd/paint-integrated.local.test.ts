@@ -111,7 +111,22 @@ it.runIf(process.env.HUANDENG_KLECKS_INTEGRATED === '1')(
         await visit(blank.pageId);
         await agent();
         await page.locator('[data-hd-agent-connection]').waitFor();
-        expect(await openPaint.count()).toBe(0);
+        expect(await openPaint.count()).toBe(1);
+        await openPaint.click();
+        await page
+          .locator('[data-hd-inline-paint]')
+          .frameLocator('iframe')
+          .locator('canvas.hd-paint-slide-surface')
+          .waitFor({ timeout: 20000 });
+        expect(
+          (await client.session()).pages.find((item) => item.pageId === blank.pageId)?.data
+            .elements,
+        ).toEqual([]);
+        await expect
+          .poll(() => page.getByRole('button', { name: 'Open PSD draft', exact: true }).isEnabled())
+          .toBe(true);
+        await page.getByRole('button', { name: 'Edit objects', exact: true }).click();
+        await page.locator('[data-hd-editor-canvas]').waitFor({ state: 'visible' });
 
         await visit(slide.pageId);
         await agent();

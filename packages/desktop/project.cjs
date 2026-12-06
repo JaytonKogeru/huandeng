@@ -54,9 +54,14 @@ async function createProject(selectedPath, options = {}) {
   if (!title.trim()) throw new Error(desktopText('请给项目起一个名字。'));
   const root = path.join(path.dirname(selectedPath), title);
   try {
-    await initializeProject(root, { title });
-    if (options.template === 'guide')
-      await require('./starter-project.cjs').writeStarterProject(root, title, options.locale);
+    await initializeProject(root, {
+      title,
+      prepare:
+        options.template === 'guide'
+          ? (staging) =>
+              require('./starter-project.cjs').writeStarterProject(staging, title, options.locale)
+          : undefined,
+    });
   } catch (error) {
     if (error.code === 'EEXIST') {
       throw new Error(desktopText('项目文件夹已经存在，请换一个名称：\n{path}', { path: root }));

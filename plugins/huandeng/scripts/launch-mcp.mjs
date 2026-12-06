@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
-import { reportError, resolveRuntime } from './runtime.mjs';
+import { reportError, resolveMcpRuntime } from './runtime.mjs';
 
 try {
-  const runtime = await resolveRuntime();
-  const args = [runtime.cli, '--entry', runtime.entry];
+  const runtime = await resolveMcpRuntime();
+  const args = [runtime.cli];
+  if (runtime.entry) args.push('--entry', runtime.entry);
   if (runtime.env.HUANDENG_URL) args.push('--url', runtime.env.HUANDENG_URL);
   args.push('mcp');
   const child = spawn(runtime.node, args, {

@@ -142,9 +142,13 @@ export const authoringChinese = {
   'Review Sections': '检查章节',
   'Choose an available Main Slide as the first Slide.': '请选择一个可用的主幻灯片作为首页。',
 
+  'Some saved versions could not be read. Healthy versions remain available.':
+    '部分已保存版本无法读取，正常版本仍可使用。',
   'Review unsaved drafts': '查看未保存的草稿',
   'Drafts ({count})': '草稿（{count}）',
   'Project organization': '项目编排',
+  'Save or discard the pending drafts before changing Project organization.':
+    '请先保存或放弃待处理草稿，再更改项目编排。',
   'Review Sections and Presentations, then save or discard the Project draft.':
     '检查章节与演讲，然后保存或放弃项目草稿。',
   'Add slides before exporting this Presentation.': '为此演讲添加幻灯片后即可导出。',

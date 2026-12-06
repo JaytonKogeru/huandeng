@@ -35,6 +35,15 @@ document.querySelector('#notes').onclick = () => root.render(React.createElement
   navigatingDisabled: false, onPrevious: noop, onNext: noop, value: '', disabled: true,
   presentation: true, onChange: noop, onComposition: noop, onEditOccurrence: noop
 }));
+window.compositions = [];
+const editableNotes = (index) => root.render(React.createElement(NotesPageView, {
+  page: pages[index], size: props.size, theme: props.theme, position: index + 1, count: pages.length,
+  navigatingDisabled: false, onPrevious: noop, onNext: noop, value: '', disabled: false,
+  presentation: false, onChange: noop,
+  onComposition: (active) => window.compositions.push([pages[index].pageId, active]), onEditOccurrence: noop
+}));
+document.querySelector('#editable-notes').onclick = () => editableNotes(1);
+document.querySelector('#next-notes').onclick = () => editableNotes(2);
 document.querySelector('#unmount').onclick = () => root.render(null);
 document.querySelector('#locale').onclick = () => setUiLocale('zh-CN');
 document.querySelector('#update').onclick = () => root.render(React.createElement(SectionBrowser, {
@@ -75,7 +84,8 @@ beforeAll(async () => {
               .hd-workspace-preview {width:100%; overflow:hidden;}
             </style></head><body><button id="browse">Browse</button><button id="outline">Outline</button><button id="notes">Notes</button>
             <button id="unmount">Unmount</button><button id="locale">Locale</button>
-            <button id="update">Update</button><div id="app"></div>
+            <button id="update">Update</button><button id="editable-notes">Editable notes</button>
+            <button id="next-notes">Next notes</button><div id="app"></div>
             <script type="module" src="/workspace-preview-harness.js"></script></body></html>`);
           });
         },
@@ -101,6 +111,54 @@ function slide(page: Page, index: number) {
 }
 
 describe('workspace preview residency in a scrolling browser', () => {
+  it('releases the original note composition owner when a slide changes or its panel closes', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(baseUrl);
+      await page.locator('#editable-notes').click();
+      await page
+        .locator('[data-hd-notes-editor]')
+        .dispatchEvent('compositionstart', { data: '你' });
+      await page.locator('#next-notes').click();
+      await eventually(
+        async () =>
+          (
+            await page.evaluate(
+              () => (window as unknown as { compositions: unknown[] }).compositions,
+            )
+          ).length === 2,
+      );
+      expect(
+        await page.evaluate(() => (window as unknown as { compositions: unknown[] }).compositions),
+      ).toEqual([
+        ['slide-1', true],
+        ['slide-1', false],
+      ]);
+      await page
+        .locator('[data-hd-notes-editor]')
+        .dispatchEvent('compositionstart', { data: '好' });
+      await page.locator('#unmount').click();
+      await eventually(
+        async () =>
+          (
+            await page.evaluate(
+              () => (window as unknown as { compositions: unknown[] }).compositions,
+            )
+          ).length === 4,
+      );
+      expect(
+        await page.evaluate(() => (window as unknown as { compositions: unknown[] }).compositions),
+      ).toEqual([
+        ['slide-1', true],
+        ['slide-1', false],
+        ['slide-2', true],
+        ['slide-2', false],
+      ]);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('switches the central browser representation while retaining filter, selection and pinned identity', async () => {
     const page = await browser.newPage();
     try {

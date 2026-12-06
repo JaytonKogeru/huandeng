@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   LiveDrawingSession,
   liveDrawingElements,
   liveStrokeElement,
   readLiveDrawingWrite,
 } from './live-drawing';
+import type { TransactionResult } from './types';
 
 const id = '41ea5f44-f39b-472e-9ece-48f8793a67a0';
 const scope = { pageId: 'page', pageRevision: 'sha256:' + 'a'.repeat(64) };
@@ -32,6 +33,8 @@ describe('live drawing transient session', () => {
     expect(() => session.write('other', append, scope)).toThrow();
     expect(session.write('agent', append, scope)?.strokes).toHaveLength(1);
     const complete = session.write('agent', finish, scope)!;
+    expect(session.read()?.status).toBe('finishing');
+    session.acknowledge('agent', id, { operationId: 'saved' } as TransactionResult);
     expect(session.read()).toBeNull();
     const strokes = liveDrawingElements(complete, [960, 540]);
     expect(strokes[1]).toMatchObject({ elementType: 'group', children: [strokes[0].elementId] });
@@ -52,7 +55,62 @@ describe('live drawing transient session', () => {
     expect(s.read()).toBeNull();
     s.write('agent', start, scope);
     expect(() => s.write('agent', append, { ...scope, pageRevision: 'different' })).toThrow();
-    expect(s.read()).toBeNull();
+    expect(s.read()?.status).toBe('conflicted');
+  });
+  it('retains conflicted strokes and permits explicit recovery or discard', () => {
+    let now = 0;
+    const session = new LiveDrawingSession(
+      () => id,
+      () => now,
+    );
+    session.write('agent', start, scope);
+    session.write('agent', append, scope);
+    expect(() => session.write('agent', finish, { ...scope, pageRevision: 'changed' })).toThrow(
+      'remain available',
+    );
+    now = 300_000;
+    expect(session.read()).toMatchObject({ status: 'conflicted', strokes: [expect.any(Object)] });
+    expect(session.stop(id)).toBe(true);
+  });
+  it('retains the exact finishing draft after IO failure and replays the durable receipt once', async () => {
+    const session = new LiveDrawingSession(() => id);
+    session.write('agent', start, scope);
+    session.write('agent', append, scope);
+    const saved = { operationId: 'durable' } as TransactionResult;
+    const commit = vi.fn().mockRejectedValueOnce(new Error('EIO')).mockResolvedValue(saved);
+    await expect(session.finish('agent', id, scope, commit)).rejects.toThrow('EIO');
+    const retained = session.read();
+    expect(retained?.strokes).toHaveLength(1);
+    expect(() => session.write('agent', append, scope)).toThrow('Retry finish');
+    expect(await session.finish('agent', id, { ...scope, pageRevision: 'newer' }, commit)).toEqual(
+      saved,
+    );
+    expect(commit.mock.calls[1][0]).toEqual(retained);
+    expect(session.read()).toBeNull();
+    expect(await session.finish('agent', id, null, commit)).toEqual(saved);
+    expect(commit).toHaveBeenCalledTimes(2);
+  });
+  it('shares concurrent finish and prevents cancel while the writer is saving', async () => {
+    const session = new LiveDrawingSession(() => id);
+    session.write('agent', start, scope);
+    session.write('agent', append, scope);
+    let resolve!: (receipt: TransactionResult) => void;
+    const commit = vi.fn(
+      () =>
+        new Promise<TransactionResult>((done) => {
+          resolve = done;
+        }),
+    );
+    const first = session.finish('agent', id, scope, commit);
+    const second = session.finish('agent', id, scope, commit);
+    expect(session.stop(id)).toBe(false);
+    await Promise.resolve();
+    resolve({ operationId: 'one' } as TransactionResult);
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      { operationId: 'one' },
+      { operationId: 'one' },
+    ]);
+    expect(commit).toHaveBeenCalledTimes(1);
   });
   it('uses tapered Agent ink by default and preserves explicit pressure', () => {
     const stroke = {

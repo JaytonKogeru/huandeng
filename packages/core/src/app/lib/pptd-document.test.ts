@@ -241,6 +241,35 @@ describe('track draft and output save barriers', () => {
 });
 
 describe('PPTD browser editing contract', () => {
+  it('retains newer external commits when an earlier undo acknowledgement arrives late', async () => {
+    const { client, revert, setRemote } = await setup();
+    await client.recordExternalCommit(receipt('commit-A', 2, 'A'));
+    const acknowledged = deferred<TransactionResult>();
+    revert.mockReturnValueOnce(acknowledged.promise);
+    const undo = client.history('undo', 'A');
+    await vi.waitFor(() => expect(revert).toHaveBeenCalledOnce());
+    expect(revert.mock.calls[0].slice(0, 2)).toEqual(['undo', 'A']);
+
+    setRemote(session('New external B remains', 4));
+    const external = client.recordExternalCommit(receipt('commit-B', 4, 'B'));
+    expect(client.getState().undoStack).toEqual(['A', 'B']);
+    acknowledged.resolve(receipt(revert.mock.calls[0][2], 3, 'undo-A'));
+    await undo;
+    await external;
+
+    expect(client.getState().undoStack).toEqual(['B']);
+    expect(client.getState().redoStack).toEqual(['undo-A']);
+    expect(client.getState().snapshot?.pages[0].data.elements[0].content?.text).toBe(
+      'New external B remains',
+    );
+    revert.mockImplementationOnce(async (_kind, _operationId, requestId) =>
+      receipt(requestId, 5, 'undo-B'),
+    );
+    await client.history('undo');
+    expect(revert.mock.calls[1].slice(0, 2)).toEqual(['undo', 'B']);
+    expect(client.getState().undoStack).toEqual([]);
+  });
+
   it('rebases independent draft fields onto the explicitly reviewed latest page and saves through CAS', async () => {
     const { client, setRemote, commit } = await setup();
     client.patchElement('page-1', 'title', { 'content.text': 'Local draft' }, false);

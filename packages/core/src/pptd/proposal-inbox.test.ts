@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { proposalHash } from './proposal';
 import { type ProposalDecision, ProposalInbox } from './proposal-inbox';
 import { openPptdStore } from './store';
@@ -44,6 +44,7 @@ describe('optional proposal review', () => {
     inbox = new ProposalInbox(store, path.join(root, 'proposals'));
   });
   afterEach(async () => {
+    vi.restoreAllMocks();
     await store?.close();
     await fs.rm(root, { recursive: true, force: true });
   });
@@ -201,6 +202,49 @@ describe('optional proposal review', () => {
     expect(store.getSnapshot().pages[0].data.elements).toEqual([expectedStroke]);
     await store.undo(recolored.operationId);
     expect(store.getSnapshot().pages[0].data.elements).toEqual([authored]);
+  });
+  it('leaves a failed precommit transition reviewable without consuming its nonce', async () => {
+    const item = await submit();
+    const accepted = await decision(item.id);
+    const rename = fs.rename.bind(fs);
+    const fault = vi.spyOn(fs, 'rename').mockImplementation(async (source, target) => {
+      if (String(target).endsWith(item.id + '.json')) throw new Error('inbox EIO');
+      return rename(source, target);
+    });
+    await expect(inbox.decide(item.id, accepted, true)).rejects.toThrow('inbox EIO');
+    expect((await inbox.detail(item.id, false)).status).toBe('pending');
+    expect(store.getSnapshot().pages[0].data.notes).toBe('original');
+    fault.mockRestore();
+    expect((await inbox.decide(item.id, accepted, true)).status).toBe('accepted');
+  });
+  it('reconciles an applying record with its durable receipt after the final inbox write fails', async () => {
+    const item = await submit();
+    const accepted = await decision(item.id);
+    const rename = fs.rename.bind(fs);
+    let writes = 0;
+    const fault = vi.spyOn(fs, 'rename').mockImplementation(async (source, target) => {
+      if (String(target).endsWith(item.id + '.json') && ++writes > 1)
+        throw new Error('receipt EIO');
+      return rename(source, target);
+    });
+    const applied = await inbox.decide(item.id, accepted, true);
+    expect(applied.status).toBe('accepted');
+    expect(store.getSnapshot().pages[0].data.notes).toBe('proposed');
+    fault.mockRestore();
+    const reopened = new ProposalInbox(store, path.join(root, 'proposals'));
+    const recovered = await reopened.detail(item.id, false);
+    expect(recovered.status).toBe('accepted');
+    expect(recovered.receipt?.operationId).toBe(applied.receipt?.operationId);
+    expect(await store.history()).toHaveLength(1);
+  });
+  it('notifies an already open inbox after submit and decision', async () => {
+    const changed = vi.fn();
+    const unsubscribe = inbox.subscribe(changed);
+    const item = await submit();
+    expect(changed).toHaveBeenCalledTimes(1);
+    await inbox.decide(item.id, await decision(item.id, 'reject'), true);
+    expect(changed.mock.calls.length).toBeGreaterThan(1);
+    unsubscribe();
   });
   it('requires UI authority even when a valid nonce is copied', async () => {
     const item = await submit();

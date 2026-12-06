@@ -54,6 +54,20 @@ function fixture() {
 }
 
 describe('desktop startup restoration', () => {
+  it('restores every saved tab beyond the Recent menu limit', async () => {
+    const opened = new Set<string>();
+    const projects = Array.from({ length: 14 }, (_, index) => ({ entryPath: String(index) }));
+    const restorer = createProjectRestore({
+      schedule: (action: () => unknown) => Promise.resolve().then(action),
+      loadProject: async (entry: string) => {
+        opened.add(entry);
+      },
+      showHome: () => {},
+    });
+    await restorer.run({ projects, entry: '0' });
+    expect([...opened]).toEqual(projects.map((project) => project.entryPath));
+  });
+
   it('loads background projects without selecting them and restores the saved selection once', async () => {
     const f = fixture();
     const pending = f.restorer.run({ projects: entries, entry: 'a', readOnly: true });

@@ -155,6 +155,18 @@ async function start() {
   }, projects);
   await shell.locator('#workspace-home').click();
 }
+async function clickAndClose(page, selector) {
+  await page
+    .locator(selector)
+    .click()
+    .catch((error) => {
+      // Electron can destroy a modal before Playwright receives the click acknowledgement.
+      if (!page.isClosed()) throw error;
+    });
+  await until(() => page.isClosed(), 'The modal did not close after its action.');
+  assert.equal(shell.isClosed(), false, 'Closing a modal must leave its parent alive.');
+}
+
 async function newProject(name, template, cancel = false) {
   await shell.locator('#workspace-home').click();
   await home.locator('#new-project').click();
@@ -167,8 +179,7 @@ async function newProject(name, template, cancel = false) {
     'The final project location is not shown.',
   );
   await screenshot(cancel ? 'new-project-cancel' : `new-project-${template}`, dialog);
-  await dialog.locator(cancel ? '#cancel' : '#create').click();
-  await until(() => dialog.isClosed(), 'New project dialog did not close.');
+  await clickAndClose(dialog, cancel ? '#cancel' : '#create');
   if (cancel) {
     assert.equal(
       await fs.stat(path.dirname(expected)).then(
@@ -194,8 +205,15 @@ async function openPageTools(page, view) {
   await page.locator(`[data-hd-workspace-view="${view}"]`).click();
 }
 async function revealDock(page, dock, control) {
-  if (!(await page.locator(control).isVisible()))
-    await page.locator(`[data-hd-show-dock="${dock}"]`).click();
+  const target = page.locator(control);
+  const reveal = page.locator(`[data-hd-show-dock="${dock}"]`);
+  await until(async () => {
+    if (await target.isVisible()) return true;
+    if (!(await reveal.isVisible())) return false;
+    await reveal.click();
+    return true;
+  }, `The ${dock} dock did not provide its requested control.`);
+  await target.waitFor({ state: 'visible' });
 }
 async function selectInspector(page, tab) {
   const control = `[data-hd-inspector-tab="${tab}"]`;
@@ -314,6 +332,118 @@ async function setViewport(width, height) {
   );
 }
 
+async function verifyModalEditing() {
+  await activate(editor);
+  const before = (await cli('inspect')).pages.map((page) => page.pageRevision);
+  await application.evaluate(({ Menu }) => {
+    const item = Menu.getApplicationMenu()
+      .items.flatMap((menu) => menu.submenu?.items ?? [])
+      .find((item) => item.accelerator === 'CmdOrCtrl+N');
+    item.click();
+  });
+  const modal = await view('/new-project.html');
+  try {
+    const name = modal.locator('#project-name');
+    await name.fill('Modal baseline');
+    await name.press('End');
+    await name.press('x');
+    assert.equal(await name.inputValue(), 'Modal baselinex');
+    await application.evaluate(({ Menu }) => {
+      const item = Menu.getApplicationMenu()
+        .items.flatMap((menu) => menu.submenu?.items ?? [])
+        .find((item) => item.accelerator === 'CmdOrCtrl+Z');
+      item.click();
+    });
+    await until(
+      async () => (await name.inputValue()) === 'Modal baseline',
+      'Undo did not reach the focused modal input.',
+    );
+    await application.evaluate(({ Menu }) => {
+      const item = Menu.getApplicationMenu()
+        .items.flatMap((menu) => menu.submenu?.items ?? [])
+        .find((item) => item.accelerator === 'CmdOrCtrl+A');
+      item.click();
+    });
+    assert.equal(
+      await name.evaluate((input) => input.selectionEnd - input.selectionStart),
+      'Modal baseline'.length,
+    );
+    assert.deepEqual(
+      (await cli('inspect')).pages.map((page) => page.pageRevision),
+      before,
+    );
+    await screenshot('modal-native-edit-target', modal);
+  } finally {
+    await clickAndClose(modal, '#cancel');
+  }
+}
+
+async function verifyCloseVeto(other) {
+  await activate(editor);
+  await showNotes(editor);
+  const initial = await notesEditor(editor).inputValue();
+  await activate(other);
+  await other.evaluate(() => {
+    window.__closeProbe = {};
+    window.__closeProbe.unsubscribe = window.huandengDesktop.onBeforeLeave(async () => {
+      window.__closeProbe.entered = true;
+      await new Promise((resolve) => {
+        window.__closeProbe.release = resolve;
+      });
+      throw new Error('Injected acceptance veto');
+    });
+  });
+  await application.evaluate(({ dialog, BrowserWindow }) => {
+    global.__closeProbeDialog = dialog.showMessageBox;
+    dialog.showMessageBox = async () => ({ response: 0 });
+    BrowserWindow.getAllWindows()
+      .find((view) => view.webContents.getURL().endsWith('/workspace-shell.html'))
+      .close();
+  });
+  try {
+    await until(
+      () => other.evaluate(() => window.__closeProbe.entered),
+      'The delayed close handler was not reached.',
+    );
+    assert.equal(await editor.evaluate(() => document.documentElement.inert), true);
+    assert.equal(await other.evaluate(() => document.documentElement.inert), true);
+    await editor.keyboard.type('must not enter the acknowledged project');
+    assert.equal(await notesEditor(editor).inputValue(), initial);
+    const state = await shell.evaluate(() => window.huandengDesktop.getWorkspace());
+    assert.equal(
+      await shell.evaluate(async (id) => {
+        try {
+          await window.huandengDesktop.activateProject(id);
+          return false;
+        } catch {
+          return true;
+        }
+      }, state.projects[0].id),
+      true,
+    );
+    await other.evaluate(() => window.__closeProbe.release());
+    await until(
+      () => editor.evaluate(() => !document.documentElement.inert),
+      'A close veto did not resume every project.',
+    );
+    assert.equal(await other.evaluate(() => document.documentElement.inert), false);
+    await activate(editor);
+    await screenshot('close-veto-resumed', editor);
+  } finally {
+    await other
+      .evaluate(() => {
+        window.__closeProbe.release?.();
+        window.__closeProbe.unsubscribe();
+        delete window.__closeProbe;
+      })
+      .catch(() => {});
+    await application.evaluate(({ dialog }) => {
+      dialog.showMessageBox = global.__closeProbeDialog;
+      delete global.__closeProbeDialog;
+    });
+  }
+}
+
 async function verifyProjectCheckpoints() {
   const button = editor.getByRole('button', { name: 'Save Project checkpoint', exact: true });
   const result = editor.locator('[data-hd-checkpoint-result]');
@@ -368,6 +498,25 @@ async function verifyProjectCheckpoints() {
     }, draft);
     await expectResult('Checkpoint: 2 saved, 1 unchanged');
     assert.deepEqual(requests, ['save draft', 'record checkpoints']);
+    const inspectorLayout = await editor
+      .locator('[data-hd-inspector] > [role="tablist"]')
+      .evaluate((list) => {
+        const bounds = list.getBoundingClientRect();
+        return {
+          overflow: list.scrollWidth > list.clientWidth + 1,
+          tabs: Array.from(list.querySelectorAll('[role="tab"]')).map((tab) => {
+            const rect = tab.getBoundingClientRect();
+            return (
+              rect.left >= bounds.left - 1 &&
+              rect.right <= bounds.right + 1 &&
+              rect.top >= bounds.top - 1 &&
+              rect.bottom <= bounds.bottom + 1
+            );
+          }),
+        };
+      });
+    assert.equal(inspectorLayout.overflow, false);
+    assert.deepEqual(inspectorLayout.tabs, [true, true, true, true, true]);
     await screenshot('checkpoint-real-draft-minimum');
   } finally {
     editor.off('request', observe);
@@ -402,6 +551,162 @@ async function verifyProjectCheckpoints() {
   await openPageTools(editor, 'edit');
   await selectInspector(editor, 'properties');
   await setViewport(1520, 960);
+}
+
+async function verifyPaintDraftRetention() {
+  const original = await cli('inspect');
+  const added = await apply([{ op: 'page.add', page: { elements: [], notes: '' } }]);
+  const pageId = added.createdPages[0].pageId;
+  const projectResult = await cli('story-project');
+  const current = projectResult.project ?? projectResult;
+  const baseProject = {
+    schemaVersion: 1,
+    mainStory: current.mainStory,
+    sections: current.sections,
+    presentations: current.presentations,
+  };
+  const presentationId = 'private-paint-retention';
+  await apply([
+    {
+      op: 'project.replace',
+      project: {
+        ...baseProject,
+        presentations: [
+          ...baseProject.presentations,
+          {
+            id: presentationId,
+            title: 'Private Paint retention',
+            story: { purpose: '', audience: '', takeaway: '' },
+            items: [{ id: 'private-paint-occurrence', kind: 'page', pageId }],
+          },
+        ],
+      },
+    },
+  ]);
+  await setViewport(1520, 960);
+  await application.evaluate(({ webContents }, directory) => {
+    global.__paintDownloads = [];
+    const sessions = new Set(webContents.getAllWebContents().map((contents) => contents.session));
+    for (const session of sessions) {
+      session.setDownloadPath(directory);
+      session.on('will-download', (_event, item) => {
+        const record = {
+          name: item.getFilename(),
+          path: directory + '/native-paint-' + (global.__paintDownloads.length + 1) + '.psd',
+          state: 'started',
+        };
+        global.__paintDownloads.push(record);
+        item.setSavePath(record.path);
+        item.once('done', (_done, state) => {
+          record.state = state;
+        });
+      });
+    }
+  }, evidence);
+  const picker = editor.locator('.hd-collection-select');
+  const paint = editor.locator('[data-hd-inline-paint]');
+  const beginPainting = async () => {
+    await editor.locator('[data-hd-start-paint]').click();
+    const iframe = await paint.locator('iframe').elementHandle();
+    const frame = await iframe.contentFrame();
+    if (!frame) throw new Error('The native Paint frame did not open.');
+    await frame.locator('canvas.hd-paint-slide-surface').first().waitFor({ timeout: 20000 });
+    const canvases = await frame.locator('canvas.hd-paint-slide-surface').evaluateAll((items) =>
+      items.map((item) => {
+        const bounds = item.getBoundingClientRect();
+        return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+      }),
+    );
+    const surface = canvases.find((item) => item.width >= 450 && item.height >= 250);
+    const bounds = await paint.locator('iframe').boundingBox();
+    if (!surface || !bounds) throw new Error('The native painting surface is not visible.');
+    const point = (x, y) => [
+      bounds.x + surface.x + x * surface.width,
+      bounds.y + surface.y + y * surface.height,
+    ];
+    await editor.mouse.move(...point(0.35, 0.45));
+    await editor.mouse.down();
+    await editor.mouse.move(...point(0.48, 0.6), { steps: 8 });
+    await editor.mouse.move(...point(0.61, 0.48), { steps: 8 });
+    await editor.mouse.up();
+    await until(
+      async () => (await paint.getByRole('status').innerText()) === 'Unsaved painting changes',
+      'The native brush stroke did not create a private draft.',
+    );
+    const token = randomUUID();
+    await frame.evaluate((value) => {
+      window.__paintRetentionProbe = value;
+    }, token);
+    return { frame, token };
+  };
+  const retainAndDownload = async ({ frame, token }, reason) => {
+    assert.equal(frame.isDetached(), false, 'An external change unmounted the private painting.');
+    assert.equal(await frame.evaluate(() => window.__paintRetentionProbe), token);
+    assert.equal(await paint.getByRole('status').innerText(), 'Unsaved painting changes');
+    const index = await application.evaluate(() => global.__paintDownloads.length);
+    await paint.getByRole('button', { name: 'Download PSD draft', exact: true }).click();
+    const download = await until(
+      () =>
+        application.evaluate((_electron, index) => {
+          const record = global.__paintDownloads[index];
+          if (!record || record.state === 'started') return null;
+          return record;
+        }, index),
+      'Electron did not complete the current Paint PSD download.',
+      20000,
+    ).catch(async (error) => {
+      report.paintDownloads = await application.evaluate(() => global.__paintDownloads);
+      throw error;
+    });
+    assert.equal(download.state, 'completed');
+    assert.equal(download.name, 'HUANDENG-painting-draft.psd');
+    const draftPath = path.join(evidence, 'paint-private-after-' + reason + '.psd');
+    await fs.copyFile(download.path, draftPath);
+    const bytes = await fs.readFile(draftPath);
+    assert.ok(bytes.length > 48);
+    assert.equal(bytes.subarray(0, 4).toString(), '8BPS');
+    assert.ok(bytes.readUInt32BE(18) > 0 && bytes.readUInt32BE(14) > 0);
+    report.paintDrafts ??= [];
+    report.paintDrafts.push({
+      reason,
+      file: path.basename(draftPath),
+      bytes: bytes.length,
+      width: bytes.readUInt32BE(18),
+      height: bytes.readUInt32BE(14),
+    });
+    assert.equal(frame.isDetached(), false);
+    assert.equal(await paint.getByRole('status').innerText(), 'Unsaved painting changes');
+    await screenshot('paint-private-after-' + reason);
+    await paint.getByRole('button', { name: 'Edit objects', exact: true }).click();
+    await paint.getByRole('button', { name: 'Discard and return', exact: true }).click();
+    await until(() => frame.isDetached(), 'Explicit discard did not close the Paint workspace.');
+  };
+
+  await until(
+    async () => (await picker.locator('option[value="' + presentationId + '"]').count()) === 1,
+    'The disposable Presentation did not arrive.',
+  );
+  await picker.selectOption(presentationId);
+  const presentationDraft = await beginPainting();
+  assert.equal((await apply([{ op: 'project.replace', project: baseProject }])).ok, true);
+  await until(
+    async () => (await picker.locator('option[value="' + presentationId + '"]').count()) === 0,
+    'The removed Presentation did not disappear from the current project.',
+  );
+  await retainAndDownload(presentationDraft, 'presentation-removal');
+
+  await picker.selectOption('');
+  await selectThumbnail(editor, pageId);
+  const pageDraft = await beginPainting();
+  assert.equal((await apply([{ op: 'page.remove', pageId }])).ok, true);
+  await until(
+    async () => (await editor.locator('[data-hd-thumbnail="' + pageId + '"]').count()) === 0,
+    'The removed Slide did not disappear from navigation.',
+  );
+  await retainAndDownload(pageDraft, 'page-removal');
+  await picker.selectOption('');
+  await selectThumbnail(editor, original.pages[0].pageId);
+  await editor.locator('[data-hd-editor-canvas]').waitFor({ state: 'visible' });
 }
 
 async function verifyClassicOptics() {
@@ -538,7 +843,7 @@ async function verifyOccurrenceNotes() {
   );
   const version = await cli('record-version', slide.pageId, versionInput);
   const story = { purpose: '', audience: '', takeaway: '' };
-  const project = await cli('project');
+  const project = await cli('story-project');
   const projectModel = project.project ?? project;
   const id = 'occurrence-notes-check';
   const receipt = await apply([
@@ -650,7 +955,7 @@ async function verifyOccurrenceNotes() {
     async () => !(await link.isDisabled()),
     'The repeated Slide from the live Section did not open.',
   );
-  const beforeSection = await cli('project');
+  const beforeSection = await cli('story-project');
   await setViewport(1040, 680);
   await link.click();
   const sectionEntry = organize.locator('[data-hd-presentation-item="notes-in-section"]');
@@ -670,7 +975,7 @@ async function verifyOccurrenceNotes() {
     await organize.getByRole('button', { name: 'Save project', exact: true }).isDisabled(),
     true,
   );
-  assert.deepEqual(await cli('project'), beforeSection);
+  assert.deepEqual(await cli('story-project'), beforeSection);
   assert.deepEqual(await fs.readFile(source), originalBytes);
   const labelFits = await expand.evaluate((button) => {
     const field = button.closest('fieldset').getBoundingClientRect();
@@ -733,6 +1038,10 @@ try {
     },
   );
   await check(
+    'Native modal Undo and Select All target its input without changing the background project.',
+    verifyModalEditing,
+  );
+  await check(
     'Returning Home uses only isolated Recents and switches to continue guidance.',
     verifyReturningHome,
   );
@@ -751,6 +1060,10 @@ try {
   await check(
     'The Notes page opens exactly the selected Presentation occurrence without changing neighboring or pinned notes.',
     verifyOccurrenceNotes,
+  );
+  await check(
+    'Private Paint drafts remain exportable after external Presentation or Main Slide removal.',
+    verifyPaintDraftRetention,
   );
   let blank;
   await check(
@@ -782,6 +1095,10 @@ try {
       await activate(editor);
       await notesEditor(editor).waitFor({ state: 'hidden' });
     },
+  );
+  await check(
+    'Whole-window close freezes acknowledged projects and a late veto restores all editors.',
+    () => verifyCloseVeto(blank.page),
   );
   await check(
     'A real overlapping external write pauses saving, shows both versions and preserves unrelated remote fields.',
@@ -936,4 +1253,6 @@ try {
       failure: report.failure,
     })}\n`,
   );
+  // Electron can leave its automation transport pending after a forced failed-run teardown.
+  if (report.failure) process.exit(1);
 }

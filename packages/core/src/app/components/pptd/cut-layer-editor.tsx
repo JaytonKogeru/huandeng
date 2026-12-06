@@ -15,6 +15,7 @@ import { useHuandengLocale } from '@/lib/huandeng-locale';
 import {
   type CutEditScope,
   type CutLayerEdit,
+  type CutSpanTarget,
   clearCutLayerOverride,
   cutBoundKeys,
   patchCutLayer,
@@ -88,6 +89,8 @@ export function CutLayerEditor({
   occurrence,
   mode,
   edit,
+  spanTarget,
+  onSpanTarget,
   busy,
   readonly,
   changeMode,
@@ -104,6 +107,8 @@ export function CutLayerEditor({
   occurrence: string;
   mode: CutEditScope;
   edit: CutLayerEdit;
+  spanTarget?: CutSpanTarget;
+  onSpanTarget: (target: CutSpanTarget) => void;
   busy: boolean;
   readonly: boolean;
   changeMode: (mode: CutEditScope) => void;
@@ -116,7 +121,7 @@ export function CutLayerEditor({
   const { t } = useHuandengLocale();
   const { span, effective, canReset, positionOverride } = edit;
   const patch = (change: CutStyle) =>
-    onSave(patchCutLayer(group, layer.id, mode, occurrence, positions, change));
+    onSave(patchCutLayer(group, layer.id, mode, occurrence, positions, change, spanTarget));
   const kindLabel = (item: CutLayer) =>
     t(
       item.binding === 'progress'
@@ -158,13 +163,21 @@ export function CutLayerEditor({
   const updateSpan = (key: 'from' | 'to', value: string) => {
     const initial =
       group.scope.kind === 'range' ? group.scope : { from: occurrence, to: occurrence };
-    const adjusted = { id: crypto.randomUUID(), ...initial, layers: {}, ...span, [key]: value };
-    onSave({
-      ...group,
-      spans: span
-        ? (group.spans ?? []).map((entry) => (entry === span ? adjusted : entry))
-        : [...(group.spans ?? []), adjusted],
-    });
+    const selectedSpan = group.spans?.find((entry) => entry.id === spanTarget?.id) ?? span;
+    const target: CutSpanTarget = {
+      id: spanTarget?.id ?? selectedSpan?.id ?? crypto.randomUUID(),
+      from: spanTarget?.from ?? selectedSpan?.from ?? initial.from,
+      to: spanTarget?.to ?? selectedSpan?.to ?? initial.to,
+      [key]: value,
+    };
+    onSpanTarget(target);
+    if (selectedSpan)
+      void onSave({
+        ...group,
+        spans: (group.spans ?? [])
+          .filter((entry) => Object.keys(entry.layers).length > 0)
+          .map((entry) => (entry.id === selectedSpan.id ? { ...entry, ...target } : entry)),
+      });
   };
   const shift = (delta: number) => {
     const index = group.layers.indexOf(layer);
@@ -300,7 +313,9 @@ export function CutLayerEditor({
                 <CutOccurrenceSelect
                   name={t('Adjustment first page')}
                   value={
-                    span?.from ?? (group.scope.kind === 'range' ? group.scope.from : occurrence)
+                    spanTarget?.from ??
+                    span?.from ??
+                    (group.scope.kind === 'range' ? group.scope.from : occurrence)
                   }
                   pages={pages}
                   onChange={(value) => updateSpan('from', value)}
@@ -311,7 +326,11 @@ export function CutLayerEditor({
                 {t('Adjustment last page')}
                 <CutOccurrenceSelect
                   name={t('Adjustment last page')}
-                  value={span?.to ?? (group.scope.kind === 'range' ? group.scope.to : occurrence)}
+                  value={
+                    spanTarget?.to ??
+                    span?.to ??
+                    (group.scope.kind === 'range' ? group.scope.to : occurrence)
+                  }
                   pages={pages}
                   onChange={(value) => updateSpan('to', value)}
                   className={input}

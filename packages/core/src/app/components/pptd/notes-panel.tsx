@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef } from 'react';
 import { useHuandengLocale } from '@/lib/huandeng-locale';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
@@ -20,6 +21,16 @@ export function NotesEditor({
   onEditOccurrence,
 }: NotesEditorProps) {
   const { t } = useHuandengLocale();
+  const compositionOwner = useRef<((value: boolean) => void) | null>(null);
+  const finishComposition = useCallback(() => {
+    const owner = compositionOwner.current;
+    compositionOwner.current = null;
+    owner?.(false);
+  }, []);
+  useEffect(() => finishComposition, [finishComposition]);
+  useEffect(() => {
+    if (disabled || presentation) finishComposition();
+  }, [disabled, presentation, finishComposition]);
   return (
     <>
       {presentation && (
@@ -38,8 +49,13 @@ export function NotesEditor({
         value={value}
         readOnly={disabled || presentation}
         onChange={(event) => onChange(event.target.value)}
-        onCompositionStart={() => onComposition(true)}
-        onCompositionEnd={() => onComposition(false)}
+        onCompositionStart={() => {
+          if (compositionOwner.current || disabled || presentation) return;
+          compositionOwner.current = onComposition;
+          onComposition(true);
+        }}
+        onCompositionEnd={finishComposition}
+        onBlur={finishComposition}
       />
     </>
   );

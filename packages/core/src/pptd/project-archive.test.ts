@@ -123,6 +123,50 @@ async function service(f: Awaited<ReturnType<typeof fixture>>) {
 }
 
 describe('editable Project ZIP', () => {
+  it('preserves a legacy orphan sheet record without requiring its unreachable asset', async () => {
+    const f = await fixture();
+    const metadataFile = path.join(f.root, '.huandeng/project.json');
+    const metadata = JSON.parse(await fs.readFile(metadataFile, 'utf8'));
+    metadata.project = {
+      schemaVersion: 1,
+      mainStory: { purpose: '', audience: '', takeaway: '' },
+      sections: [],
+      presentations: [],
+    };
+    metadata.cutSheets = [
+      {
+        schemaVersion: 1,
+        sequenceId: 'deleted-presentation',
+        groups: [
+          {
+            id: 'retained',
+            title: 'Retained history',
+            scope: { kind: 'all' },
+            layers: [
+              {
+                id: 'missing-image',
+                element: {
+                  elementId: 'missing-image',
+                  elementType: 'image',
+                  bounds: [0.1, 0.1, 0.5, 0.5],
+                  src: 'media/missing-legacy.png',
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    await fs.writeFile(metadataFile, JSON.stringify(metadata));
+    const frozen = await capture(f);
+    const zip = path.join(f.directory, 'retained-orphan.zip');
+    await writeProjectZip(frozen, zip, new AbortController().signal);
+    const entries = unzipSync(await fs.readFile(zip));
+    const preserved = JSON.parse(Buffer.from(entries['.huandeng/project.json']).toString('utf8'));
+    expect(preserved.cutSheets).toEqual(metadata.cutSheets);
+    expect(entries['media/missing-legacy.png']).toBeUndefined();
+  });
+
   it('extracts and reopens original sources, Unicode assets, hidden pages, Story and a named-version Presentation', async () => {
     const f = await fixture(false, true);
     const first = f.store.getSnapshot().pages[0];

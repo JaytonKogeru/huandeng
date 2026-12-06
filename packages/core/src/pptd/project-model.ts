@@ -316,7 +316,20 @@ export function applyProjectOperation(
         item.section.pageIds = item.pageIds;
     }
   }
-  return { ...metadata, project };
+  const next = { ...metadata, project };
+  const remaining = new Set(project.presentations.map((presentation) => presentation.id));
+  const removed = new Set(
+    previous.presentations
+      .filter((presentation) => !remaining.has(presentation.id))
+      .map((presentation) => presentation.id),
+  );
+  if (metadata.cutSheets && removed.size) {
+    next.cutSheets = metadata.cutSheets.filter(
+      (sheet) => sheet.sequenceId === null || !removed.has(sheet.sequenceId),
+    );
+    if (!next.cutSheets.length) delete next.cutSheets;
+  }
+  return next;
 }
 
 export function resolveProjectSections(

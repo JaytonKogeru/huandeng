@@ -9,10 +9,12 @@ import {
   useState,
 } from 'react';
 import { useHuandengLocale } from '@/lib/huandeng-locale';
+import { capturePointerGesture } from '@/lib/pointer-gesture';
 import type { PptdBackend } from '@/lib/pptd-backend';
 import { type CutDraft, CutOverlap, createCutDraft } from '@/lib/pptd-cut-draft';
 import {
   type CutEditScope,
+  type CutSpanTarget,
   cutAssetLayer,
   cutLayerEdit,
   cutPreset,
@@ -63,7 +65,9 @@ export function CutDesk({
   backend,
   readonly: documentReadonly,
   externalBusy,
+  refreshing = false,
   navigateRef,
+  saveRef,
   onSelect,
   onSave,
   undoOperationId,
@@ -81,7 +85,9 @@ export function CutDesk({
   backend: PptdBackend;
   readonly: boolean;
   externalBusy: boolean;
+  refreshing?: boolean;
   navigateRef: RefObject<((key: string) => void) | null>;
+  saveRef?: RefObject<(() => Promise<boolean>) | null>;
   onSelect: (entry: PageSnapshot) => void;
   onSave: (draft: CutDraft) => Promise<TransactionResult>;
   undoOperationId?: string;
@@ -96,11 +102,12 @@ export function CutDesk({
   const buttons = useRef(new Map<string, HTMLElement>());
   const upload = useRef<HTMLInputElement>(null);
   const saving = useRef(false);
+  const pendingSave = useRef<Promise<TransactionResult | undefined> | undefined>(undefined);
   const importingFile = useRef(false);
   const pendingSelection = useRef<CutSelection>(undefined);
   const [busy, setBusy] = useState(false);
   const readonly = documentReadonly || (!!draft && !busy);
-  const selectionBusy = busy || externalBusy;
+  const selectionBusy = busy || externalBusy || refreshing;
   const [error, setError] = useState<string | null>(null);
   const [overlap, setOverlap] = useState<CutOverlap>();
   const [removed, setRemoved] = useState<{ trackId: string; title: string; operationId: string }>();
@@ -108,6 +115,7 @@ export function CutDesk({
   const [groupId, setGroupId] = useState<string>();
   const [layerId, setLayerId] = useState<string>();
   const [editing, setEditing] = useState<CutEditScope>('shared');
+  const [spanDraft, setSpanDraft] = useState<{ key: string; target: CutSpanTarget }>();
   const [action, setAction] = useState<Action | null>(null);
   const [picker, setPicker] = useState<'options' | 'library'>('options');
   const [move, setMove] = useState<{ occurrence: string; id: string; x: number; y: number }>();
@@ -115,6 +123,8 @@ export function CutDesk({
   const active = selected ?? (pages[0] && cutRouteKey(pages[0]));
   const routeKeys = useMemo(() => pages.map(cutRouteKey), [pages]);
   const occurrence = page ? cutOccurrenceId(page) : pages[0] ? cutOccurrenceId(pages[0]) : '';
+  const spanKey = JSON.stringify([occurrence, groupId, layerId]);
+  const spanTarget = spanDraft?.key === spanKey ? spanDraft.target : undefined;
   const uploadScope = JSON.stringify([
     source.deckId,
     source.presentationId,
@@ -125,8 +135,8 @@ export function CutDesk({
   ]);
   const currentUploadScope = useRef(uploadScope);
   currentUploadScope.current = uploadScope;
-  const uploadBlocked = useRef(readonly || externalBusy);
-  uploadBlocked.current = readonly || externalBusy;
+  const uploadBlocked = useRef(readonly || externalBusy || refreshing);
+  uploadBlocked.current = readonly || externalBusy || refreshing;
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -220,7 +230,17 @@ export function CutDesk({
     if (removableUndo && document.activeElement === document.body) undoButton.current?.focus();
   }, [removableUndo]);
 
-  async function submit(change: CutDraft) {
+  function submit(change: CutDraft): Promise<TransactionResult | undefined> {
+    if (saving.current) return Promise.resolve(undefined);
+    const promise = performSubmit(change);
+    pendingSave.current = promise;
+    void promise.finally(() => {
+      if (pendingSave.current === promise) pendingSave.current = undefined;
+    });
+    return promise;
+  }
+
+  async function performSubmit(change: CutDraft) {
     if (saving.current) return undefined;
     saving.current = true;
     setBusy(true);
@@ -242,7 +262,8 @@ export function CutDesk({
   }
 
   async function save(groups: CutGroup[]) {
-    if (readonly || saving.current || importingFile.current) return undefined;
+    if (readonly || externalBusy || refreshing || saving.current || importingFile.current)
+      return undefined;
     const change = createCutDraft(source, {
       schemaVersion: 1,
       sequenceId: source.presentationId ?? null,
@@ -366,6 +387,15 @@ export function CutDesk({
     const params = new URLSearchParams(window.location.search);
     navigate(key, params.get('occurrence') ?? params.get('page') ?? active);
   });
+  useImperativeHandle(saveRef, () => async () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest('[data-hd-cut-inspector]')) active.blur();
+    await Promise.resolve();
+    if (pendingSave.current) return !!(await pendingSave.current);
+    if (externalBusy || refreshing) return false;
+    if (!draft) return true;
+    return canRetryDraft ? !!(await submit(draft)) : false;
+  });
   const open = (action: Action, mode: typeof picker = 'options') => {
     setError(null);
     setPicker(mode);
@@ -374,9 +404,15 @@ export function CutDesk({
   const saveLayer = async (next: CutLayer, name: string, action: Action) => {
     const target = groups.find((item) => item.id === action.groupId);
     if (action.kind === 'replace' && target) {
-      const patched = patchCutLayer(target, action.layerId, editing, occurrence, positions, {
-        properties: { src: next.element.src, sourceName: next.element.sourceName },
-      });
+      const patched = patchCutLayer(
+        target,
+        action.layerId,
+        editing,
+        occurrence,
+        positions,
+        { properties: { src: next.element.src, sourceName: next.element.sourceName } },
+        spanTarget,
+      );
       if (await save(groups.map((item) => (item === target ? patched : item)))) setAction(null);
       return;
     }
@@ -400,7 +436,7 @@ export function CutDesk({
     }
   };
   const addFile = async (file: File, action: Action) => {
-    if (readonly || externalBusy || saving.current || importingFile.current) return;
+    if (readonly || externalBusy || refreshing || saving.current || importingFile.current) return;
     importingFile.current = true;
     setError(null);
     setBusy(true);
@@ -507,23 +543,32 @@ export function CutDesk({
                 size={size}
                 theme={theme}
               />
-              {group && layer && editingBounds && handleId && (!documentReadonly || !!draft) && (
+              {group && layer && editingBounds && handleId && (
                 <CutLayerMove
                   key={`${occurrence}:${group.id}:${layer.id}:${editing}`}
                   bounds={editingBounds}
                   shadow={shadow}
                   size={size}
                   moved={moved}
-                  busy={busy || readonly}
+                  busy={selectionBusy || readonly}
+                  readonly={readonly}
                   saving={saving}
                   onMove={(x, y) => setMove({ occurrence, id: handleId, x, y })}
                   onCommit={async (position) => {
                     try {
                       return position
                         ? await updateTrack(
-                            patchCutLayer(group, layer.id, editing, occurrence, positions, {
-                              bounds: position,
-                            }),
+                            patchCutLayer(
+                              group,
+                              layer.id,
+                              editing,
+                              occurrence,
+                              positions,
+                              {
+                                bounds: position,
+                              },
+                              spanTarget,
+                            ),
                           )
                         : true;
                     } finally {
@@ -548,7 +593,9 @@ export function CutDesk({
             occurrence={occurrence}
             mode={editing}
             edit={edit}
-            busy={busy}
+            spanTarget={spanTarget}
+            onSpanTarget={(target) => setSpanDraft({ key: spanKey, target })}
+            busy={selectionBusy}
             readonly={readonly}
             changeMode={setEditing}
             selectLayer={setLayerId}
@@ -736,7 +783,7 @@ export function CutDesk({
   );
 }
 
-function TrackRecovery({
+export function TrackRecovery({
   draft,
   reason,
   canRetry,
@@ -881,6 +928,7 @@ function CutLayerMove({
   size,
   moved,
   busy,
+  readonly,
   saving,
   onMove,
   onCommit,
@@ -890,22 +938,17 @@ function CutLayerMove({
   size: DeckSnapshot['size'];
   moved?: { x: number; y: number };
   busy: boolean;
+  readonly: boolean;
   saving: RefObject<boolean>;
   onMove: (x: number, y: number) => void;
   onCommit: (position?: { x?: number; y?: number }) => Promise<boolean>;
 }) {
   const { t } = useHuandengLocale();
-  const gesture = useRef<
-    | {
-        id: number;
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-        last?: { x: number; y: number };
-      }
-    | undefined
-  >(undefined);
+  const cancel = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => cancel.current?.(), []);
+  useEffect(() => {
+    if (busy) cancel.current?.();
+  }, [busy]);
   const x = bounds[0] / size[0],
     y = bounds[1] / size[1];
   const keyMove = useCutSteps<{ axis: 'x' | 'y'; step: number }>(busy, saving, (steps) => {
@@ -924,6 +967,7 @@ function CutLayerMove({
       data-hd-cut-move
       data-hd-cut-shadow={shadow ? '' : undefined}
       aria-busy={busy}
+      aria-disabled={readonly}
       aria-label={shadow ? t('Move {position}', { position: shadow }) : t('Move selected layer')}
       title={shadow}
       className={
@@ -940,45 +984,44 @@ function CutLayerMove({
         if (busy || event.button !== 0) return;
         const rect = event.currentTarget.closest('[data-osd-canvas]')?.getBoundingClientRect();
         if (!rect?.width || !rect.height) return;
-        gesture.current = {
-          id: event.pointerId,
-          x: event.clientX,
-          y: event.clientY,
-          width: rect.width,
-          height: rect.height,
-        };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={(event) => {
-        const state = gesture.current;
-        if (!state || state.id !== event.pointerId) return;
-        const next = {
-          x: cutCoordinate(x + (event.clientX - state.x) / state.width),
-          y: cutCoordinate(y + (event.clientY - state.y) / state.height),
-        };
-        state.last = next;
-        onMove(next.x, next.y);
-      }}
-      onPointerUp={(event) => {
-        const state = gesture.current;
-        if (!state || state.id !== event.pointerId) return;
-        gesture.current = undefined;
-        const last = state.last;
-        void onCommit(
-          last && (last.x !== cutCoordinate(x) || last.y !== cutCoordinate(y))
-            ? {
-                ...(last.x !== cutCoordinate(x) ? { x: last.x } : {}),
-                ...(last.y !== cutCoordinate(y) ? { y: last.y } : {}),
-              }
-            : undefined,
-        );
-      }}
-      onPointerCancel={() => {
-        gesture.current = undefined;
-        void onCommit();
+        cancel.current?.();
+        const startX = event.clientX;
+        const startY = event.clientY;
+        let last: { x: number; y: number } | undefined;
+        cancel.current = capturePointerGesture({
+          target: event.currentTarget,
+          pointerId: event.pointerId,
+          onMove: (event) => {
+            const next = {
+              x: cutCoordinate(x + (event.clientX - startX) / rect.width),
+              y: cutCoordinate(y + (event.clientY - startY) / rect.height),
+            };
+            if (next.x === (last?.x ?? x) && next.y === (last?.y ?? y)) return;
+            last = next;
+            onMove(next.x, next.y);
+          },
+          onFinish: (cancelled) => {
+            cancel.current = undefined;
+            void onCommit(
+              !cancelled && last && (last.x !== cutCoordinate(x) || last.y !== cutCoordinate(y))
+                ? {
+                    ...(last.x !== cutCoordinate(x) ? { x: last.x } : {}),
+                    ...(last.y !== cutCoordinate(y) ? { y: last.y } : {}),
+                  }
+                : undefined,
+            );
+          },
+        });
       }}
       onKeyDown={(event) => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+        if (
+          readonly ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.nativeEvent.isComposing
+        )
+          return;
         const key = event.key;
         if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return;
         const step = event.shiftKey ? 0.025 : 0.005;

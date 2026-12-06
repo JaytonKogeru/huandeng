@@ -84,6 +84,7 @@ export interface HuandengDesktop {
     entryPath: string | null;
     readOnly: boolean;
     serviceUrl: string | null;
+    capabilities?: string[];
   }>;
   onContextChanged(callback: () => void): () => void;
   onBeforeLeave(callback: () => Promise<void> | Promise<DesktopLeaveData>): () => void;

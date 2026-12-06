@@ -30,6 +30,7 @@ export interface SessionDiscovery {
   pid: number;
   epoch: string;
   protocol: 2;
+  capabilities?: string[];
   agentToken: string;
   launcherToken: string;
 }
@@ -92,6 +93,7 @@ export function readSessionDiscovery(options: SessionQuery): Promise<SessionDisc
 }
 
 export class HuandengClient {
+  capabilities: string[] = [];
   constructor(
     readonly url: string,
     private token = '',
@@ -136,6 +138,9 @@ export class HuandengClient {
       DeckSnapshot & { sessionToken: string }
     >('/session', undefined, signal);
     this.token = sessionToken;
+    this.capabilities = Array.isArray(snapshot.capabilities)
+      ? snapshot.capabilities.filter((value): value is string => typeof value === 'string')
+      : [];
     if (this.epoch && this.epoch !== snapshot.epoch)
       throw new Error('The local writer restarted. Reconnect to the selected Project.');
     return snapshot;
@@ -164,6 +169,8 @@ async function authenticateSession(record: SessionDiscovery, entry?: string) {
     epoch: record.epoch,
     deckId: snapshot.deckId,
     writable: snapshot.writable,
+    title: snapshot.title,
+    capabilities: client.capabilities,
   };
 }
 
@@ -196,4 +203,32 @@ export async function bindMcpClient(options: SessionTarget) {
     current = next;
     return current.client;
   };
+}
+
+export async function discoverProjects() {
+  const files = await discoveryFiles({ includeReaders: true });
+  const projects = [];
+  for (let offset = 0; offset < files.length; offset += 8) {
+    const batch = await Promise.all(
+      files.slice(offset, offset + 8).map(async (file) => {
+        try {
+          const record = (await readDiscoveryRecord(file)) as SessionDiscovery;
+          if (
+            record.protocol !== 2 ||
+            typeof record.entry !== 'string' ||
+            typeof record.agentToken !== 'string' ||
+            !/^[A-Za-z0-9_-]{43}$/.test(record.agentToken)
+          )
+            return undefined;
+          loopbackOrigin(record.url);
+          const { client, ...project } = await authenticateSession(record);
+          return { ...project, url: client.url };
+        } catch {
+          return undefined;
+        }
+      }),
+    );
+    projects.push(...batch.filter((project) => project !== undefined));
+  }
+  return projects.sort((a, b) => a.entry.localeCompare(b.entry));
 }

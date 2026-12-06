@@ -4,6 +4,7 @@ import { composeCut } from '../../pptd/cut-sheet';
 import { deckFixture } from '../../pptd/fixtures.test-utils';
 import {
   cutAxisDestination,
+  cutColumnWindow,
   cutIntentAllowed,
   cutRouteKey,
   cutWarningText,
@@ -45,6 +46,13 @@ describe('Cut Desk automatic track titles', () => {
 });
 
 describe('Cut Desk navigation', () => {
+  it('bounds track columns at either end of a 2000-occurrence sequence', () => {
+    expect(cutColumnWindow(2000, 0, 900, 124, 144)).toEqual({ start: 0, end: 9 });
+    const end = cutColumnWindow(2000, 247244, 900, 124, 144);
+    expect(end.end).toBe(2000);
+    expect(end.end - end.start).toBeLessThan(12);
+    expect(cutColumnWindow(0, 0, 900, 124, 144)).toEqual({ start: 0, end: 0 });
+  });
   it('localizes missing anchors and unavailable assets without treating track names as message keys', () => {
     const zh: Parameters<typeof cutWarningText>[1] = (message, values) =>
       translateUi('zh-CN', message, values);
@@ -120,6 +128,7 @@ describe('Cut Desk navigation', () => {
     expect(cutIntentAllowed({ type: 'page-boundary', end: false })).toBe(true);
     expect(cutIntentAllowed({ type: 'remove-page' })).toBe(false);
     expect(cutIntentAllowed({ type: 'add-page' })).toBe(false);
+    expect(cutIntentAllowed({ type: 'save' })).toBe(true);
     expect(cutIntentAllowed({ type: 'undo' })).toBe(true);
     expect(cutIntentAllowed({ type: 'redo' })).toBe(true);
     expect(cutIntentAllowed({ type: 'nudge', dx: 1, dy: 0 })).toBe(false);
