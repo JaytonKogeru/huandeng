@@ -49,7 +49,7 @@ corepack pnpm --filter @huandeng/desktop start
 
 打开项目时先查找已经运行的兼容文档服务；如果存在就复用。如果由桌面宿主启动服务，则通过 IPC 请求正常关闭。应用退出不会终止独立 CLI 启动的外部服务。
 
-`HUANDENG_DESKTOP_DATA_DIR` 可用于隔离桌面偏好和单实例锁；`HUANDENG_RUNTIME_DIR` 用于隔离文档服务状态。自动验证使用独立临时目录，避免修改用户项目或最近项目。
+`HUANDENG_DESKTOP_DATA_DIR` 可用于隔离桌面偏好和单实例锁；`HUANDENG_RUNTIME_DIR` 用于隔离文档服务状态。指定独立目录时，最近项目只记在该目录的偏好文件，不登记到操作系统；自动验证同时使用合成项目。
 
 ## 实现依据
 

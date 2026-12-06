@@ -23,8 +23,9 @@ export function PresentLastSlideHint({ shownAt }: Props) {
   return (
     <div
       role="status"
+      data-hd-capsule="hint"
       className={cn(
-        'pointer-events-none absolute bottom-10 left-1/2 z-30 -translate-x-1/2 rounded-full bg-black/70 px-3.5 py-1.5 text-[12px] text-white/85 shadow-lg backdrop-blur-md motion-safe:transition-[opacity,translate]',
+        'hd-capsule pointer-events-none absolute bottom-10 left-1/2 z-30 -translate-x-1/2 bg-black/70 text-[12px] text-white/85 shadow-lg backdrop-blur-md motion-safe:transition-[opacity,translate]',
         animVisible
           ? 'opacity-100 motion-safe:duration-200'
           : 'translate-y-1 opacity-0 motion-safe:duration-200',

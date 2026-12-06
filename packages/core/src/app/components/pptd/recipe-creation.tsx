@@ -163,7 +163,6 @@ export function RecipeCreation({ snapshot, page, backend, onApply, disabled }: R
   );
   return (
     <div className="space-y-3">
-      <h3 className="text-sm font-medium">{t('Figure layouts')}</h3>
       <p className="text-xs leading-relaxed text-muted-foreground">
         {t('Choose a layout and original figures, inspect the complete slide, then add it.')}
       </p>

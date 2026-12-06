@@ -3,24 +3,129 @@ import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Browser, Page } from 'playwright';
 import { runtimeRoot } from './client.ts';
+import { composeCut } from './cut-sheet';
 import { buildPptdPdf, buildPptdPptx, createExportReport } from './export.ts';
 import { mimeType, openBrowser } from './export-environment.ts';
 import { imageDimensions } from './export-images.ts';
 import { ExportWorkspace } from './export-workspace.ts';
 import { hasPageTransition } from './page-transition.ts';
 import { visibleSnapshot } from './page-visibility.ts';
+import { hashBytes, hashPayload } from './persistence.ts';
 import {
   type ArchiveProgress,
   type ProjectArchiveCapture,
   projectArchiveReport,
   writeProjectZip,
 } from './project-archive.ts';
+import { isRasterPaintLayer } from './raster-paint-layer';
+import { type RenderScope, requireRenderScope } from './render-scope.ts';
 import type { SessionAuthority } from './session-authority.ts';
 import { type DeckSnapshot, PptdError } from './types.ts';
+import { videoPosterWarnings } from './video-element';
 import { createVideoEncoder, findVideoEncoder, type VideoCapabilities } from './video-encoder.ts';
 import { createVideoPlan, type VideoExportOptions, videoFrameTime } from './video-plan.ts';
 
 export { mimeType, readProjectAsset } from './export-environment.ts';
+
+type CutExportSelection = { includeCut?: boolean; includeHidden?: boolean };
+
+type ExportAppearance = {
+  pageId?: string;
+  occurrenceId?: string;
+  expectedVersionId?: string | null;
+};
+
+type StaticExportSelection = CutExportSelection &
+  ExportAppearance & {
+    format: 'pptx' | 'pdf' | 'png';
+    previewScope?: RenderScope;
+    companionNativeReference?: true;
+    writeToProject?: boolean;
+  };
+
+function assertOutputAppearance(snapshot: DeckSnapshot, options: ExportAppearance) {
+  if (options.expectedVersionId === undefined) return;
+  if (!options.occurrenceId || !snapshot.presentationId)
+    throw new PptdError(
+      'INVALID_REQUEST',
+      'Select an exact Presentation occurrence to check its version.',
+    );
+  const selected = snapshot.pages.find((page) => page.occurrenceId === options.occurrenceId);
+  if (
+    !selected ||
+    (options.pageId !== undefined && selected.pageId !== options.pageId) ||
+    (selected.versionId ?? null) !== options.expectedVersionId
+  )
+    throw new PptdError(
+      'REVISION_CONFLICT',
+      'The selected slide version changed. Reopen Export and try again.',
+    );
+}
+
+function selectCutForExport(snapshot: DeckSnapshot, options: CutExportSelection): DeckSnapshot {
+  return options.includeCut
+    ? composeCut(snapshot, undefined, {
+        includeHidden: options.includeHidden,
+        revision: hashPayload,
+      })
+    : snapshot;
+}
+
+export function prepareStaticExportSnapshot(
+  snapshot: DeckSnapshot,
+  options: StaticExportSelection,
+): { frozen: DeckSnapshot; previewScope?: RenderScope } {
+  if (options.previewScope && options.includeCut)
+    throw new PptdError('INVALID_REQUEST', 'Exact saved-page previews exclude Cut Desk layers.');
+  if (options.format === 'png') assertOutputAppearance(snapshot, options);
+  const selected = selectCutForExport(snapshot, options);
+  const frozen = structuredClone(
+    options.format === 'png' ? selected : visibleSnapshot(selected, options.includeHidden),
+  );
+  let previewScope: RenderScope | undefined;
+  if (
+    options.companionNativeReference &&
+    (!options.previewScope || options.writeToProject || options.format !== 'png')
+  )
+    throw new PptdError(
+      'INVALID_REQUEST',
+      'A native-only reference requires the exact saved slide scope.',
+    );
+  if (options.previewScope && options.format !== 'png')
+    throw new PptdError('INVALID_REQUEST', 'Saved slide render scope is for PNG previews.');
+  if (options.format === 'png') {
+    const scoped = options.previewScope
+      ? requireRenderScope(frozen, options.previewScope)
+      : undefined;
+    if (scoped)
+      previewScope = {
+        deckId: frozen.deckId,
+        pageId: scoped.pageId,
+        pageRevision: scoped.pageRevision,
+        renderRevision: scoped.renderRevision,
+      };
+    const requested =
+      scoped ??
+      frozen.pages.find(
+        (page) =>
+          (options.occurrenceId
+            ? page.occurrenceId === options.occurrenceId
+            : page.pageId === options.pageId) ||
+          (!options.occurrenceId &&
+            page.metadata.label?.toLowerCase() === options.pageId?.toLowerCase()) ||
+          (!options.occurrenceId &&
+            page.shortCode?.toLowerCase() === options.pageId?.toLowerCase()),
+      ) ??
+      (!options.pageId && !options.occurrenceId ? frozen.pages[0] : undefined);
+    if (!requested) throw new PptdError('TARGET_NOT_FOUND', 'Page to render was not found.');
+    if (options.companionNativeReference)
+      requested.data.elements = requested.data.elements.filter(
+        (element) => !isRasterPaintLayer(element),
+      );
+    frozen.pages = [requested];
+  }
+  return { frozen, previewScope };
+}
 
 export class ExportManager {
   private workspace: ExportWorkspace;
@@ -116,9 +221,12 @@ export class ExportManager {
 
   async startVideo(
     snapshot: DeckSnapshot,
-    options: VideoExportOptions & { serverUrl: string; writeToProject?: boolean },
+    options: VideoExportOptions &
+      CutExportSelection &
+      ExportAppearance & { serverUrl: string; writeToProject?: boolean },
   ) {
-    const frozen = structuredClone(snapshot);
+    assertOutputAppearance(snapshot, options);
+    const frozen = structuredClone(selectCutForExport(snapshot, options));
     const plan = createVideoPlan(frozen, options);
     frozen.pages = plan.segments.map((segment) => frozen.pages[segment.pageIndex]);
     for (const [index, segment] of plan.segments.entries()) segment.pageIndex = index;
@@ -195,12 +303,14 @@ export class ExportManager {
           format: 'mp4',
           codec: 'h264',
           audio: false,
+          ...(options.includeCut ? { cut: true } : {}),
           renderState: 'timeline',
           source: 'frozen-pptd',
           deckId: frozen.deckId,
           presentationId: frozen.presentationId,
           plan,
           diagnostics: [
+            ...videoPosterWarnings(frozen.pages),
             {
               severity: 'info',
               code: 'VIDEO_CUE_TIMING',
@@ -226,7 +336,7 @@ export class ExportManager {
         };
         await this.workspace.publish(
           job,
-          `${base}${suffix}.mp4`,
+          `${base}${suffix}${options.includeCut ? '-cut' : ''}.mp4`,
           options.writeToProject ?? snapshot.writable,
           report,
         );
@@ -243,35 +353,8 @@ export class ExportManager {
     return this.workspace.status(job.id);
   }
 
-  async create(
-    snapshot: DeckSnapshot,
-    options: {
-      format: 'pptx' | 'pdf' | 'png';
-      pageId?: string;
-      occurrenceId?: string;
-      includeHidden?: boolean;
-      writeToProject?: boolean;
-      serverUrl: string;
-    },
-  ) {
-    const frozen = structuredClone(
-      options.format === 'png' ? snapshot : visibleSnapshot(snapshot, options.includeHidden),
-    );
-    if (options.format === 'png') {
-      const requested =
-        frozen.pages.find(
-          (page) =>
-            (options.occurrenceId
-              ? page.occurrenceId === options.occurrenceId
-              : page.pageId === options.pageId) ||
-            (!options.occurrenceId &&
-              page.metadata.label?.toLowerCase() === options.pageId?.toLowerCase()) ||
-            (!options.occurrenceId &&
-              page.shortCode?.toLowerCase() === options.pageId?.toLowerCase()),
-        ) ?? (!options.pageId && !options.occurrenceId ? frozen.pages[0] : undefined);
-      if (!requested) throw new PptdError('TARGET_NOT_FOUND', 'Page to render was not found.');
-      frozen.pages = [requested];
-    }
+  async create(snapshot: DeckSnapshot, options: StaticExportSelection & { serverUrl: string }) {
+    const { frozen, previewScope } = prepareStaticExportSnapshot(snapshot, options);
     if (!frozen.pages.length)
       throw new PptdError(
         'INVALID_DOCUMENT',
@@ -530,7 +613,7 @@ export class ExportManager {
           },
         });
         outputBytes = exported.bytes;
-        job.report = exported.report;
+        job.report = options.includeCut ? { ...exported.report, cut: true } : exported.report;
       } else {
         const page = await ensurePage();
         if (options.format === 'pdf') {
@@ -547,7 +630,7 @@ export class ExportManager {
             }),
           });
           outputBytes = exported.bytes;
-          job.report = exported.report;
+          job.report = options.includeCut ? { ...exported.report, cut: true } : exported.report;
         } else {
           outputBytes = await page
             .locator('[data-hd-export-page]')
@@ -567,6 +650,7 @@ export class ExportManager {
           job.report = {
             ...createExportReport(frozen, 'png'),
             complete: unsupported.length === 0,
+            ...(options.includeCut ? { cut: true } : {}),
             unsupported,
             format: options.format,
             source: 'frozen-pptd',
@@ -592,20 +676,29 @@ export class ExportManager {
               .slice(0, 100) || 'Presentation'
           }-${frozen.presentationId.slice(0, 8)}`
         : path.basename(frozen.entry, path.extname(frozen.entry));
+      const cutSuffix = options.includeCut ? '-cut' : '';
       job.fileName =
         options.format === 'png'
-          ? `${frozen.pages[0].shortCode ?? frozen.pages[0].pageId}.png`
-          : `${base}.${options.format}`;
+          ? `${frozen.pages[0].shortCode ?? frozen.pages[0].pageId}${cutSuffix}.png`
+          : `${base}${cutSuffix}.${options.format}`;
       if (!outputBytes) throw new Error('Export did not produce a file.');
       job.outputFile = path.join(job.directory, `artifact.${options.format}`);
+      const previewReceipt = previewScope
+        ? {
+            ...previewScope,
+            pngRevision: hashBytes(outputBytes),
+            ...(options.companionNativeReference ? { renderMode: 'native-only' as const } : {}),
+          }
+        : undefined;
       await fs.writeFile(job.outputFile, outputBytes);
       outputBytes = undefined;
-      return await this.workspace.publish(
+      const result = await this.workspace.publish(
         job,
         job.fileName,
         (options.writeToProject ?? frozen.writable) && options.format !== 'png',
         job.report,
       );
+      return previewReceipt ? { ...result, previewReceipt } : result;
     } catch (error) {
       failure = error;
       throw error;

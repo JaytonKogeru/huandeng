@@ -92,7 +92,13 @@ export async function recognizeLocalFigure(name: unknown, base64: unknown) {
         );
       }
     }
-    if ((await fs.stat(scene)).size > 8 * 1024 * 1024)
+    const sceneInfo = await fs.stat(scene).catch(() => null);
+    if (!sceneInfo?.isFile())
+      throw new PptdError(
+        'INVALID_REQUEST',
+        'Offline recognition did not produce an editable figure. Check the local OCR setup or insert the original image.',
+      );
+    if (sceneInfo.size > 8 * 1024 * 1024)
       throw new PptdError(
         'INVALID_REQUEST',
         'This figure has too much detail to insert as editable objects.',

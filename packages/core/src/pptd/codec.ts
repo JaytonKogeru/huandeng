@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Document, Node, YAMLMap, YAMLSeq } from 'yaml';
 import { isAlias, isMap, isScalar, isSeq, parseDocument, stringify, visit } from 'yaml';
 import { type PptdElement, PptdError, type PptdManifest, type PptdPage } from './types';
+import { validateVideoElement } from './video-element';
 
 export interface SourceDocument<T> {
   source: string;
@@ -83,6 +84,7 @@ export function validateElement(element: unknown): asserts element is PptdElemen
   ) {
     throw new PptdError('INVALID_DOCUMENT', `Invalid rotation on ${element.elementId}.`);
   }
+  if (element.elementType === 'video') validateVideoElement(element as PptdElement);
 }
 
 export function validatePage(page: unknown): asserts page is PptdPage {

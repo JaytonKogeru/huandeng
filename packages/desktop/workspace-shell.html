@@ -6,6 +6,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:" />
     <title>HUANDENG Editor</title>
     <link rel="stylesheet" href="workspace-shell.css" />
+    <link id="hd-atelier-shell-style" rel="stylesheet" href="atelier-shell.css">
   </head>
   <body>
     <nav class="project-strip" aria-label="Project workspace">
@@ -14,12 +15,13 @@
       <button type="button" id="workspace-tab-layout" class="layout-control" title="Use vertical tabs" aria-label="Use vertical tabs"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></svg></button>
       <button type="button" id="workspace-tab-collapse" class="layout-control" title="Collapse vertical tabs" aria-label="Collapse vertical tabs" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 7-5 5 5 5" /></svg></button>
       <div id="project-tabs" role="tablist" aria-label="Open Projects"></div>
-      <button type="button" id="workspace-open" class="open" title="Open Project · Ctrl+O" aria-label="Open Project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+      <button type="button" id="workspace-open" class="open" title="Open Project · Ctrl+O" aria-label="Open Project"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v2M3 9h18l-3 11H3a1 1 0 0 1-1-1V6" /></svg></button>
       <span id="workspace-caption"></span>
       <span class="drag-space"></span>
       <span id="workspace-status" role="status" aria-live="polite"></span>
     </nav>
     <div id="tab-drop-indicator" aria-hidden="true" hidden></div>
     <script src="workspace-shell.js"></script>
+    <script src="atelier-selection-shell.js"></script>
   </body>
 </html>

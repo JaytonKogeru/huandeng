@@ -54,6 +54,9 @@ export interface HuandengDesktop {
   getLocale?(): Promise<'en' | 'zh-CN'>;
   setLocale?(locale: 'en' | 'zh-CN'): Promise<'en' | 'zh-CN'>;
   onLocaleChanged?(callback: (locale: 'en' | 'zh-CN') => void): () => void;
+  getAppearance?(): Promise<'glass' | 'classic' | null>;
+  setAppearance?(value: 'glass' | 'classic'): Promise<'glass' | 'classic'>;
+  onAppearanceChanged?(callback: (value: 'glass' | 'classic') => void): () => void;
   getTheme?(): Promise<'system' | 'light' | 'dark'>;
   setTheme?(theme: 'system' | 'light' | 'dark'): Promise<'system' | 'light' | 'dark'>;
   onThemeChanged?(callback: (theme: 'system' | 'light' | 'dark') => void): () => void;

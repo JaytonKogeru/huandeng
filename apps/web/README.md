@@ -1,45 +1,29 @@
-# docs
+# OpenSlide framework website
 
-This is a Next.js application generated with
-[Create Fumadocs](https://github.com/fuma-nama/fumadocs).
+This source-only Next.js app contains the inherited OpenSlide landing page,
+framework documentation, search, and framework changelog. The GitHub, npm,
+and live-demo links intentionally refer to upstream OpenSlide.
 
-Run development server:
+For the HUANDENG desktop Editor, use the [product quick start](../../README.md#get-started),
+[editable PPTD examples](../../examples/huandeng-introduction/README.md), and
+[agent integration guide](../../plugins/huandeng/README.md).
 
-```bash
-npm run dev
-# or
-pnpm dev
-# or
-yarn dev
+## Run locally
+
+From the repository root, with Node.js 22.12+ and Corepack:
+
+```sh
+corepack pnpm install --frozen-lockfile
+corepack pnpm --filter web dev
 ```
 
-Open http://localhost:3000 with your browser to see the result.
+Open http://localhost:3000. For a production check, run
+`corepack pnpm --filter web build` and then `corepack pnpm --filter web start`.
+The [React slide demo](../demo/README.md) runs separately.
 
-## Explore
+## Routes and source
 
-In the project, you can see:
-
-- `lib/source.ts`: Code for content source adapter, [`loader()`](https://fumadocs.dev/docs/headless/source-api) provides the interface to access your content.
-- `lib/layout.shared.tsx`: Shared options for layouts, optional but preferred to keep.
-
-| Route                     | Description                                            |
-| ------------------------- | ------------------------------------------------------ |
-| `app/(home)`              | The route group for your landing page and other pages. |
-| `app/docs`                | The documentation layout and pages.                    |
-| `app/api/search/route.ts` | The Route Handler for search.                          |
-
-### Fumadocs MDX
-
-A `source.config.ts` config file has been included, you can customise different options like frontmatter schema.
-
-Read the [Introduction](https://fumadocs.dev/docs/mdx) for further details.
-
-## Learn More
-
-To learn more about Next.js and Fumadocs, take a look at the following
-resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js
-  features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-- [Fumadocs](https://fumadocs.dev) - learn about Fumadocs
+- `/` and `/changelog`: pages in `app/(home)/`.
+- `/docs`: framework guides in `content/docs/`, loaded by `lib/source.ts`.
+- `/api/search`: documentation search.
+- `/llms.txt` and `/llms-full.txt`: documentation for text-based readers.

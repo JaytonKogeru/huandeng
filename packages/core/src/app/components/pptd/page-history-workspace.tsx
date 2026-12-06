@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import type { PageSnapshot, PageVersionSnapshot, PageVersionSummary } from '../../../pptd/types';
 import { SlideCanvas } from '../slide-canvas';
 import { Button } from '../ui/button';
+import { DialogClose } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { PptdPageRenderer, type PptdTheme } from './renderer';
 
@@ -49,7 +50,11 @@ export function PageHistoryWorkspace({
   backend,
   theme,
   disabled,
+  projectReadonly = false,
   pinned = false,
+  initialVersionId,
+  inDialog = false,
+  checkpointRefresh = 0,
   onBack,
   onBusyChange,
   onCompositionChange,
@@ -60,7 +65,11 @@ export function PageHistoryWorkspace({
   backend: PptdBackend;
   theme: PptdTheme;
   disabled: boolean;
+  projectReadonly?: boolean;
   pinned?: boolean;
+  initialVersionId?: string;
+  inDialog?: boolean;
+  checkpointRefresh?: number;
   onBack: () => void;
   onBusyChange: (busy: boolean) => void;
   onCompositionChange?: (composing: boolean) => void;
@@ -87,6 +96,7 @@ export function PageHistoryWorkspace({
   const versions = historyList.view === view ? historyList.items : [];
   const selectedIndex = versions.findIndex((item) => item.versionId === selectedId);
   const selected = versions[selectedIndex];
+  const mutationBlocked = disabled || pinned || projectReadonly;
 
   useEffect(() => {
     if (!recording && !restoring) return;
@@ -114,11 +124,14 @@ export function PageHistoryWorkspace({
       .then((items) => {
         if (!active) return;
         setHistoryList({ view, items });
-        setSelectedId((current) =>
-          items.some((item) => item.versionId === current)
-            ? current
-            : (items[0]?.versionId ?? null),
-        );
+        setSelectedId((current) => {
+          const preferred = current ?? (view === 'checkpoints' ? initialVersionId : undefined);
+          return (
+            items.find((item) => item.versionId === preferred)?.versionId ??
+            items[0]?.versionId ??
+            null
+          );
+        });
       })
       .catch((cause) => {
         if (active) setError(cause instanceof Error ? cause.message : String(cause));
@@ -129,7 +142,16 @@ export function PageHistoryWorkspace({
     return () => {
       active = false;
     };
-  }, [backend, page.pageId, page.pageRevision, page.metadata, view, refresh]);
+  }, [
+    backend,
+    page.pageId,
+    page.pageRevision,
+    page.metadata,
+    view,
+    refresh,
+    checkpointRefresh,
+    initialVersionId,
+  ]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -165,8 +187,7 @@ export function PageHistoryWorkspace({
     preview.page.pageId === page.pageId;
   const restore = async () => {
     if (
-      disabled ||
-      pinned ||
+      mutationBlocked ||
       mutationActive.current ||
       !selectedId ||
       !previewReady ||
@@ -196,7 +217,7 @@ export function PageHistoryWorkspace({
   };
 
   const recordVersion = async () => {
-    if (disabled || pinned || mutationActive.current || !label.trim()) return;
+    if (mutationBlocked || mutationActive.current || !label.trim()) return;
     mutationActive.current = true;
     onBusyChange(true);
     setRecording(true);
@@ -221,6 +242,8 @@ export function PageHistoryWorkspace({
     <section
       className="hd-history-workspace flex min-h-0 min-w-0 flex-1 flex-col bg-background"
       data-hd-page-history={page.pageId}
+      data-hd-focus-region="history"
+      tabIndex={-1}
     >
       <header className="shrink-0 border-b border-border px-5 py-4">
         <h2
@@ -240,7 +263,11 @@ export function PageHistoryWorkspace({
           {t(
             pinned
               ? 'Main Slide history · This pinned occurrence stays read-only.'
-              : 'History of the selected Main Slide. Restoring changes only this Slide.',
+              : projectReadonly
+                ? 'This project is read-only. You can still view its source history.'
+                : inDialog
+                  ? 'Restoring updates this source slide and its live references. Pinned references stay unchanged.'
+                  : 'History of the selected Main Slide. Restoring changes only this Slide.',
           )}
         </p>
       </header>
@@ -271,7 +298,7 @@ export function PageHistoryWorkspace({
           aria-label={t('页面版本名称')}
           placeholder={t('版本名称，例如：图表完成 / 组会定稿')}
           value={label}
-          disabled={disabled || pinned || recording || restoring}
+          disabled={mutationBlocked || recording || restoring}
           maxLength={200}
           onCompositionStart={() => onCompositionChange?.(true)}
           onCompositionEnd={() => onCompositionChange?.(false)}
@@ -286,11 +313,11 @@ export function PageHistoryWorkspace({
         />
         <Button
           size="sm"
-          disabled={disabled || pinned || recording || restoring || !label.trim()}
+          disabled={mutationBlocked || recording || restoring || !label.trim()}
           onClick={() => void recordVersion()}
         >
           <BookmarkPlus />
-          {recording ? t('记录中…') : t('记录页面版本')}
+          {recording ? t('记录中…') : t(inDialog ? 'Record source version' : '记录页面版本')}
         </Button>
       </div>
       <div className="flex min-h-0 flex-1">
@@ -418,12 +445,16 @@ export function PageHistoryWorkspace({
           )}
           <p className="shrink-0 border-t px-4 py-2 text-[10px] leading-relaxed text-muted-foreground">
             {preview?.assets === 'archived'
-              ? t('命名版本随项目保存，包含页面、故事与归档素材。恢复只更新这一页。')
+              ? t(
+                  inDialog
+                    ? 'A named version includes its source slide, Story and archived assets.'
+                    : '命名版本随项目保存，包含页面、故事与归档素材。恢复只更新这一页。',
+                )
               : t('操作记录用于撤销和恢复工作稿；旧操作预览使用当前项目素材。')}
           </p>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-3 border-t px-5 py-4">
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-t px-5 py-4">
         <div className="min-w-0 flex-1 text-xs leading-relaxed">
           {error ? (
             <p role="alert" className="text-destructive">
@@ -434,21 +465,29 @@ export function PageHistoryWorkspace({
               {t(message)}
             </p>
           ) : (
-            <p className="text-muted-foreground">
-              {selected?.current
-                ? t('这个版本与当前工作稿一致。')
-                : t('可将选中版本恢复到当前工作稿。')}
-            </p>
+            !pinned &&
+            !projectReadonly && (
+              <p className="text-muted-foreground">
+                {selected?.current
+                  ? t('这个版本与当前工作稿一致。')
+                  : t('可将选中版本恢复到当前工作稿。')}
+              </p>
+            )
           )}
         </div>
-        <Button variant="outline" disabled={recording || restoring} onClick={onBack}>
-          {t('返回编辑')}
-        </Button>
+        {inDialog ? (
+          <DialogClose render={<Button variant="outline" disabled={recording || restoring} />}>
+            {t('关闭')}
+          </DialogClose>
+        ) : (
+          <Button variant="outline" disabled={recording || restoring} onClick={onBack}>
+            {t('返回编辑')}
+          </Button>
+        )}
         <Button
           data-hd-restore-version
           disabled={
-            disabled ||
-            pinned ||
+            mutationBlocked ||
             recording ||
             restoring ||
             !previewReady ||
@@ -458,7 +497,9 @@ export function PageHistoryWorkspace({
           onClick={() => void restore()}
         >
           {restoring ? <Loader2 className="animate-spin" /> : <RotateCcw />}
-          {restoring ? t('正在恢复…') : t('将此版本恢复为当前页')}
+          {restoring
+            ? t('正在恢复…')
+            : t(inDialog ? 'Restore source slide' : '将此版本恢复为当前页')}
         </Button>
       </div>
     </section>

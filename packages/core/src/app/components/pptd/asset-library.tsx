@@ -9,9 +9,11 @@ import type {
 } from '../../../pptd/asset-library';
 import { assetVersionUrl } from '../../lib/pptd-asset-revision';
 import { pptdAssetPreviewUrl, pptdAssetUrl } from '../../lib/pptd-backend';
+import { usePptdResourceRefresh } from '../../lib/use-pptd-resource-refresh';
 import { Button } from '../ui/button';
 
 export interface AssetLibraryProps {
+  insertLabel?: string;
   loadAssets: (options: AssetLibraryOptions) => Promise<AssetLibraryResult>;
   refreshKey?: string | number;
   selectedPageId?: string | null;
@@ -38,6 +40,7 @@ function assetPreviewUrl(asset: AssetLibraryItem, thumbnail = false): string {
 }
 
 export function AssetLibrary({
+  insertLabel,
   loadAssets,
   refreshKey,
   selectedPageId,
@@ -48,6 +51,7 @@ export function AssetLibrary({
   onReplace,
 }: AssetLibraryProps) {
   useHuandengLocale();
+  usePptdResourceRefresh();
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<'image' | 'all'>('image');
   const [filter, setFilter] = useState<NonNullable<AssetLibraryOptions['filter']>>('all');
@@ -359,7 +363,9 @@ export function AssetLibrary({
                         ? t('{value0} 页使用', {
                             value0: new Set(asset.usage.map((usage) => usage.pageId)).size,
                           })
-                        : t('主库未引用')}{' '}
+                        : asset.cutUsage?.length
+                          ? t('Used on a track')
+                          : t('主库未引用')}{' '}
                     · {sizeLabel(asset.bytes)}
                   </span>
                 </span>
@@ -444,18 +450,30 @@ export function AssetLibrary({
               }}
             >
               <Plus />
-              {t('复用到当前页')}
+              {insertLabel ?? t('复用到当前页')}
             </Button>
           )}
           <h4 className="mb-1 mt-3 text-[11px] font-medium">
-            {t('使用位置 · {value0} 处', { value0: selected.usage.length })}
+            {t('使用位置 · {value0} 处', {
+              value0: selected.usage.length + (selected.cutUsage?.length ?? 0),
+            })}
           </h4>
-          {!selected.usage.length && (
+          {!selected.usage.length && !selected.cutUsage?.length && (
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               {t('当前主库没有引用。历史版本或项目外的文件仍可能使用它。')}
             </p>
           )}
           <ul className="space-y-1">
+            {selected.cutUsage?.map((usage) => (
+              <li
+                key={`${usage.sequenceId ?? 'main'}:${usage.groupId}`}
+                className="rounded-md border border-border px-2 py-1.5 text-xs"
+              >
+                <span className="font-medium">{usage.track}</span>
+                {' · '}
+                {usage.sequence}
+              </li>
+            ))}
             {selected.usage.map((usage) => (
               <li
                 key={`${usage.pageId}:${usage.elementId ?? usage.scope}:${usage.field}:${usage.reference}`}

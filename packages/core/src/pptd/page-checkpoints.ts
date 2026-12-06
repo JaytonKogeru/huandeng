@@ -177,7 +177,11 @@ export class PageCheckpointArchive {
     );
     return checkpoints
       .filter((item): item is StoredCheckpoint => item !== null)
-      .sort((a, b) => b.summary.createdAt.localeCompare(a.summary.createdAt));
+      .sort(
+        (a, b) =>
+          b.summary.createdAt.localeCompare(a.summary.createdAt) ||
+          b.summary.versionId.localeCompare(a.summary.versionId),
+      );
   }
 
   async find(deckId: string, pageId: string, versionId: string): Promise<StoredCheckpoint> {
@@ -215,6 +219,7 @@ export class PageCheckpointArchive {
     label: string;
     actor: string;
     state: CheckpointState;
+    newestAt?: string | null;
   }): Promise<StoredCheckpoint> {
     if (this.readOnly) throw new PptdError('READ_ONLY', 'This project is read-only.');
     const versionId = `checkpoint:${hashPayload([input.deckId, input.pageId, input.requestId]).slice(7, 39)}`;
@@ -226,6 +231,14 @@ export class PageCheckpointArchive {
         throw new PptdError('REQUEST_ID_REUSE', 'Use a new request ID for a different checkpoint.');
       return saved;
     }
+    const newestAt =
+      input.newestAt === undefined
+        ? (await this.list(input.deckId, input.pageId, input.state))[0]?.summary.createdAt
+        : input.newestAt;
+    const previousTime = newestAt ? Date.parse(newestAt) : 0;
+    const createdAt = new Date(
+      Math.max(Date.now(), Number.isFinite(previousTime) ? previousTime + 1 : 0),
+    ).toISOString();
     const checkExternalMedia = (value: unknown) => {
       if (Array.isArray(value)) {
         for (const item of value) checkExternalMedia(item);
@@ -289,7 +302,7 @@ export class PageCheckpointArchive {
       summary: {
         versionId,
         pageId: input.pageId,
-        createdAt: new Date().toISOString(),
+        createdAt,
         actor: input.actor,
         summary: input.label.trim(),
         pageRevision: hashBytes(state.source),

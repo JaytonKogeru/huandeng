@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
+import { stagePaint } from './build-paint.mjs';
+import { stageEditorAppearance } from './stage-editor-appearance.mjs';
 
 const core = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = path.join(core, 'src/app');
@@ -39,6 +41,7 @@ await build({
   },
 });
 await fs.access(path.join(output, 'huandeng.html'));
+await stageEditorAppearance(output);
 // Keep the converter beside the built service, not beside the user's deck or in a sibling checkout.
 const figureSource = path.resolve(core, '../../tools/cell-offline');
 const figureRuntime = path.join(core, 'dist', 'cell-offline');
@@ -49,4 +52,12 @@ for (const file of ['LICENSE', 'README.md', 'THIRD_PARTY.md', 'pyproject.toml', 
     filter: (entry) => !entry.split(path.sep).includes('__pycache__'),
   });
 }
+await stagePaint(output);
+const companionOut = path.join(output, 'companion');
+await fs.mkdir(companionOut, { recursive: true });
+await Promise.all(
+  ['index.html', 'app.js', 'geometry.js', 'sw.js'].map((file) =>
+    fs.copyFile(path.join(core, 'companion', file), path.join(companionOut, file)),
+  ),
+);
 process.stdout.write(`HUANDENG production editor: ${output}\n`);

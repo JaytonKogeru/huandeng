@@ -202,6 +202,24 @@ async function changeTheme(theme) {
   broadcast('huandeng:theme-changed', theme);
   return theme;
 }
+function currentInterfaceAppearance() {
+  return ['glass', 'classic'].includes(preferences.uiAppearance) ? preferences.uiAppearance : null;
+}
+async function changeAppearance(appearance) {
+  if (!['glass', 'classic'].includes(appearance)) throw new Error('Invalid interface appearance.');
+  const previous = preferences.uiAppearance;
+  preferences.uiAppearance = appearance;
+  try {
+    await savePreferences();
+  } catch (error) {
+    if (previous === undefined) delete preferences.uiAppearance;
+    else preferences.uiAppearance = previous;
+    throw error;
+  }
+  updateWindowChrome();
+  broadcast('huandeng:appearance-changed', appearance);
+  return appearance;
+}
 async function changeTabLayout(update) {
   const previous = preferences.projectTabs;
   const next = updateProjectTabLayout(previous, update);
@@ -382,7 +400,7 @@ async function rememberProject(service, preserveSelection = false) {
   await saveTabPreferences(preserveSelection).catch((error) =>
     log(`Preferences: ${String(error)}\n`),
   );
-  app.addRecentDocument(service.entryPath);
+  if (!desktopDataDir) app.addRecentDocument(service.entryPath);
   buildMenu();
   send(homeView?.webContents, 'huandeng:recents-changed');
 }
@@ -408,7 +426,28 @@ function allowedUrl(project, url) {
     return false;
   }
 }
+// A same-origin Paint subframe has its own editor history. Let Chromium deliver
+// the real key event there instead of intercepting it in the application menu.
+function focusedPaintFrame(contents) {
+  try {
+    const frame = contents.focusedFrame;
+    if (!frame || frame === contents.mainFrame) return false;
+    const url = new URL(frame.url);
+    const parent = new URL(contents.getURL());
+    return url.origin === parent.origin && url.pathname === '/paint/';
+  } catch {
+    return false;
+  }
+}
 function configureContents(contents, project = null) {
+  if (project)
+    contents.on('before-input-event', (_event, input) => {
+      const editKey =
+        (input.control || input.meta) &&
+        !input.alt &&
+        ['z', 'y', 'a', 'c', 'x', 'v'].includes(input.key.toLowerCase());
+      contents.setIgnoreMenuShortcuts(editKey && focusedPaintFrame(contents));
+    });
   contents.on('page-title-updated', (event) => {
     event.preventDefault();
     updateTitle();
@@ -600,6 +639,7 @@ async function newProject() {
     directory: app.getPath('documents'),
     locale: getCurrentLocale(),
     theme: currentInterfaceTheme(),
+    appearance: currentInterfaceAppearance(),
   });
   return entry ? loadProject(entry) : null;
 }
@@ -679,6 +719,15 @@ function editNative(command, contents = activeContents()) {
 function editCommand(command) {
   const contents = activeContents();
   if (!contents || contents.isDestroyed()) return;
+  if (tabs.active && focusedPaintFrame(contents)) {
+    if (command === 'undo' || command === 'redo') {
+      const modifiers = [process.platform === 'darwin' ? 'meta' : 'control'];
+      if (command === 'redo') modifiers.push('shift');
+      contents.sendInputEvent({ type: 'keyDown', keyCode: 'Z', modifiers });
+      contents.sendInputEvent({ type: 'keyUp', keyCode: 'Z', modifiers });
+    } else editNative(command, contents);
+    return;
+  }
   if (tabs.active) contents.send('huandeng:edit-command', command);
   else editNative(command, contents);
 }
@@ -1062,6 +1111,8 @@ function registerIpc() {
   handle('huandeng:set-locale', (_sender, locale) => operate(() => changeLocale(locale)));
   handle('huandeng:get-theme', () => currentInterfaceTheme());
   handle('huandeng:set-theme', (_sender, theme) => operate(() => changeTheme(theme)));
+  handle('huandeng:get-appearance', () => currentInterfaceAppearance());
+  handle('huandeng:set-appearance', (_sender, value) => operate(() => changeAppearance(value)));
   handle('huandeng:get-snapping', () => preferences.snapping !== false);
   handle('huandeng:set-snapping', (_sender, enabled) => operate(() => changeSnapping(enabled)));
   handle('huandeng:edit-native', (sender, command) => editNative(command, sender.contents));
@@ -1101,7 +1152,25 @@ function registerIpc() {
       (candidate) => pathKey(candidate.entryPath) === pathKey(entry),
     );
     if (!item) throw new Error(desktopText('这个项目不在最近项目中，请通过“打开项目”选择。'));
-    return navigate(() => loadProject(item.entryPath));
+    return navigate(async (activate) => {
+      try {
+        return await loadProject(item.entryPath, { activate });
+      } catch (error) {
+        if (error?.code !== 'WRITER_LOCKED') throw error;
+        if (!activate() || !window || window.isDestroyed()) return;
+        const { response } = await dialog.showMessageBox(window, {
+          type: 'warning',
+          title: 'HUANDENG Editor',
+          message: desktopText('当前无法进入编辑模式。要以只读方式打开吗？'),
+          detail: item.title || path.basename(item.entryPath),
+          buttons: [desktopText('以只读方式打开'), desktopText('取消')],
+          defaultId: 1,
+          cancelId: 1,
+        });
+        if (response === 0 && activate())
+          return loadProject(item.entryPath, { readOnly: true, activate });
+      }
+    });
   });
   ipcMain.on('huandeng:before-leave-result', (event, result) => {
     try {
@@ -1118,12 +1187,19 @@ function registerIpc() {
     else pending.reject(new Error(result.message || desktopText('页面仍有未保存的修改。')));
   });
 }
+function chromeColors() {
+  const classic = currentInterfaceAppearance() === 'classic';
+  return nativeTheme.shouldUseDarkColors
+    ? { color: classic ? '#17191c' : '#273345', symbolColor: '#e8eaed' }
+    : { color: classic ? '#eceef0' : '#e6eef8', symbolColor: '#252a2f' };
+}
+function updateWindowChrome() {
+  if (!window || window.isDestroyed()) return;
+  window.setBackgroundColor(chromeColors().color);
+  if (process.platform === 'win32') window.setTitleBarOverlay({ ...chromeColors(), height: 41 });
+}
 async function createWindow() {
   const bounds = preferences.windowBounds ?? {};
-  const chromeColors = () =>
-    nativeTheme.shouldUseDarkColors
-      ? { color: '#17191c', symbolColor: '#e8eaed' }
-      : { color: '#eceef0', symbolColor: '#252a2f' };
   window = new BrowserWindow({
     width: bounds.width ?? 1440,
     height: bounds.height ?? 920,
@@ -1143,13 +1219,8 @@ async function createWindow() {
       : {}),
     webPreferences: webPreferences(),
   });
-  const updateChrome = () => {
-    if (!window || window.isDestroyed()) return;
-    window.setBackgroundColor(chromeColors().color);
-    if (process.platform === 'win32') window.setTitleBarOverlay({ ...chromeColors(), height: 41 });
-  };
-  nativeTheme.on('updated', updateChrome);
-  window.once('closed', () => nativeTheme.removeListener('updated', updateChrome));
+  nativeTheme.on('updated', updateWindowChrome);
+  window.once('closed', () => nativeTheme.removeListener('updated', updateWindowChrome));
   configureContents(window.webContents);
   homeView = new WebContentsView({ webPreferences: webPreferences() });
   configureContents(homeView.webContents);

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>幻灯 | 跨设备画布</title>
+    <style>
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      :root {
+        color: #142c39;
+        background: #ebf1f4;
+        font: 16px/1.5 system-ui, "Microsoft YaHei UI", sans-serif;
+        --muted: #405e6f;
+        --line: #c6d6df;
+        --panel: #fff;
+        --action: #10516b;
+      }
+      body { margin: 0; }
+      main { width: min(100%, 100rem); margin: auto; padding: clamp(1rem, 2.6vw, 2.25rem); }
+      header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+      h1, h2, p { margin: 0; }
+      h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.15; }
+      h2 { font-size: 1rem; }
+      .brand { display: block; margin-bottom: .24rem; color: var(--muted); font-size: .73rem; font-weight: 780; letter-spacing: .16em; }
+      .tag { padding: .35rem .68rem; border: 1px solid #bed4df; border-radius: 999px; background: #deedf3; color: #234b60; font-size: .8rem; font-weight: 650; overflow-wrap: anywhere; }
+      .panel { min-width: 0; padding: clamp(.85rem, 2vw, 1.25rem); border: 1px solid var(--line); border-radius: .85rem; background: var(--panel); }
+      .hint { color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
+      .hint:empty { display: none; }
+      .row { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
+      button, input, textarea { font: inherit; }
+      button { min-height: 2.75rem; padding: .55rem .8rem; border: 1px solid transparent; border-radius: .6rem; background: var(--action); color: #fff; font-weight: 700; line-height: 1.2; cursor: pointer; }
+      button.secondary { border-color: #c1d5df; background: #edf5f8; color: #24495c; }
+      button:disabled { opacity: .52; cursor: default; }
+      button:not(:disabled):hover { filter: brightness(.93); }
+      button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #007cac; outline-offset: 2px; }
+      input, textarea { min-width: 0; width: 100%; border: 1px solid #95b0bc; border-radius: .6rem; padding: .65rem .75rem; background: #fff; color: inherit; }
+      input { min-height: 2.75rem; }
+      textarea { min-height: 6.4rem; resize: vertical; }
+      #pairing { margin: clamp(1rem, 5vh, 3rem) auto 0; max-width: 34rem; }
+      #pair-entry .hint { margin: .35rem 0 .8rem; }
+      #pair-entry input { flex: 1 1 11rem; width: auto; }
+      #pair-status { margin-top: .65rem; }
+      #workspace { display: grid; gap: .9rem; margin-top: 1rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+      .stage-head { display: flex; flex-wrap: wrap; gap: .45rem 1rem; align-items: baseline; justify-content: space-between; }
+      .stage-controls { margin-top: .75rem; }
+      #hint { min-height: 1.3rem; margin-top: .6rem; }
+      .viewport { display: grid; justify-items: center; margin-top: .7rem; padding: clamp(.35rem, 1.3vw, .85rem); border: 1px solid #d3e0e7; border-radius: .65rem; background: #eaf0f3; min-width: 0; }
+      .viewport:has(#slide[hidden]) { display: none; }
+      .slide { position: relative; overflow: hidden; width: fit-content; max-width: 100%; background: #fff; box-shadow: 0 3px 14px #14344f24; }
+      .slide-content { display: block; max-width: 100%; max-height: min(67svh, 48rem); width: auto; height: auto; }
+      #surface { position: absolute; inset: 0; width: 100%; height: 100%; }
+      #surface[data-armed="true"] { touch-action: none; cursor: crosshair; }
+      #surface[data-armed="false"] { pointer-events: none; }
+      .region { fill: none; stroke: #c91f50; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+      .draft { stroke: #e04473; }
+      aside { display: grid; gap: .9rem; min-width: 0; }
+      label { font-weight: 710; }
+      textarea { display: block; margin: .55rem 0 .75rem; }
+      .queue-head { display: flex; align-items: center; justify-content: space-between; gap: .45rem; }
+      #count { color: var(--muted); }
+      #queue { margin: .65rem 0 0; padding-left: 1.25rem; overflow-wrap: anywhere; }
+      #queue:empty { display: none; }
+      #queue li + li { margin-top: .5rem; }
+      #queue [data-sync-status="conflict"] { color: #8b3025; }
+      #export { margin-top: .7rem; }
+      @media (min-width: 64rem) and (orientation: landscape) {
+        #workspace { grid-template-columns: minmax(0, 2.4fr) minmax(18rem, 1fr); }
+      }
+      @media (max-width: 24rem) {
+        .stage-controls button { flex: 1 1 auto; }
+        .queue-head { align-items: baseline; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div><span class="brand">HUANDENG</span><h1>跨设备画布</h1></div>
+        <span id="connection" class="tag" role="status"></span>
+      </header>
+      <section class="panel" id="pairing" aria-label="连接 Windows 编辑器">
+        <form id="pair-form">
+          <div id="pair-entry">
+            <label for="pair-code">连接 Windows 编辑器</label>
+            <p class="hint" id="pair-instructions">在桌面生成配对码，再填到这里。</p>
+            <div class="row">
+              <input id="pair-code" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="pair-instructions" required>
+              <button id="pair-submit" type="submit">配对</button>
+            </div>
+          </div>
+          <p class="hint" id="pair-status" role="status"></p>
+        </form>
+      </section>
+      <div id="workspace" hidden>
+        <section class="panel" aria-labelledby="stage-heading">
+          <div class="stage-head">
+            <h2 id="stage-heading">幻灯片</h2>
+            <p id="preview-status" class="hint" role="status"></p>
+          </div>
+          <div class="row stage-controls">
+            <button id="draw" type="button" aria-controls="surface" disabled>开始圈画</button>
+            <button id="refresh-preview" type="button" class="secondary">重新载入页面</button>
+          </div>
+          <div class="viewport">
+            <div id="slide" class="slide" hidden>
+              <img id="slide-preview" class="slide-content" alt="当前幻灯片快照">
+              <svg id="surface" data-armed="false" viewBox="0 0 1 1" preserveAspectRatio="none" role="img" aria-label="批注绘制区"></svg>
+            </div>
+          </div>
+          <p class="hint" id="hint" role="status">批注单独保存，不改动幻灯内容。</p>
+        </section>
+        <aside aria-label="批注与同步">
+          <section class="panel" aria-label="新批注">
+            <label for="note">告诉 AI 这里怎么改</label>
+            <textarea id="note" maxlength="1000" placeholder="例如：把对照组标签移到图例旁。"></textarea>
+            <div class="row">
+              <button id="save" type="button" disabled>保存批注</button>
+              <button id="discard" type="button" class="secondary" disabled>取消圈线</button>
+            </div>
+          </section>
+          <section class="panel" aria-labelledby="queue-heading">
+            <div class="queue-head"><h2 id="queue-heading">本页批注</h2><small id="count"></small></div>
+            <ol id="queue"></ol>
+            <button id="export" type="button" class="secondary">导出批注备份</button>
+          </section>
+        </aside>
+      </div>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

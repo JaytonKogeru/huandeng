@@ -69,7 +69,7 @@ const jsonLd = [
       'Scaffold an open-slide workspace, ask an AI agent to draft slides, then iterate visually in the browser.',
     totalTime: 'PT2M',
     supply: [
-      { '@type': 'HowToSupply', name: 'Node.js 18+' },
+      { '@type': 'HowToSupply', name: 'Node.js 20.19 (20.x) or 22.12+' },
       { '@type': 'HowToSupply', name: 'An AI coding agent (Claude Code, Cursor, Codex, …)' },
     ],
     step: [

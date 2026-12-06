@@ -42,10 +42,13 @@ window.huandengDesktop = {getAgentConfiguration: async client => {
     entryPath: 'D:/' + project + '/deck.pptd', pluginPath: 'D:/plugin',
     configuration: 'exact\\n' + client + '/' + project};
 }};
-const backend = {activity: async () => ({deckId: window.project, events: window.reports}), subscribeActivity: () => () => {}};
 const root = createRoot(document.querySelector('#app'));
 window.renderDialog = () => root.render(React.createElement(AgentConnectionDialog, {
-  open: true, onOpenChange: value => {window.dialogClosed = !value;}, backend,
+  open: true, onOpenChange: value => {window.dialogClosed = !value;},
+  activity: {
+    snapshot: {deckId: window.project, events: window.reports, epoch: 'epoch', sequence: 0, retainedLimit: 300},
+    connected: true, error: null, refresh: () => {},
+  },
   deckId: window.project, projectTitle: 'Authored ' + window.project,
   onReview: id => window.reviewed.push(id),
 }));
@@ -62,7 +65,20 @@ beforeAll(async () => {
     root: coreRoot,
     configFile: false,
     cacheDir: `${coreRoot}node_modules/.vite-agent-connection`,
-    optimizeDeps: { entries: [] },
+    optimizeDeps: {
+      entries: [],
+      include: [
+        'react',
+        'react-dom/client',
+        'react/jsx-dev-runtime',
+        'lucide-react',
+        '@base-ui/react/button',
+        '@base-ui/react/dialog',
+        'class-variance-authority',
+        'clsx',
+        'tailwind-merge',
+      ],
+    },
     resolve: { alias: { '@': `${coreRoot}src/app` }, dedupe: ['react', 'react-dom'] },
     server: { host: '127.0.0.1', port: 0 },
     plugins: [
@@ -170,7 +186,7 @@ describe('Assistant setup interactions', () => {
       await page.locator('[data-hd-agent-setup-ready]').waitFor({ timeout: 20_000 });
       expect(await page.locator('[data-hd-agent-project]').innerText()).toContain('Authored one');
       expect(await page.locator('[data-hd-agent-advanced]').getAttribute('open')).toBeNull();
-      expect(await page.locator('textarea').isVisible()).toBe(false);
+      expect(await page.locator('[data-hd-agent-advanced] textarea').isVisible()).toBe(false);
       for (const client of ['deepseek', 'codex', 'claude', 'chatgpt']) {
         await page.getByRole('combobox').selectOption(client);
         await page.locator('[data-hd-copy-agent-config]').click();
@@ -193,7 +209,9 @@ describe('Assistant setup interactions', () => {
         '接下来这样做',
       );
       await page.getByText('高级 · 查看完整配置', { exact: true }).click();
-      expect(await page.locator('textarea').inputValue()).toBe('exact\nchatgpt/one');
+      expect(await page.locator('[data-hd-agent-advanced] textarea').inputValue()).toBe(
+        'exact\nchatgpt/one',
+      );
       await page.getByRole('button', { name: '关闭', exact: true }).click();
       expect(await page.evaluate(() => (window as unknown as HarnessWindow).dialogClosed)).toBe(
         true,
@@ -225,7 +243,9 @@ describe('Assistant setup interactions', () => {
         (window as unknown as HarnessWindow).copies.at(-1)?.includes('Expected Project ID: one'),
       );
       await page.getByText('Advanced · configuration details').click();
-      expect(await page.locator('textarea').inputValue()).toBe('exact\ndeepseek/one');
+      expect(await page.locator('[data-hd-agent-advanced] textarea').inputValue()).toBe(
+        'exact\ndeepseek/one',
+      );
       await page.getByRole('combobox').selectOption('codex');
       await page.evaluate(() => {
         (window as unknown as HarnessWindow).deepSeekRoute = 'direct';

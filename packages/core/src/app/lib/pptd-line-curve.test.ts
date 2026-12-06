@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { PptdElement } from '../../pptd/types';
-import { lineBendPercent, lineCurvePatch, lineSvgPath } from './pptd-line-curve';
+import {
+  editableCurvePoints,
+  lineBendPercent,
+  lineControlPatch,
+  lineCurvePatch,
+  lineSvgPath,
+} from './pptd-line-curve';
 
 function line(bounds: [number, number, number, number], points: string): PptdElement {
   return {
@@ -36,5 +42,45 @@ describe('editable Bezier line geometry', () => {
     const patch = lineCurvePatch(source, 'smooth', 50, [80, 60]);
     expect(patch.bounds?.[1]).toBeGreaterThanOrEqual(0);
     expect((patch.points as string).split(' ')).toHaveLength(3);
+  });
+});
+
+describe('canvas line controls', () => {
+  it('bends a straight line without moving the two endpoint coordinates', () => {
+    const source = line([100, 200, 200, 1], '0,0.5 200,0.5');
+    const next = lineControlPatch(source, 1, { x: 210, y: 150 });
+    expect(next).toBeDefined();
+    const before = editableCurvePoints(source);
+    expect(editableCurvePoints({ ...source, ...next })).toEqual([
+      before[0],
+      { x: 210, y: 150 },
+      before[2],
+    ]);
+  });
+  it('retains cubic topology, endpoints, and the other control when dragging', () => {
+    const source: PptdElement = {
+      ...line([10, 20, 100, 100], '0,0 10,30 60,50 100,100'),
+      curve: 'smooth',
+    };
+    const before = editableCurvePoints(source);
+    const patch = lineControlPatch(source, 1, { x: 42, y: 63 });
+    expect(editableCurvePoints({ ...source, ...patch })).toEqual([
+      before[0],
+      { x: 42, y: 63 },
+      before[2],
+      before[3],
+    ]);
+    expect(lineSvgPath({ ...source, ...patch })).toContain(' C');
+    expect(source.points).toBe('0,0 10,30 60,50 100,100');
+  });
+  it('leaves ink and unsupported geometry untouched', () => {
+    const source = line([0, 0, 100, 100], '0,0 100,100');
+    for (const element of [
+      { ...source, inkStroke: true },
+      { ...source, rotation: 30 },
+      { ...source, path: 'M0,0 A1,1 0 0 1 100,100' },
+    ]) {
+      expect(lineControlPatch(element, 1, { x: 10, y: 20 })).toBeUndefined();
+    }
   });
 });

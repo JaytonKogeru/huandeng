@@ -1,45 +1,43 @@
 const { text: desktopText } = require('./locale.cjs');
 const { spawn } = require('node:child_process');
-const { createHash } = require('node:crypto');
+const { existsSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const net = require('node:net');
-const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
-const { pathKey } = require('./project.cjs');
 const { resolveProjectEntry } = require('./project-entry.cjs');
 
-function runtimeRoot() {
-  return (
-    process.env.HUANDENG_RUNTIME_DIR ??
-    path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), '.local', 'state'), 'Huandeng')
-  );
-}
+const source = path.join(__dirname, '../core/src/pptd/session-files.cjs');
+const {
+  discoveryFiles,
+  discoveryPath,
+  loopbackOrigin,
+  projectKey,
+  readDiscoveryRecord,
+  runtimeRoot,
+} = require(
+  existsSync(source)
+    ? source
+    : path.join(__dirname, 'node_modules/@open-slide/core/src/pptd/session-files.cjs'),
+);
 
-function discoveryPath(entryPath) {
-  return path.join(
-    runtimeRoot(),
-    'sessions',
-    `${createHash('sha256').update(pathKey(entryPath)).digest('hex')}.json`,
-  );
-}
-
-async function readSession(url, entryPath) {
-  const parsed = new URL(url);
-  if (
-    parsed.protocol !== 'http:' ||
-    !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) ||
-    parsed.username ||
-    parsed.password ||
-    parsed.search ||
-    parsed.hash ||
-    parsed.pathname !== '/'
-  ) {
-    throw new Error(desktopText('文档服务必须运行在本机。'));
+async function recordAt(url, entryPath, readOnly) {
+  const origin = loopbackOrigin(url);
+  const files = readOnly
+    ? [discoveryPath(entryPath, origin), discoveryPath(entryPath)]
+    : [discoveryPath(entryPath)];
+  for (const file of files) {
+    try {
+      const record = await readDiscoveryRecord(file);
+      if (record.protocol === 2 && loopbackOrigin(record.url) === origin) return record;
+    } catch {}
   }
-  const record = JSON.parse(await fs.readFile(discoveryPath(entryPath), 'utf8'));
-  if (record.protocol !== 2 || record.url !== url || typeof record.agentToken !== 'string')
-    throw new Error('Reopen this Project in the current HUANDENG Editor.');
+  throw new Error('Reopen this Project in the current HUANDENG Editor.');
+}
+
+async function readSession(record, entryPath) {
+  const url = loopbackOrigin(record.url);
+  if (typeof record.agentToken !== 'string') throw new Error('Invalid session discovery record.');
   const response = await fetch(`${url}/__pptd/session`, {
     headers: { 'x-huandeng-token': record.agentToken },
     signal: AbortSignal.timeout(2000),
@@ -50,64 +48,49 @@ async function readSession(url, entryPath) {
   const snapshot = await response.json();
   if (record.epoch !== snapshot.epoch)
     throw new Error('The local writer session changed. Reopen the Project.');
-  if (pathKey(await fs.realpath(snapshot.entry)) !== pathKey(entryPath)) {
+  if (projectKey(await fs.realpath(snapshot.entry)) !== projectKey(entryPath)) {
     throw new Error(desktopText('这个文档服务属于另一个项目。'));
   }
   return snapshot;
 }
 
 async function existingService(entryPath, readOnly) {
-  let record;
-  let snapshot;
-  try {
-    record = JSON.parse(await fs.readFile(discoveryPath(entryPath), 'utf8'));
-  } catch {
-    return null;
-  }
-  if (record.protocol !== 2) {
+  const legacyMessage = () =>
+    desktopText('这个项目仍由旧版文档服务打开。请关闭旧版编辑器或终端服务，然后重新打开项目。');
+  for (const file of await discoveryFiles({ entry: entryPath, includeReaders: readOnly })) {
+    let record;
+    let snapshot;
     try {
-      const url = new URL(record.url);
-      if (
-        url.protocol !== 'http:' ||
-        !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash ||
-        url.pathname !== '/'
-      )
-        return null;
-      await fetch(url.origin + '/__pptd/health', {
-        signal: AbortSignal.timeout(1000),
-        redirect: 'error',
-      });
+      record = await readDiscoveryRecord(file);
     } catch {
-      return null;
+      continue;
     }
-    throw new Error(
-      desktopText('这个项目仍由旧版文档服务打开。请关闭旧版编辑器或终端服务，然后重新打开项目。'),
-    );
+    if (record.protocol !== 2) {
+      try {
+        await fetch(loopbackOrigin(record.url) + '/__pptd/health', {
+          signal: AbortSignal.timeout(1000),
+          redirect: 'error',
+        });
+      } catch {
+        continue;
+      }
+      throw new Error(legacyMessage());
+    }
+    try {
+      snapshot = await readSession(record, entryPath);
+    } catch {
+      continue;
+    }
+    if (snapshot.desktopProtocol !== 2) throw new Error(legacyMessage());
+    if (snapshot.writable === readOnly) {
+      // Earlier builds wrote a reader into the shared writer record. Leave that reader intact.
+      if (!readOnly && file === discoveryPath(entryPath))
+        throw new Error(desktopText('这个项目已经以另一种读写模式打开。请先关闭原会话。'));
+      continue;
+    }
+    return { entryPath, url: record.url, readOnly, owned: false, title: snapshot.title };
   }
-  try {
-    snapshot = await readSession(record.url, entryPath);
-  } catch {
-    return null;
-  }
-  if (snapshot.desktopProtocol !== 2) {
-    throw new Error(
-      desktopText('这个项目仍由旧版文档服务打开。请关闭旧版编辑器或终端服务，然后重新打开项目。'),
-    );
-  }
-  if (snapshot.writable === readOnly) {
-    throw new Error(desktopText('这个项目已经以另一种读写模式打开。请先关闭原有会话。'));
-  }
-  return {
-    entryPath,
-    url: record.url,
-    readOnly,
-    owned: false,
-    title: snapshot.title,
-  };
+  return null;
 }
 
 async function coreLauncher() {
@@ -178,15 +161,26 @@ async function startService(entry, options = {}) {
   try {
     while (Date.now() < deadline) {
       if (spawnError) throw spawnError;
-      if (exit)
+      if (exit) {
+        for (const line of output.split(/\r?\n/).reverse()) {
+          let failure;
+          try {
+            failure = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (failure?.code === 'WRITER_LOCKED' && typeof failure.message === 'string')
+            throw Object.assign(new Error(failure.message), { code: failure.code });
+        }
         throw new Error(
           desktopText('文档服务未能启动（{status}）。\n{output}', {
             status: exit.code ?? exit.signal,
             output,
           }),
         );
+      }
       try {
-        const snapshot = await readSession(url, entryPath);
+        const snapshot = await readSession(await recordAt(url, entryPath, readOnly), entryPath);
         if (snapshot.desktopProtocol !== 2) throw new Error(desktopText('文档服务需要重新构建。'));
         service.title = snapshot.title;
         return service;
@@ -217,12 +211,8 @@ async function stopService(service) {
 }
 
 async function readUiSession(service) {
-  const record = JSON.parse(await fs.readFile(discoveryPath(service.entryPath), 'utf8'));
-  if (
-    record.protocol !== 2 ||
-    record.url !== service.url ||
-    typeof record.launcherToken !== 'string'
-  )
+  const record = await recordAt(service.url, service.entryPath, service.readOnly);
+  if (typeof record.launcherToken !== 'string')
     throw new Error('The local writer session changed. Reopen the Project.');
   const response = await fetch(`${service.url}/__pptd/auth/ui`, {
     method: 'POST',

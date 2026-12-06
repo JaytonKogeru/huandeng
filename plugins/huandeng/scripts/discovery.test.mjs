@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -158,4 +159,37 @@ test('unique current Project pins once and multiple Projects require explicit se
     settings,
   );
   assert.equal(explicit.entry, f.entry);
+});
+
+test('keeps one discoverable Project and prefers a real writer over its readers', async () => {
+  const f = await fixture();
+  await session(f, 'writer', f.entry, 'http://127.0.0.1:12345');
+  const key = createHash('sha256')
+    .update(process.platform === 'win32' ? f.entry.toLowerCase() : f.entry)
+    .digest('hex');
+  const readers = path.join(f.state, 'read-only-sessions', key);
+  await fs.mkdir(readers, { recursive: true });
+  for (const port of [12346, 12347])
+    await fs.writeFile(
+      path.join(readers, String(port) + '.json'),
+      JSON.stringify({
+        entry: f.entry,
+        url: 'http://127.0.0.1:' + port,
+        epoch: 'test',
+        protocol: 2,
+        agentToken: 'local-agent-token',
+      }),
+    );
+  const settings = {
+    fetch: (url, options) => fetchFor(f.entry, { writable: url.includes(':12345') })(url, options),
+  };
+  assert.deepEqual(
+    (await discoverSessions(f.environment, settings)).map(({ url, writable }) => [url, writable]),
+    [['http://127.0.0.1:12345', true]],
+  );
+  await fs.rm(path.join(f.state, 'sessions', 'writer.json'));
+  assert.deepEqual(
+    (await discoverSessions(f.environment, settings)).map(({ url, writable }) => [url, writable]),
+    [['http://127.0.0.1:12346', false]],
+  );
 });

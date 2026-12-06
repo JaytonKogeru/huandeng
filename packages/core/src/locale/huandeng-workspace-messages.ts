@@ -1,4 +1,10 @@
 export const workspaceChinese = {
+  'Apply or discard the animation draft first.': '请先保存或放弃动画草稿。',
+  'Stop the preview or finish the animation draft before hiding the Inspector.':
+    '请先停止预览或处理动画草稿，再收起检查器。',
+  'Panel visibility and sizes apply to every project in this window.':
+    '面板可见性和尺寸适用于当前窗口的所有项目。',
+  'Reset panel sizes and visibility.': '重置面板尺寸和可见性。',
   Workspace: '工作区',
   'Choose a setting group. Changes apply immediately.': '选择设置分组，修改即时生效。',
   'Workspace setting groups': '工作区设置分组',
@@ -29,4 +35,32 @@ export const workspaceChinese = {
   'Reset panel sizes, visibility and Notes dock.': '恢复面板尺寸、显示状态与备注停靠位置。',
   'Scientific slides  科学演示': 'Scientific slides  科学演示',
   Retry: '重试',
+  'Expand all': '展开全部',
+  'Collapse all': '折叠全部',
+  'Click to preview; double-click to keep a tab. Page files open their Slide.':
+    '单击预览，双击保留标签页。点击页面文件会打开对应幻灯片。',
+  'Tablet companion': '平板绘图',
+  'Pair a browser with the saved slide. Paired devices can annotate this slide and save layered artwork to it.':
+    '让浏览器与已保存的幻灯片配对。已配对的设备可以在这页批注并保存分层绘图。',
+  'Local pairing stays on this Windows computer. A tablet on another device needs a configured private link.':
+    '本地配对仅在这台 Windows 电脑上可用。用另一台设备上的平板浏览器连接时，需要先配置私有链接。',
+  'Checking tablet status…': '正在检查平板配对状态…',
+  'Saved slide': '已保存的幻灯片',
+  'Open and save an editable slide before pairing.':
+    '请先打开并保存一页可编辑的幻灯片，再开始配对。',
+  'Start tablet pairing': '开始平板配对',
+  'Start private tablet pairing': '通过私有链接配对',
+  'Private profile invalid. Local pairing is still available.':
+    '私有连接配置无效，仍可在本机配对。',
+  'Paired slide': '已配对的幻灯片',
+  'Paired devices': '已配对设备',
+  'Closing this dialog keeps the session open. Stop it here or close the Project.':
+    '关闭弹窗后配对仍会保持。在此结束配对，或关闭项目。',
+  'Private tablet address': '平板私有连接地址',
+  'Local test address': '本机测试地址',
+  'One-time pairing code': '一次性配对码',
+  'New pairing code': '生成新配对码',
+  'Stop tablet session': '结束平板配对',
+  'Pin {name}': '固定 {name}',
+  'Pin file preview': '固定文件预览',
 };

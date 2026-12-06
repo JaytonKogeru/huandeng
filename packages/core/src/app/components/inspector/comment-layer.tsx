@@ -624,11 +624,15 @@ function IslandHint({
     <div
       data-comment-hint
       className={cn(
-        'island-enter grid max-w-[calc(100%-2rem)] justify-items-start overflow-hidden rounded-full border bg-card/95 px-3 py-1.5 text-[11px] text-muted-foreground shadow-floating backdrop-blur',
+        'hd-capsule-shell island-enter grid max-w-[calc(100%-2rem)] justify-items-start overflow-hidden border bg-card/95 text-[11px] text-muted-foreground shadow-floating backdrop-blur',
         'motion-safe:transition-[width] motion-safe:duration-500 motion-safe:ease-[cubic-bezier(0.32,0.72,0,1)]',
         tone === 'error' && 'text-destructive',
       )}
-      style={width === null ? undefined : { width: width + 26 }}
+      style={
+        width === null
+          ? undefined
+          : { width: `calc(${width}px + 2 * var(--hd-capsule-inset) + 2px)` }
+      }
     >
       {outgoing && (
         <span

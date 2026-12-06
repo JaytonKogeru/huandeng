@@ -7,6 +7,7 @@ export default defineConfig({
     'vite/index': 'src/vite/index.ts',
     'locale/index': 'src/locale/index.ts',
     'huandeng/bin': 'src/pptd/cli.ts',
+    'huandeng/dev': 'src/pptd/launch-dev.ts',
   },
   format: 'esm',
   fixedExtension: false,
@@ -15,5 +16,8 @@ export default defineConfig({
   clean: true,
   dts: true,
   shims: false,
-  deps: { neverBundle: ['vite', 'react', 'react-dom', 'react-router-dom'] },
+  deps: {
+    alwaysBundle: ['perfect-freehand'],
+    neverBundle: ['vite', 'react', 'react-dom', 'react-router-dom'],
+  },
 });

@@ -1,190 +1,64 @@
 # HUANDENG Editor
 
-## Editor 0.23.1 Windows installer correction
-
-The clean Official runtime and both native-plugin distributions use `82023a5d68dd7bdd3c52e6e0faf89c2c889f16f0`, annotated `editor-v0.23.1`. Product/plugin version is 0.23.1, protocol 2 and Electron 45.3.1. Read [RELEASE-V0231](docs/RELEASE-V0231.md), [VALIDATION-V0231](docs/VALIDATION-V0231.md), [SPEC-WINDOWS-UNICODE-0.23.1](docs/SPEC-WINDOWS-UNICODE-0.23.1.md) and the [delivery record](docs/HANDOFF-V0231.md) for exact results. Later documentation commits do not change the executable/plugin source identity.
-
-Hosted acceptance found a real Windows shortcut defect outside the active ANSI code page. The Unicode correction passed seven installation contracts on Chinese and English Windows, complete-package installation/repair/uninstall, and the original native 9+9 suites. Source and Official tag CI both passed. Actual Desktop double-click naturally restored the four original tabs and selected Project/canvas; eleven entry hashes and tab state were unchanged. Claude/Codex same-name installation/cache/MCP checks passed; DeepSeek additionally passed a new independent Host conversation with exactly two read-only calls. Account, model, permission and original Project routes were preserved.
-
-Temporary synthetic applications and routes exited normally, and the clean build worktree was retired. The final local aggregate records local-delivery-accepted with no pending gates. The [0.23.1 release](https://github.com/JaytonKogeru/huandeng/releases/tag/editor-v0.23.1) is public; all three archives and SHA256SUMS.txt were downloaded back with matching sizes and SHA-256. The release page records final remote verification and documentation-commit CI. New evidence remains in `.verification/implementation-20261112/patch-0231/`. Keep the published 0.23.0 tag, assets and failed/successful validation history intact; its installer notice directs readers to the correction. Preserve the durable writer and research/example boundaries below.
-
-## Editor 0.23 upgrade baseline and original delivery
-
-Read [RELEASE-V023](docs/RELEASE-V023.md), [VALIDATION-V023](docs/VALIDATION-V023.md), [PROPOSAL-REVIEW](docs/PROPOSAL-REVIEW.md) and [WINDOWS-INSTALL](docs/WINDOWS-INSTALL.md) for this milestone. The independent audit and accepted specification remain in `docs/AUDIT-NEXT-PHASE-2026-11-12.md` and `docs/SPEC-NEXT-PHASE-2026-11-12.md`; their original baseline and design language do not supersede completed implementation evidence.
-
-Runtime source is `a27b92083ecedaeaca3c5258102b3fbaeea9de93`, annotated `editor-v0.23.0`, following implementation commit `92dbeef3976e868d8e8e2eebaac77766706745cc`. The follow-up fixes default Windows shortcut path collection. Product/plugin version is 0.23.0, protocol is 2 and Electron is 45.3.1; core npm remains 2.3.1. Plugin distributions retain the implementation commit's provenance; their complete source tree is identical at the runtime commit. Runtime packaging uses an independently built clean checkout of the runtime commit. A later delivery commit records acceptance and a validation-only modal-close harness correction; it does not change the binary's source.
-
-The final Windows source gate passed 1,527 unit tests with zero failures and one existing Windows skip. The final clean Official EXE passed Windows smoke and native upgrade workflows at 9/9 each; installation contracts and complete-package install/repair/uninstall each passed 6/6. Actual normal-shortcut launch restored the user's four Project tabs without changing their entry hashes. Native clients were upgraded under their existing identities; the separate DeepSeek Host test made two read-only MCP calls against a synthetic Project. Real browser safety/performance and actual PowerPoint acceptance have their own evidence. Exact artifacts and remote outcomes are in the current release/validation records and [delivery record](docs/HANDOFF-V023.md).
-
-Protocol 2 authenticates each private local client, isolates active resources and uses narrow capture/export authority. Keep ordinary authorized preview/apply working. Optional human proposal approval is bound to actual UI review, immutable preview identity and the original visual-resource baseline; restoring a discarded conflict draft restores work for review and does not itself overwrite the current Project.
-
-Performance work retains the complete authoritative scan and durable write contract. Do not replace exact persisted-byte and directory-generation checks with time-based watcher suppression, or remove CAS, read dependencies, locks, recovery and Undo to improve a benchmark. Preserve unsupported-case fallbacks, immutable snapshots, bounded caches and explicit delta base versions.
-
-The six frozen examples, pre-existing research edits and protected fixture were excluded from this release. Keep their original bytes and untracked files. Audit and experiments used synthetic Projects. Existing Story, Main/live/pinned Presentation semantics, source assets, history and all preservation instructions below remain authoritative.
-
-Only a tested significant milestone is pushed to origin. Do not push upstream, run npm publication, rewrite history, change account/model settings or create parallel maintained project copies. Temporary clean builds remain inside the ignored verification area; native plugins upgrade through their existing same-name supported installation paths.
-
-## Historical final Editor walkthroughs and public source preparation
-
-Read docs/PRODUCT-INTRODUCTION-SPEC.md, PRODUCT-INTRODUCTION-VALIDATION.md, OPEN-SOURCE-READINESS.md and HANDOFF-FINAL-EXAMPLES.md for the accepted walkthrough revision preceding 0.23. The user froze both Claude Code and DeepSeek Harness designs and authorized language/model watermarks only. Their 95 Main pages were independently compared against the pre-watermark state: exactly one added text object per page, with original objects, Notes, metadata, order, scientific values and Presentations unchanged. Preserve that boundary.
-
-ChatGPT English is a 24-page practical Editor walkthrough authored directly by the primary session. ChatGPT Chinese is an independent 24-page tutorial authored by three parallel section agents with orchestration and personal page-by-page review by the primary session. Do not reimpose bilingual alignment or the earlier DNA example. Both short Presentations contain 12 actual occurrences, current tutorial pins and occurrence Notes. Each page has the accurate language/model watermark.
-
-The final English pin is Project map · tutorial; the Chinese pin is 保存页面 · 教程定稿. Earlier scientific versions and originals remain historical source material. Do not replace the current tutorial pins with the prior scientific pin.
-
-Main/Brief counts are ChatGPT EN 24/12, ChatGPT ZH 24/12, Claude EN 25/9, Claude ZH 26/9, DeepSeek EN 22/none and DeepSeek ZH 22/12. Current PDF/PPTX and Office checks are documented separately from earlier reviews. Owner acceptance is not inferred from technical checks.
-
-Runtime source remains C3 cadaecbf9cf1661e28464fe68b7b866f68fecabe and Editor/plugin version remains 0.19.0. The final plugin distributions add the packaged DeepSeek guide and repair its README link; runtime and shared-skill bytes remain those of the installed packages. Both package forms are built from plugins/huandeng. The final native CC watermark jobs completed; DSH saved and read back its watermark changes but retained the host's Windows ACL/process-exit failure. Keep process status, saved results and package verification distinct.
-
-The bilingual README leads with actual Editor use. Community files, source/license notices and public-source redactions support open-source preparation. The private repository's old history is not made public by cleaning today's files. Keep repository visibility, history rewriting and release publication as explicit final decisions. Do not run inherited npm publishing or push upstream.
-
-Preserve unrelated changes and the protected fixture; all document mutations still use the active shared writer and exact preview/apply/readback. The source/validation records identify what was changed and inspected.
-
-## Previous 0.19 product and introduction work
-
-This section records the preceding delivery. Its alignment requirement, scientific pins and author-review statements are historical; the final revision above and its current evidence supersede them.
-
-Read docs/PRODUCT-INTRODUCTION-SPEC.md, PRODUCT-INTRODUCTION-VALIDATION.md, EDITOR-0.19-VALIDATION.md, NATIVE-INTEGRATION-0.19.md, PROJECT-FOLDERS.md, RELEASE-V019.md and HANDOFF-V019.md. The current presentation mission is to teach what HUANDENG is, how to use it and why its design helps. The founder's story guides those choices; it is not a transcript to illustrate. The user prefers Claude English's current usefulness and design. Preserve it and the user's page edits; require substantive Chinese/English correspondence without imposing identical page breaks.
-
-Final runtime source C3 is cadaecbf9cf1661e28464fe68b7b866f68fecabe. It follows feature/plugin commit C1 aff4ac28753bb2d4422f2f993f2409742afaecf9 and navigation correction C2 f8ec88f73eef0db18a35b2e9b5024a70b7ffe734. C3 adds the visible workspace Application menu button, routing only the trusted shell to the existing native menu. Runtime packaging and final installed checks are bound to C3; unchanged plugin packages retain C1 provenance. Core npm remains 2.3.1. The delivery commit contains verified public examples/docs/evidence and must not be misrepresented as the executable's build source. Use current release and validation records for completed gates.
-
-The six canonical projects remain under examples/huandeng-introduction. ChatGPT Chinese and English each have 24 Main and 12 Brief pages, with saved occurrence Notes and a historical scientific pin. DeepSeek English has 22 Main/no separate Brief; Chinese has 22 Main/12 Brief. Their native content findings remain recorded. Claude's original English session completed initial maintenance and a bounded 27-tool version/function/fact correction at 25 Main/9 Brief; its actual Office Main 12/Brief 5 retains the chart-label alignment limitation. The original Chinese session completed 26 Main/9 Brief and a nine-tool corresponding factual correction. Chinese source and four exports are verified, while its runner retains needs_attention for a denied append to DELIVERY-R2.md; that blocked log was not rewritten or bypassed. The pair's core product claims, use steps and qualifications correspond, with the collaboration example given a separate page in Chinese. Read the project reports for substantive correspondence and other current findings before claiming acceptance. Native completion is not editorial approval; the coordinator does not rewrite native source to manufacture a pass.
-
-The formal DSH package and Cordis identity are huandeng. Canonical adapter source is plugins/huandeng/adapters/deepseek; <workspace-root>/dsh-huandeng is the intentional installed-distribution name to avoid colliding with Huandeng on Windows. Default native clients use the shared 0.19 guide; actual package hashes and host activation are recorded separately from the original trial candidate and native model completion. The existing private ChatGPT plugin was updated in place; that does not prove hot-loading into an already-running conversation.
-
-File/folder launch accepts exactly one direct .pptd child and rejects ambiguity. A descriptive folder suffix is optional, with no bulk rename or generic Windows folder association. Existing folder markers are preserved. Assistant setup, dated client reports and writer-backed receipts remain distinct. The real DSH/ChatGPT collaboration trial proves independent-page saves, stale same-page refusal and a fresh style handoff, not section locks, online presence or a task scheduler.
-
-Preserve stable IDs, source evidence, original icons, purposeful backgrounds and acknowledgments. Ordinary prose stays coherent; genuine tabular relationships use native tables. Read object structure and final Notes, not just geometry reports. The actual rendered result, bilingual meaning and audience usefulness each need review. Other authors do not copy Claude's artwork.
-
-Preserve tests/fixtures/studio/pages/identities.page at SHA-256 fe378a48e57b63f2b9e7286578f68eefe856a381422930a6615f920b02622832, unchanged and unstaged. The founder-story source remains at 71e4021fc9cc3bc3b438e2b7d7ff950f0f5921cd4fd24b7afdd9d2c87ff503e3. Preserve Claude English's current AVNM and 7NHP user edits. No unrelated resets, broad add/clean, account/model changes, upstream/npm publication or repository-visibility change.
-
-Keep one maintained product checkout and the six existing source projects. Temporary build verification stays inside the ignored work area and is retired after exact archive checks. No new top-level dated project copies. All .page/.pptd/project metadata edits use the selected shared writer, fresh revisions, exact preview/apply and receipt readback.
-
-## Historical 0.18.3 introduction and plugin rework
-
-The following section is the prior milestone's record. Its mission, page counts, plugin/runtime state and acceptance claims are historical; the current 0.19 section and linked evidence supersede them.
-
-The author approved the prior visual improvement but asked for the founder's story to drive the introduction. Read docs/INTRODUCTION-STORY-SPEC.md, INTRODUCTION-DELIVERY.md and WORKSPACE-ORGANIZATION.md. The original visual audit remains relevant; the story contract supersedes earlier page counts and feature-first outlines. This round leaves Editor source and the installed 0.18.0 binary unchanged.
-
-Six canonical projects live inside examples/huandeng-introduction. ChatGPT Chinese and English each have 27 Main/full pages and a 13-page brief. Claude English has 25 Main, a 25-page full and nine-page lab Presentation; Claude Chinese has 20 Main and a seven-page lab Presentation. DeepSeek Chinese has 18 Main/full and an 11-page brief; DeepSeek English has 18 Main and did not author a separate Presentation. All six include actual saved Notes. Portable projects, PDF/PPTX, sources and current previews are indexed in the introduction README.
-
-The public continuous founder-story excerpt has SHA-256 71e4021fc9cc3bc3b438e2b7d7ff950f0f5921cd4fd24b7afdd9d2c87ff503e3. Full user feedback was sent byte-identically to all four native trials; its raw private prompt is not published. Preserve independent design: neither ChatGPT nor DeepSeek was given Claude's artwork. Ordinary lists use coherent text objects, real tabular comparisons use native tables; do not assemble fake tables from text boxes. Product icons, imagery and purposeful backgrounds are retained.
-
-Both root editions passed independent narrative and visual review after revision. The four native tasks completed, including Claude English after same-session connection recovery. Retain the initial incomplete turn and tool-error records separately. The native authored page/Story/Notes source and Main exports are untouched coordinator-side; only three already-authored brief sequences were mechanically exported. Current guidance and packaging documents received recorded portability corrections. Native content findings remain public: Claude EN 3, Claude ZH 2, DeepSeek ZH 2, DeepSeek EN 4. Do not turn technical/export success into content acceptance or claim a controlled model ranking. Actual PowerPoint review covered all 135 Main pages; final Chinese edits received separate verification. Brief historical-version chart fallback is recorded, not silently replaced with today's Main.
-
-Plugin 0.18.3 is installed through the existing native client routes and updated in place in the existing private account plugin. Shared Story skill SHA-256: b41675a608ebddf63933e3f0dab519aeb1bf5ea18a19bf82549e26fb16f64b82. Native install/cache inventories match the frozen 24-file package. The earlier Windows host UI audit removed the duplicate account-backed installation and left one local HUANDENG entry; the native catalog/cache is now 0.18.3. The owned private account record remains available and was updated without reinstalling a duplicate. A record update, native installation and existing-chat hot-loading are distinct claims.
-
-Preserve the unrelated modified tests/fixtures/studio/pages/identities.page at SHA-256 fe378a48e57b63f2b9e7286578f68eefe856a381422930a6615f920b02622832. Keep origin private and never push upstream/npm. This plugin/example milestone uses plugin-v0.18.3; the Editor tag and binary remain unchanged. Generic v013 top-level debris and retired worktrees are consolidated as documented in WORKSPACE-ORGANIZATION.md. Do not recreate dated parallel projects or duplicate histories. A new unassigned dsh-huandeng source directory was left intact as possible concurrent user work. Startup measurements isolate Home, explicit project opening and restored projects; they are a diagnosis, not a startup fix.
-
-## Installed Editor 0.18.0 baseline (unchanged)
-
-The following paragraphs preserve the original 0.18 delivery record. Their introduction page counts and plugin-installation state are historical and superseded by the current rework section above; they are not current acceptance claims.
-
-The accepted clean runtime is `35dfe649d450d22a0e4e3b70661be52c67eb9f7a`, built `2026-11-10T09:26:30.7136963Z` with `sourceDirty=false` and Electron 38.7.2. The milestone branch is `editor/v0.18-design-workflow`, based on `376e6b4`; later delivery changes contain only documentation and public introduction examples. Read `docs/HANDOFF-V018.md`, `SPEC-V018`, `DESIGN-V018`, `AUDIT-V018-WORKFLOW`, `FRAME-V018-WORKFLOW`, `VALIDATION-V018-WORKFLOW`, `VALIDATION-V018-UI`, `VALIDATION-V018-SLIDES`, `VALIDATION-V018-NATIVE-TRIALS` and `RELEASE-V018-WORKFLOW` before continuing. Check actual origin/tag/release state for `editor-v0.18.0`; source acceptance does not itself prove remote publication.
-
-The workflow now includes Frame. One Project-root AGENTS.md and one shared writer remain authoritative; `quality` / `huandeng_design_audit` are advisory read-only checks. `init` creates a new Project through the shared desktop initializer and refuses existing targets. `page.add.sectionId` can add a title-only first Slide to an existing Section without replacing Section identity or Story. Preserve real original assets and prior crops needed by operation history, use audience-language task captures, and serialize render/export per Project.
-
-Final source gates: 1,292 unit tests passed and one existing skip across 127 files, eight plugin tests, core TypeScript, Biome and production build. Shared Story skill SHA-256 is `f09f2bf2a49bfc62bc89e76fca53c5ef3d25ee08f810d51b6285d6160cdee990`. Product version is 0.18.0; core npm remains 2.3.1 with pending changesets. No npm or upstream release is authorized. The retained EXE passed isolated native open/design-check/second-instance/normal-exit acceptance. Codex and Claude are enabled at 0.18.0; DSH has an explicit versioned overlay and dedicated launcher. The existing account plugin was updated in place and read back. The user's older running Editor session was preserved; close it normally before expecting new shortcuts to select the new single instance. The separate ChatGPT code-plugin picker reference has not been proven removed.
-
-Four introductions are in `examples/huandeng-introduction`: ChatGPT Chinese and English, 22 pages each; native DeepSeek Chinese and Claude English, 21 pages each. All four have portable projects, PDF and editable PPTX, and actual PowerPoint inspection covered all 86 slides. The main editions have full/8-page presentations, real localized screenshots and named versions. The native trial report preserves first-attempt quality and clearly labels DeepSeek's blocker-only continuation. Public assets contain 120 original captures, 37 recommended, plus portable bilingual evidence projects. See `docs/evidence/v018/release-manifest.json` for exact artifact identity. Repository visibility remains private; do not infer a completed public-history audit.
-
-## Historical accepted Editor 0.13.0 workspace runtime
-
-Clean runtime source: **`0a30f1e40b2b619bd04a9fac6cc63c30a0e84a70`**, build `2026-11-09T06:18:33.3911264Z`, Electron **38.7.2**. Client/account plugins are **0.13.0**. Read `docs/AUDIT-V013.md`, `SPEC-V013`, `IMPLEMENTATION-V013`, `VALIDATION-V013`, `RELEASE-V013`, `HANDOFF-V013`, `WORKSPACE-UX`, `POSITION-FIELDS` and `PPTX-PUBLISHING`. Runtime code is committed before packaging; the delivery-only commit records later evidence and documentation. Check the final handoff and actual origin refs before asserting installation, publication or tag state.
-
-The exact clean package passed **14/14 synthetic workspace checks**, normal exit and zero renderer errors. These include real native second-instance launches using `--entry`, `--entry=value`, and positional paths containing Unicode and spaces. Source gates: **82 focused Vitest tests across 13 files**, five desktop recovery tests, 17 publisher regressions on Windows/Linux, eight client tests, core TypeScript/build and Biome. Actual PowerPoint 16.0 opened the five-slide synthetic native-export fixture without repair, retained five equations, and saved/reopened table/chart edits; six native charts and a native group were inspected. The packaged publisher passed two isolated synthetic Projects with hidden-page exclusion, Notes, unchanged sources, byte-equal shared copies and no-change skips. Public evidence in `docs/evidence/v013` is synthetic only. Older full-suite counts below were not rerun in this version.
-
-The existing private ChatGPT plugin was updated in place to 0.13.0 with its account binding retained. Native Codex and Claude Code inventories confirm enabled 0.13.0; the independent DeepSeek Harness overlay and launcher were created. Account publication, client registration, installed-runtime doctor and a real model editing task remain separate claims. Do not infer existing-conversation hot-loading or another computer's installation from these checks.
-
-### Current workspace invariants
-
-- One native window retains separate Project renderers and services. Home and tab switches preserve drafts; sender-bound IPC never follows whichever tab happens to be visible. Native second-instance entry parsing accepts `--entry`, `--entry=value`, and positional Unicode/space-containing paths without losing the requested Project. Close uses the existing save/recovery guards.
-- Files opens inert, read-only central document tabs while keeping Slides and draft-owning Notes/Inspector contexts mounted. Keep Project path, link, type, revision and size boundaries, and prevent preview shortcuts from editing the canvas.
-- Pages shares one Project organization draft across Thumbnails, Outline and the Section manager. Normal Sections use first-Slide boundaries only; legacy ranges/member lists remain readable and require explicit validated conversion. Folded card shadows do not change selection, scroll anchoring or membership.
-- Present/F5 enters native fullscreen with initially hidden controls; bottom-edge proximity and keyboard focus reveal them. Serialize native fullscreen transitions. A delayed canvas-selection intent must never steal presenter focus or consume Escape.
-- Activity separates explicit Project/session/task client reports from real writer receipts. It is bounded, local, and not an embedded model runner, terminal or automatic chat ingestion.
-- Position fields are opt-in `content.field: main-position`, derived from Main order including hidden Slides. Reordering does not rewrite `.page` content/history; actual Notes/Story edits do. Store historical Position as separate display context without changing content revision integrity.
-- The publisher validates Project output before atomically copying a regular shared file. Retain old valid output on error/lock. Keep v3 lock-retirement tombstones nonempty to prevent stale-process ABA races. Do not rely on symbolic-link synchronization or force-close Office.
-- The authoring plugin starts from approved page references, original evidence and concrete layout choices, then inspects actual renders. Do not turn a research Project into an Editor fixture or upload its sources, figures, IDs, paths or receipts.
-
-Windows source worktree: `<workspace-root>/Huandeng-v013-20261109`, branch `editor/v0.13-workspace`; canonical checkout remains `<workspace-root>/Huandeng`. Preserve the unrelated modified fixture. Use the exact-package `scripts/verify-workspace-v013.mjs` and `scripts/verify-publisher-native.mjs` as appropriate to the remaining risk. Push only the accepted origin milestone and annotated `editor-v0.13.0`; never upstream or npm. The following release sections document preceding baselines. Current rules above supersede their right-sidebar Files, member-selection UI and 18-tool descriptions.
-
-## Historical accepted Editor 0.12.1 patch
-
-Previous accepted and installed Editor: **0.12.1**, clean runtime `c82b36885ed125c348b3a5e110aff141f221d515`, built `2026-11-08T23:57:51.4525420Z`. Its portable client plugin was **0.12.1**. Read `docs/AUTHORING-V0121.md`, `VALIDATION-V0121`, `RELEASE-V0121` and `HANDOFF-V0121`. The later delivery-only commit records documentation/evidence and does not rebuild the runtime. Verify actual origin refs for tag `editor-v0.12.1`.
-
-This patch adds readable text selection, folded Section card edges, atomic new covers at every Main gap, and reversible Hide/Show slide. Main visibility governs live and pinned appearances; collection PDF/PPTX/MP4 skip hidden Slides unless explicitly included, while direct single-page output remains available. `metadata.hidden` is current organization state and survives artwork restore. Optional `page.add.section` creates the cover and boundary atomically while preserving old range/member semantics. Existing named Page Versions remain explicit, portable milestones.
-
-All 1,102 units passed with one existing platform skip across 100 files; core TypeScript, Biome 753 files and production build passed. Clean packaging passed in 79.70 seconds; the exact package passed seven synthetic UI groups in 34.92 seconds, two launches/two normal exits and no renderer errors. Independent review found no blocker and separately exercised current visibility on repeated pinned artwork. Guarded installation retained the previous package, preserved current private files and ordinary settings, matched installed bytes, reopened a fresh writable production service and passed the 18-tool/two-guide local client doctor. Raw receipts and Project inventories stay private. Public evidence is allowlisted and synthetic.
-
-Windows worktree: `<workspace-root>/Huandeng-v0121-20261109`, branch `editor/v0.12.1-authoring`; canonical checkout remains `<workspace-root>/Huandeng`. Preserve the unrelated modified canonical fixture. The invariants below remain in force; older version counts/identity describe the preceding baseline.
-
-## Objective and preceding v0.12 baseline
-
-HUANDENG is the user's scientific React/Electron PPTD editor with one shared GUI/CLI/MCP writer. Preserve upstream attribution. The user authorizes autonomous Audit → Spec → Implementation → Validation → Release, Windows installation and significant private-origin editor milestones. Use independent subagent reviews and real user journeys. English is the default; existing preferences and core product vocabulary are retained. Private authoring content stays outside the editor repository. Do not add a reverse proxy or public tunnel.
-
-Previous accepted baseline: **0.12.0**, clean runtime `01780db2871d2eb516fcd7a00ccbcc43f666daa1`, built `2026-11-08T12:59:10.9221682Z`. Portable client plugin: **0.12.1**. Read `docs/AUDIT-V012.md`, `SPEC-V012`, `IMPLEMENTATION-V012`, `VALIDATION-V012`, `RELEASE-V012`, `HANDOFF-V012` and `WORKFLOW-V012`. Runtime identity and the separate documentation/evidence delivery commit must remain distinct. Release tag: `editor-v0.12.0`; verify actual remote refs before asserting a later delivery state.
-
-All source gates passed: 47 focused editor tests; 99 unit files with 1,096 passed and one platform skip; eight plugin tests; five TypeScript tasks; Biome 748 files; production build. Clean packaging passed in 60.361 seconds. The exact package passed 8/8 UI groups in 30.866 seconds, two normal exits and zero renderer errors. Guarded ordinary-profile installation, retained previous application, protected originals/fixture, production frontend/service identity and installed 18-tool/two-guide connection checks passed. Authorized private authoring, native export and independent visual review also passed; private counts, structure, content, IDs, source citations, paths, images and detailed receipts must not enter this repository.
-
-The first full unit attempt exposed two physical React 19.2.8 instances under a hoisted development install. Offline frozen isolated installation restored one instance without source/version/test changes, then all 1,096 tests passed. A process-local Corepack shim supplied pnpm 10.17.0 to Turbo. Preserve these failed receipts. Production deployment remains self-contained/hoisted and has its own successful binary acceptance. The real saved-text-style defect found in UI testing was corrected in the renderer while retaining sanitizer restrictions; saved/reopened semantic emphasis preserves selected color/highlight.
-
-## v0.12 contracts
-
-Sections retain stored stable IDs and derive Positions from Main order. Only one explicit `frontMatter:true` Section may display 00; it must be nonempty, contiguous and begin at Main Position 1; ordinary Sections start 01. Pages, Project, pickers and briefing share numbering. Gap Create Section can use the next existing Slide through the next boundary inside a Section. Before an existing boundary or at deck end it inserts a new cover and boundary atomically; an optional new cover is also available inside a Section. All routes retain shared CAS/Undo. Revalidate fresh neighboring IDs after flushing edits and reject incompatible Project drafts.
-
-Folding restores the clicked heading's viewport anchor. Selected-Slide scrolling responds to selection, page-order and search changes; Section folding alone does not trigger it. Drag supports upper/lower thumbnail halves, exact gaps, visible insertion feedback and edge scrolling. Inline formatting preserves a range across scoped portal focus, IME and existing Undo; applying already-sanitized styles to semantic tags is necessary after saving. Ctrl/Meta-wheel zoom remains pointer-anchored and canvas-scoped, preserving ordinary/Shift scrolling.
-
-Portable plugins discover a local runtime and verify canonical Project identity/loopback/protocol, refuse redirects and invalid explicit choices, require a choice on ambiguity, and pin a connection. Local registration stores only an application pointer. Portable code and archives contain no account binding, Project or credential. Private ChatGPT packaging uses the existing authorized app. Account package creation, host installation/loading, native inventory, protocol doctor and a successful model task are distinct claims. Refer to client delivery for actual evidence; reuse the existing private account plugin.
-
-## v0.11 product contracts
-
-Presentation removal is next to its name and stays in the Project draft until Save; Discard restores the arrangement. Main Slides and recorded versions remain. Add slides or Sections/Close slide selection use Plus/Minus and expanded state. Ordinary pending work uses contextual controls and compact Drafts; empty Presentation guidance is central. Genuine conflicts and recovery remain visible.
-
-First-Slide Sections persist optional stable startPageId and resolve current Main order through the next cover or the end. Old fixed ranges/member lists are not silently converted. For a dynamic startPageId Section, pageIds is a compatibility cache; for an explicit member-mode Section, its list remains authoritative. Pages retains covers, folds members independently, temporarily expands search matches, and exposes Review Sections for invalid boundaries. Multiple missing covers can be repaired sequentially in a draft by tolerating only unresolved end resolution; final writer validation remains strict. Folding never changes playback or export order.
-
-Gap insertion captures actual neighboring IDs, including before the first Slide and after hidden members of a folded Section. Revalidate adjacency after flushing pending edits; do not infer location from current selection or stale Position. Carry current manifest/metadata revisions, select the inserted Slide, and retain existing writer/Undo. Presentation reference editing is separate.
-
-Files originally previewed bounded image/source text on the right; v0.13 moves this into central document tabs. Preserve the canvas and mounted draft-owning Inspector/Notes contexts, cancel stale reads, match image revisions, and enforce Project path/realpath/link/type/size boundaries. Markdown, HTML, SVG, JSON, and scripts remain inert source. Preview keyboard/native Edit/paste events must not mutate the canvas. Assets remains the placeable-material view.
-
-Quick Layout retains figure recipes and adds explicit reference/target title selection. Freeze the captured visible baseline and preview until Refresh reference style. Apply only to an independent target; retain wording, semantic tags, local mixed emphasis, figures, and unrelated objects. Clear only relevant supported inline baseline declarations, including uniform emphasis that would defeat the new style. Target CAS and one Undo protect the edit; reference revision is provenance, not cross-page source-read CAS or a live template link.
-
-Document/open-source/generic font presets retain custom stacks. Settings samples and Check local fonts use explicit user-initiated inventory. Denied/unsupported/failed access remains unverified. Listing a font does not install, bundle, embed, or certify cross-machine rendering.
-
-Retain v0.10 source thumbnails/titles/Slide ID/Position/search/hover preview, repeated occurrences, and save-position retention. Notes docks below/right; panel edges resize/collapse/reopen; mounted Properties/Layers/Story/Checks retain drafts. Shared object actions preserve theme-effective formatting, group order, and one Undo. Layout persistence keeps renderer/revision stamps, latest-layout leave responses, stale-write rejection, retryability, and protection against queued IPC deadlock.
-
-Source-preserving YAML patching must support valid indentless block sequences. Replacement flow JSON must be indented below the mapping key even when the original dash was not. Keep adjacent comments, BOM/newline convention, following fields, and opaque values; do not rewrite whole documents or weaken preview/commit validation. The synthetic shared-store regression checks read-only preview, bounded commit, and byte-restoring Undo.
-
-Agent setup only generates current-Project configuration. ChatGPT uses existing authorized DC-WALT CLI. Keep the current 22 MCP tools, Story services, and shared writer compatible. Earlier milestones exposed fewer tools. No built-in model runner, marketplace, arbitrary plugin executor, or new network tunnel was added. The public-source Drug Design example remains a separate conceptual example; private authoring work is never a fixture.
-
-## Persisted product and writer invariants
-
-One Main library, flat Sections and multiple Presentation reference sequences. pageId/shortcode identify content; occurrenceId identifies an appearance; position is derived. Per-appearance notes and named-version pins exist. Dynamic section references need explicit expansion for per-page settings. Main Slides is not PowerPoint Slide Master; arbitrary occurrence visual variants remain unfinished.
-
-PPTD manifest, independent .page files and original media are authoritative. Preserve stable IDs, unknown fields, intentional layout, z-order and original assets. No second TSX save source. Optional quick layouts emit ordinary objects and retain manual overrides. Native export/scientific scope is in SCIENTIFIC-OBJECTS and POWERPOINT-COMPARISON.
-
-GUI/CLI/MCP share expected revisions, idempotent request IDs, one writer lease, bounded atomic-replace retry and journal/receipt recovery. Preserve dirty page/Story/project/chart/animation drafts on failures. Recovery confirms the same receipt before later typing, rejects unknown third-state bytes and never rewrites a failed journal or invents a replacement request. External unrelated changes defer Git checkpoints. Named versions are explicit and portable with archived assets; autosave/Undo is separate.
-
-Keyboard focus scopes distinguish canvas, thumbnails, inputs, dialogs, animation and show. Tab cycles top-level objects; arrows1/Shift10; Enter edits; Esc cancels; F6 switches areas; F1 help. Native inputs retain their semantics. Canvas tabindex0/objectframes-1 and synchronous URL identity avoid earlier measured focus/navigation regressions. Gesture cancellation must precede local Esc consumption.
-
-Assets has one library entry; Image insertion can import and place directly. Missing-image repair is CAS-scoped to that usage, not global replacement. Unused means no current Main reference, not safe deletion from named versions. Asset revision URLs are independent of text saves. HD derivatives never replace source-resolution canvas/detail/export. Existing image/chart/history/export cache budgets, disposal/failed-cleanup ownership and fsync guarantees remain; detailed V07/V08 reports describe them.
-
-## Live animation and performance
-
-PageAnimation supports v1 tracks and v2 BuildTimeline. Persist v2 effects only and purely compile into the existing sampler; no dual editable source. Effects:appear/fade-in/fade-out/disappear/pulse/move; triggers:click/with-previous/after-previous. Relative moves accumulate from base geometry. Copy/delete filtering must preserve each original click group's local timing through resolveBuildTiming; naive effect filtering corrupts scheduling. Mixed nonempty v1/v2 paste rejects the transaction; explicit v2→v1 conversion is one CAS/Undo, no reverse inference. Unknown schemas survive.
-
-Preview/show share usePresentationPlayback. Next starts a group, next while playing completes it, next after final completion changes page. Previous at opening enters prior page's final state. Repeated occurrences reset and pins use saved versions. Identity includes page/occurrence/version, first target frame must be correct. Source change/pause/unmount cancel RAF. F5/ShiftF5 restart through restartKey without fullscreen remount; B/dot pauses blackout; native buttons/inputs and repeat keys do not consume steps. none/fade page transitions affect display; reduced motion skips them. Preview hides authoring UI without discarding dirty input or pretending writable documents are read-only.
-
-PNG/PDF/PPTX remain base-state with TIMELINE_STATIC_EXPORT; transitions report TRANSITION_NOT_EXPORTED. Existing silent FFmpeg/libx264 MP4 is compatibility, not a newly expanded video route. Controlled media clocks/native PPTX timing are unfinished. Font/local extent checks do not certify cross-machine glyphs, font versions or Office layout.
-
-v0.8 corrected the old v0.7~398MiB GC observation: Network inspector response retention was a major confound, not evidence of a product leak repaired by v0.8. Same-process Network.disable+GC released~154MiB with stable JS/DOM; exact controls are in VALIDATION-V08. v0.9 adds no new long-session/HD-soak claim and does not rerun the old25/50round matrix. Investigate real retention/incremental reads/SSE backpressure before changing resources. No periodic GC, clearCache, lost Undo, lower original resolution or weakened CAS/fsync.
-
-## Working paths and release
-
-Windows is authoritative: the current checkout is `<workspace-root>/Huandeng` on `main`. The historical `Huandeng-v018-20261110` worktree was removed after its dependencies were released; the historical branch remains in Git. The Linux transfer mirror has no authoritative Git history. Preserve the unrelated modified canonical fixture. Never broad-stage/reset/clean or restore a historical private document baseline.
-
-Use `corepack pnpm` with isolated development dependencies and the frozen lockfile. The v0.13 workspace harness is `scripts/verify-workspace-v013.mjs`, using the exact `HUANDENG_DESKTOP_EXE`, no `HUANDENG_DESKTOP_APP`, and isolated synthetic profiles. Keep development, packaged, installed and private-authoring evidence separate. Scope further checks to actual remaining risk instead of automatically repeating earlier 43-group/soak matrices. Inspect screenshots before publishing only generic, masked evidence.
-
-Commit coherent work locally. Origin alone receives significant tested milestones with release/handoff records and an annotated tag; verify actual refs after the push. Never push upstream OpenSlide, npm-publish, change visibility, expose a public listener, rewrite history or send issue/comments/messages without authorization. Current-tree private-data checks do not erase historical identifier/path traces; public release requires a separate scoped history cleanup.
-
-Independent presenter windows, full PPTX round-trip/native animation, occurrence visual overrides and an editor plugin marketplace remain future capabilities. The authenticated ChatGPT owner page and Try in chat flow have been verified through an unsent HUANDENG composer; preserve that existing private plugin identity. There was no distinct Install action on the owner page, and existing-conversation hot-loading was not verified. Native client installation and read-only protocol verification do not certify a full model editing task on every client or another computer.
+## Objective
+
+Deliver a local presentation editor in which the author keeps one editable PPTD
+Project: native objects, original figures, Story, Notes, versions and
+Presentations. The Editor, CLI and Agent work on that same Project, not on
+three save formats or independent writers.
+
+## Read these first
+
+- [README](README.md) for the product and supported exports; [repository rules](AGENTS.md)
+  for source, authoring and release authority.
+- [Product delivery](docs/EDITOR-DELIVERY.md) for the complete Editor, developer
+  and packaging acceptance lanes.
+- [Backend delivery contract](docs/BACKEND-DELIVERY.md) for supported entrypoints,
+  acceptance evidence and paused work. Identify the revision you are testing;
+  a Windows package identifies its source in `huandeng-build.json`. A checkout's
+  HEAD, an installed application and a new package are separate evidence.
+- [Project model](docs/PROJECTS.md), [on-disk format](docs/PROJECT-FOLDERS.md) and
+  [Story](docs/STORY.md) for authoring and persistence. [SPEC](docs/SPEC.md) has the
+  architecture and roadmap; it is not a claim that every proposed feature ships.
+- [HUANDENG Story skill](plugins/huandeng/skills/huandeng-story/SKILL.md) and the
+  [generated Editorial Standard](plugins/huandeng/skills/huandeng-story/references/editorial-standard.md)
+  for slide work. Edit the standard's canonical JSON only. For actual authoring,
+  inspect the exact Project and rendered pages in the Editor before exports.
+- [Release policy](docs/RELEASE-POLICY.md), [Windows installation](docs/WINDOWS-INSTALL.md),
+  [0.24 editorial gate](docs/EDITORIAL-GATE-V024.md), and
+  [published history](docs/HANDOFF-V0231.md). Older validation and handoffs describe
+  their recorded artifacts, not the current installed build.
+
+## Product invariants
+
+- The manifest, independent .page files and original media are authoritative.
+  Keep IDs, unknown fields, comments, line endings, layout, order and original
+  assets. Main owns pages, Sections are flat, and Presentations reference
+  occurrences with their own Notes and optional read-only named-version pins.
+- One live writer per Project. GUI/CLI/Agent share expected revisions,
+  request-ID idempotency, locked atomic saves, journal recovery and Undo. Retain
+  editing drafts and receipts on failures. Named versions are explicit, portable
+  and separate from autosave, Undo and Git. Agent preview rules and explicit
+  human proposal approval use the real saved state.
+- Asset paths and exact bytes matter. Missing-image repair targets a usage,
+  not every matching image. Drafts and named versions may still use assets
+  absent from Main. Derivatives do not replace media originals. Full persisted
+  scans, revision checks and buffer bounds are not optional performance knobs.
+- Retain keyboard focus scopes and native input behavior. Preview and show
+  share playback over one persisted timeline. Repeated occurrences reset
+  playback; first frames and read-only pins are version-specific. Static formats
+  export the base state; video has separate encoder and timing limits.
+- Files in `examples/` and pre-existing research/private fixtures are not
+  disposable QA inputs. The [example handoff](docs/HANDOFF-FINAL-EXAMPLES.md)
+  records frozen variants, author decisions and evidence. Prefer generated test
+  Projects, isolated profiles and exact binary/bridge identities for checks.
+
+## Work and publish
+
+Use a separate clean checkout when the original is dirty. Build with the frozen
+lockfile and compare actual outputs rather than trusting a version label. Commit
+coherent local work, with release and handoff records for a significant
+authorized milestone. Do not push upstream, npm-publish, or change user files,
+accounts, native integrations or release state as part of a local verification.
+Keep opt-in previews, paused device work and historical evidence distinct from
+supported product paths.

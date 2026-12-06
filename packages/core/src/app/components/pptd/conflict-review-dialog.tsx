@@ -154,7 +154,7 @@ export function ConflictReviewDialog({
         </div>
         <div className="shrink-0 space-y-3 px-5 py-4">
           {!details.canRebase && (
-            <p className="text-xs text-amber-700 dark:text-amber-300">
+            <p className="text-xs text-warning">
               {t(
                 'An object was removed or its shared layout changed. Copy your draft before rebuilding these changes on the latest slide.',
               )}

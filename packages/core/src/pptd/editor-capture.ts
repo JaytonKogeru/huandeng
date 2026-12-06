@@ -40,6 +40,7 @@ export async function captureEditor(
   const origin = new URL(serverUrl).origin;
   const url = new URL('/huandeng', origin);
   url.searchParams.set('page', options.pageId);
+  if (options.markup) url.searchParams.set('captureMarkup', '1');
   let browser: Browser | undefined;
   let capability: SessionCapability | undefined;
   const timeout = setTimeout(() => {
@@ -92,6 +93,10 @@ export async function captureEditor(
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 20000 });
     await page.locator('[data-hd-editor-canvas]').waitFor({ state: 'visible' });
+    const inspector = page.locator(`[data-hd-inspector-tab="${options.inspector}"]`);
+    const needsInspector = options.objectId || options.inspector !== 'properties';
+    if (needsInspector && !(await inspector.isVisible()))
+      await page.locator('[data-hd-show-dock="inspector"]').click();
     if (options.objectId) {
       await page.locator('[data-hd-inspector-tab="layers"]').click();
       const rows = page.locator('[data-hd-layer]');
@@ -103,17 +108,15 @@ export async function captureEditor(
         throw new PptdError('INVALID_REQUEST', 'The requested object is not shown in Layers.');
       await rows.nth(index).click();
     }
-    await page.locator(`[data-hd-inspector-tab="${options.inspector}"]`).click();
-    await page.locator(`[data-hd-workspace-view="${options.view}"]`).click();
-    const sidebarIndex = { project: 0, pages: 1, assets: 2, files: 3 }[options.sidebar];
-    await page.locator('.hd-navigation-tabs > button').nth(sidebarIndex).click();
-    await page.waitForFunction(
-      (view) =>
-        document
-          .querySelector('[data-hd-current-workspace-view]')
-          ?.getAttribute('data-hd-current-workspace-view') === view,
-      options.view,
-    );
+    if (needsInspector || (await inspector.isVisible())) await inspector.click();
+    if (options.sidebar !== 'pages') {
+      const resources = page.locator('[data-hd-resource-menu]');
+      if (!(await resources.isVisible()))
+        await page.locator('[data-hd-show-dock="navigation"]').click();
+      await resources.click();
+      await page.locator(`[data-hd-editor-sidebar="${options.sidebar}"]`).click();
+      await page.locator(`[data-hd-sidebar-state="${options.sidebar}"]`).waitFor();
+    }
     if (options.sidebar === 'files') {
       const tree = page.locator('[data-hd-project-tree]');
       await tree.waitFor({ state: 'visible' });
@@ -124,6 +127,17 @@ export async function captureEditor(
         .locator('[data-hd-asset-library][aria-busy="false"]')
         .waitFor({ state: 'visible' });
     }
+    if (options.view !== 'edit') {
+      await page.locator('[data-hd-page-tools]').click();
+      await page.locator(`[data-hd-workspace-view="${options.view}"]`).click();
+    }
+    await page.waitForFunction(
+      (view) =>
+        document
+          .querySelector('[data-hd-current-workspace-view]')
+          ?.getAttribute('data-hd-current-workspace-view') === view,
+      options.view,
+    );
     if (options.historyVersionId) {
       const control = await identityControl(page, 'data-hd-version', options.historyVersionId);
       if ((await control.getAttribute('aria-pressed')) !== 'true') {
@@ -141,6 +155,7 @@ export async function captureEditor(
         .waitFor({ state: 'visible' });
     }
     if (options.reviewOperationId) {
+      await page.locator('[data-hd-agent-entry]').click();
       await page.locator('[data-hd-open-activity]').click();
       await (
         await identityControl(page, 'data-hd-review-operation', options.reviewOperationId)
@@ -165,12 +180,7 @@ export async function captureEditor(
       );
     }
     if (options.dialog === 'export') {
-      await Promise.all([
-        page.waitForResponse(
-          (response) => new URL(response.url()).pathname === '/__pptd/video/capabilities',
-        ),
-        page.locator('[data-hd-export]').click(),
-      ]);
+      await page.locator('[data-hd-export]').click();
       await page.locator('[data-hd-export-dialog]').waitFor({ state: 'visible' });
     }
     await page.evaluate(async () => {
@@ -203,7 +213,18 @@ export async function captureEditor(
       );
     if (errors.length)
       throw new PptdError('INVALID_REQUEST', 'The Editor could not render cleanly.', { errors });
-    const bytes = await page.screenshot({ type: 'png', animations: 'disabled' });
+    let bytes: Buffer;
+    if (options.markup) {
+      const target = page.locator('[data-hd-editor-canvas] [data-pptd-page]');
+      await target.waitFor({ state: 'visible' });
+      if ((await target.getAttribute('data-pptd-page')) !== options.pageId)
+        throw new PptdError('REVISION_CONFLICT', 'The visible markup belongs to another slide.');
+      const overlay = page.locator('[data-hd-editor-canvas] [data-hd-markup-overlay]');
+      await overlay.waitFor({ state: 'visible' });
+      bytes = await target.screenshot({ type: 'png', animations: 'disabled' });
+    } else {
+      bytes = await page.screenshot({ type: 'png', animations: 'disabled' });
+    }
     return {
       bytes,
       state: options,

@@ -1,14 +1,12 @@
 import { Activity, CircleCheck, CircleX, Clock3, RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import { uiText as t, useHuandengLocale } from '@/lib/huandeng-locale';
-import type { PptdBackend } from '@/lib/pptd-backend';
-import { type ProjectActivityState, useProjectActivity } from '@/lib/use-project-activity';
+import type { ProjectActivityState } from '@/lib/use-project-activity';
+import type { PageAgentActivity } from '../../../pptd/activity-presence';
 import { Button } from '../ui/button';
 import { activityLabel, changeSummary, receiptIds } from './operation-review-model';
 
 export function PptdActivityPanel({
-  backend,
-  deckId,
   onClose,
   pageLabels,
   onSelectPage,
@@ -17,22 +15,30 @@ export function PptdActivityPanel({
   pageId,
   onClearPage,
   onProposals,
+  onSetup,
+  currentReports,
 }: {
-  backend: PptdBackend;
-  deckId: string;
   onClose: () => void;
   pageLabels: Record<string, string>;
   onSelectPage: (pageId: string) => void;
   onReview: (operationId: string) => void;
-  activity?: ProjectActivityState;
+  activity: ProjectActivityState;
   pageId?: string | null;
   onClearPage?: () => void;
   onProposals?: () => void;
+  onSetup?: () => void;
+  currentReports?: Record<string, PageAgentActivity[]>;
 }) {
   useHuandengLocale();
-  const localActivity = useProjectActivity(backend, deckId, !activity);
-  const { snapshot, connected, error, refresh } = activity ?? localActivity;
+  const { snapshot, connected, error, refresh } = activity;
   const [filter, setFilter] = useState<'all' | 'client' | 'writer'>('all');
+  const scopedCurrent = [
+    ...new Set(
+      (pageId ? (currentReports?.[pageId] ?? []) : Object.values(currentReports ?? {}).flat())
+        .filter((report) => report.status === 'running' || report.status === 'waiting')
+        .map((report) => report.key),
+    ),
+  ];
   const pageTasks = new Set(
     snapshot?.events
       .filter((event) => pageId && event.pageIds?.includes(pageId))
@@ -50,16 +56,16 @@ export function PptdActivityPanel({
   return (
     <section
       data-testid="project-activity"
-      aria-label={t('Project Activity')}
+      aria-label={onSetup ? 'Agent' : t('Project Activity')}
       className="bg-background flex h-[220px] min-h-[130px] max-h-[50vh] shrink-0 resize-y flex-col overflow-hidden border-t"
       onKeyDown={(event) => event.stopPropagation()}
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs">
         <Activity size={14} />
-        <strong>{t('Activity')}</strong>
-        <span className="text-muted-foreground">
-          {connected ? t('Activity stream connected') : t('Activity stream reconnecting…')}
-        </span>
+        <strong>{onSetup ? 'Agent' : t('Activity')}</strong>
+        {!connected && snapshot && (
+          <span className="text-muted-foreground">{t('Showing last recorded activity')}</span>
+        )}
         <fieldset className="ml-3 flex gap-1 border-0 p-0" aria-label={t('Activity filter')}>
           {(['all', 'client', 'writer'] as const).map((kind) => (
             <button
@@ -77,6 +83,11 @@ export function PptdActivityPanel({
             </button>
           ))}
         </fieldset>
+        {onSetup && (
+          <Button size="xs" variant="outline" onClick={onSetup} data-hd-agent-connect>
+            {t('Set up Agent')}
+          </Button>
+        )}
         {onProposals && (
           <Button size="xs" variant="outline" onClick={onProposals} data-hd-review-proposals>
             {t('Review proposals')}
@@ -101,6 +112,12 @@ export function PptdActivityPanel({
           <X size={14} />
         </Button>
       </header>
+
+      {connected && scopedCurrent.length > 0 && (
+        <p className="border-b px-3 py-1 text-xs text-muted-foreground">
+          {t('Current reports: {count}', { count: scopedCurrent.length })}
+        </p>
+      )}
       {pageId && (
         <div
           className="flex items-center gap-2 border-b px-3 py-1 text-xs"
@@ -126,7 +143,9 @@ export function PptdActivityPanel({
         {!events.length && (
           <p className="text-muted-foreground py-4 text-sm">
             {t(
-              'No activity for this Project yet. Connected clients can report task stages; saved changes appear automatically.',
+              snapshot?.events.length
+                ? 'No activity matches this view.'
+                : 'No reports or saved changes yet.',
             )}
           </p>
         )}

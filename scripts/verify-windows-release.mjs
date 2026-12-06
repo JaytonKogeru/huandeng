@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +44,7 @@ delete environment.HUANDENG_DEV_SERVER;
 const nodeEnvironment = { ...environment, ELECTRON_RUN_AS_NODE: '1' };
 const checks = [];
 let application;
+let agent;
 let page;
 let entry;
 const report = {
@@ -62,6 +65,13 @@ async function cli(...arguments_) {
   return JSON.parse(stdout);
 }
 const activeCli = (...arguments_) => cli('--entry', entry, ...arguments_);
+const agentContext = () => agent.callTool({ name: 'huandeng_context', arguments: {} });
+function assertAgentDeck(result, expectedDeckId) {
+  assert.notEqual(result.isError, true, JSON.stringify(result.content).slice(0, 400));
+  const context = JSON.parse(result.content.find((item) => item.type === 'text').text);
+  assert.equal(context.deckId, expectedDeckId);
+  assert.equal(context.writable, true);
+}
 
 async function until(read, accepts, message, timeout = 30000) {
   const deadline = Date.now() + timeout;
@@ -72,6 +82,74 @@ async function until(read, accepts, message, timeout = 30000) {
     await delay(150);
   }
   throw new Error(message);
+}
+
+async function verifyReaderIsolation(writerEpoch) {
+  const children = [];
+  async function openReader() {
+    const lease = createServer();
+    lease.listen(0, '127.0.0.1');
+    await once(lease, 'listening');
+    const { port } = lease.address();
+    await new Promise((resolve, reject) =>
+      lease.close((error) => (error ? reject(error) : resolve())),
+    );
+    const child = fork(
+      cliFile,
+      ['open', entry, '--port', String(port), '--no-browser', '--read-only'],
+      {
+        execPath: executable,
+        execArgv: [],
+        cwd: evidence,
+        env: nodeEnvironment,
+        stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+        windowsHide: true,
+      },
+    );
+    children.push(child);
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), 20000);
+    try {
+      const message = await Promise.race([
+        once(child, 'message', { signal: deadline.signal }).then(([message]) => message),
+        once(child, 'exit', { signal: deadline.signal }).then(([code]) => {
+          throw new Error('Read-only document service did not start: ' + code);
+        }),
+      ]);
+      assert.equal(message.type, 'huandeng:ready');
+      return { child, url: message.url };
+    } finally {
+      deadline.abort();
+      clearTimeout(timer);
+    }
+  }
+  async function stop(child) {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const finished = once(child, 'exit');
+    const timeout = setTimeout(() => child.kill(), 3000);
+    if (child.connected) child.send({ type: 'huandeng:shutdown' }, () => {});
+    try {
+      await finished;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  try {
+    const first = await openReader();
+    const second = await openReader();
+    for (const reader of [first, second]) {
+      const explicit = await cli('--entry', entry, '--url', reader.url, 'inspect');
+      assert.equal(explicit.writable, false);
+      assert.notEqual(explicit.epoch, writerEpoch);
+    }
+    assert.equal((await activeCli('inspect')).epoch, writerEpoch);
+    await stop(first.child);
+    assert.equal((await cli('--url', second.url, 'inspect')).writable, false);
+    assert.equal((await activeCli('inspect')).epoch, writerEpoch);
+  } finally {
+    await Promise.all(children.map(stop));
+  }
+  assert.equal((await activeCli('inspect')).epoch, writerEpoch);
 }
 
 async function editor(targetEntry = entry) {
@@ -141,6 +219,147 @@ async function apply(operations) {
   return result;
 }
 
+async function verifyLegacyDocument() {
+  const folder = path.join(evidence, 'Legacy source');
+  await fs.mkdir(path.join(folder, 'pages'), { recursive: true });
+  entry = path.join(folder, 'deck.pptd');
+  const sourceFile = path.join(folder, 'pages/a.page');
+  const original = [
+    '\uFEFF# Keep the author comment',
+    'elements:',
+    '  - elementId: older-title',
+    '    elementType: text',
+    '    bounds: [40, 25, 440, 60]',
+    '    content:',
+    '      text: "Legacy content" # Do not rewrite this comment',
+    '      fontSize: 32',
+    '    futureField: [keep, opaque, values]',
+    'notes: Original speaker notes',
+    '',
+  ].join('\r\n');
+  const manifest = 'version: v2\r\nsize: [960, 540]\r\npages: [pages/a.page]\r\n';
+  await fs.writeFile(entry, manifest);
+  await fs.writeFile(sourceFile, original);
+  const inspected = await cli('check', entry);
+  assert.equal(inspected.pageCount, 1);
+  assert.equal(inspected.identityPersisted, false);
+  assert.equal(inspected.writable, false);
+  assert.equal(await fs.readFile(sourceFile, 'utf8'), original);
+  assert.equal(await fs.readFile(entry, 'utf8'), manifest);
+  await assert.rejects(fs.stat(path.join(folder, '.huandeng')), { code: 'ENOENT' });
+
+  await start();
+  const initial = await activeCli('inspect');
+  assert.equal(initial.identityPersisted, true);
+  assert.equal(await fs.readFile(sourceFile, 'utf8'), original);
+  const { pageId, pageRevision } = initial.pages[0];
+  const versionRequest = path.join(evidence, 'legacy-version.json');
+  await fs.writeFile(
+    versionRequest,
+    JSON.stringify({
+      requestId: randomUUID(),
+      label: 'Original portable version',
+      expectedPageRevision: pageRevision,
+      expectedMetadataRevision: initial.metadataRevision,
+      actor: 'human',
+    }),
+  );
+  const version = await activeCli('record-version', pageId, versionRequest);
+  await apply([
+    {
+      op: 'element.patch',
+      pageId,
+      elementId: 'older-title',
+      set: { 'content.text': 'Edited content' },
+    },
+  ]);
+  assert.equal(
+    await fs.readFile(sourceFile, 'utf8'),
+    original.replace('Legacy content', 'Edited content'),
+  );
+
+  const story = { purpose: '', audience: '', takeaway: '' };
+  await apply([
+    {
+      op: 'project.replace',
+      project: {
+        schemaVersion: 1,
+        mainStory: story,
+        sections: [],
+        presentations: [
+          {
+            id: 'acceptance',
+            title: 'Same slide twice',
+            story,
+            items: [
+              { id: 'live', kind: 'page', pageId },
+              {
+                id: 'saved',
+                kind: 'page',
+                pageId,
+                versionId: version.versionId,
+                notes: 'Pinned speaker notes',
+              },
+            ],
+          },
+        ],
+      },
+    },
+  ]);
+  const presentation = await activeCli('presentation', 'acceptance');
+  assert.deepEqual(
+    presentation.pages.map((item) => item.occurrenceId),
+    ['acceptance:live:' + pageId, 'acceptance:saved:' + pageId],
+  );
+  assert.equal(presentation.pages[0].data.elements[0].content.text, 'Edited content');
+  assert.equal(presentation.pages[1].data.elements[0].content.text, 'Legacy content');
+  assert.equal(presentation.pages[1].data.notes, 'Pinned speaker notes');
+  const presentationExport = await activeCli('export', 'pptx', '--presentation', 'acceptance');
+  const parts = unzipSync(await fs.readFile(presentationExport.file));
+  assert.match(strFromU8(parts['ppt/slides/slide1.xml']), /Edited content/);
+  assert.match(strFromU8(parts['ppt/slides/slide2.xml']), /Legacy content/);
+  assert.match(strFromU8(parts['ppt/notesSlides/notesSlide2.xml']), /Pinned speaker notes/);
+
+  const edited = await activeCli('inspect');
+  const frame = path.join(evidence, 'old-story-request.json');
+  await fs.writeFile(
+    frame,
+    JSON.stringify({
+      requestId: randomUUID(),
+      expectedMetadataRevision: edited.metadataRevision,
+      actor: 'old-cli',
+      source: 'compatibility test',
+      recordedAt: new Date().toISOString(),
+      requestedChange: 'Keep the outline',
+    }),
+  );
+  await activeCli('frame', pageId, frame);
+  const current = await activeCli('inspect');
+  assert.equal(current.pages[0].metadata.designIntent.requestedChange, 'Keep the outline');
+  const restore = path.join(evidence, 'legacy-restore.json');
+  await fs.writeFile(
+    restore,
+    JSON.stringify({
+      requestId: randomUUID(),
+      expectedPageRevision: current.pages[0].pageRevision,
+      expectedMetadataRevision: current.metadataRevision,
+      actor: 'human',
+    }),
+  );
+  await activeCli('restore', pageId, version.versionId, restore);
+  assert.equal(
+    (await activeCli('inspect', pageId)).data.elements[0].content.text,
+    'Legacy content',
+  );
+  await close();
+  await start();
+  assert.equal((await activeCli('inspect')).pages[0].pageId, pageId);
+  assert.equal(await fs.readFile(entry, 'utf8'), manifest);
+  checks.push(
+    'A legacy YAML Project preserves source comments and identity, supports old Story dispatch, portable restore, and exports both a live and pinned occurrence.',
+  );
+}
+
 try {
   const project = await cli(
     'init',
@@ -167,6 +386,11 @@ try {
   assert.equal((await fetch(`${context.serviceUrl}/__pptd/health`)).status, 200);
   assert.ok([401, 403].includes((await fetch(`${context.serviceUrl}/__pptd/session`)).status));
   checks.push('Protocol 2 CLI authenticates; anonymous session reads are denied.');
+  await verifyReaderIsolation(snapshot.epoch);
+  checks.push(
+    'One writer remains discoverable by Project while two packaged read-only sessions open and close.',
+  );
+
   const elements = [
     {
       elementId: 'smoke-title',
@@ -438,28 +662,58 @@ try {
 
   const transport = new StdioClientTransport({
     command: executable,
-    args: [cliFile, '--entry', entry, 'mcp'],
-    env: nodeEnvironment,
+    args: [path.join(configuration.pluginPath, 'scripts/launch-mcp.mjs')],
+    env: { ...nodeEnvironment, HUANDENG_ENTRY: entry, HUANDENG_CLI: cliFile },
     stderr: 'pipe',
     cwd: evidence,
   });
-  const client = new Client(
-    { name: 'windows-release-smoke', version: '1.0.0' },
-    { capabilities: {} },
+  agent = new Client({ name: 'windows-release-smoke', version: '1.0.0' }, { capabilities: {} });
+  await agent.connect(transport);
+  assert.ok((await agent.listTools()).tools.some((tool) => tool.name === 'huandeng_context'));
+  assertAgentDeck(await agentContext(), snapshot.deckId);
+  const versionFile = path.join(evidence, 'capture-checkpoint.json');
+  const saved = await activeCli('inspect');
+  await fs.writeFile(
+    versionFile,
+    JSON.stringify({
+      requestId: randomUUID(),
+      label: 'Saved review test',
+      expectedPageRevision: saved.pages[0].pageRevision,
+      expectedMetadataRevision: saved.metadataRevision,
+      actor: 'human',
+    }),
   );
-  try {
-    await client.connect(transport);
-    assert.ok((await client.listTools()).tools.some((tool) => tool.name === 'huandeng_context'));
-    const result = await client.callTool({ name: 'huandeng_context', arguments: {} });
-    assert.notEqual(result.isError, true);
-    const text = result.content
-      .filter((item) => item.type === 'text')
-      .map((item) => item.text)
-      .join('\n');
-    assert.ok(text.includes(snapshot.deckId));
-  } finally {
-    await client.close();
+  const version = await activeCli('record-version', pageId, versionFile);
+  assert.equal(version.kind, 'checkpoint');
+  const captureCases = [
+    [{ reviewOperationId: receipt.operationId }, { reviewOperationId: receipt.operationId }],
+    [
+      { inspector: 'animation', sidebar: 'files', locale: 'zh-CN' },
+      { inspector: 'animation', sidebar: 'files', locale: 'zh-CN' },
+    ],
+    [{ inspector: 'layout' }, { inspector: 'properties' }],
+    [{ dialog: 'export' }, { dialog: 'export' }],
+    [
+      { historyVersionId: version.versionId },
+      { view: 'history', historyVersionId: version.versionId },
+    ],
+  ];
+  for (const [options, expected] of captureCases) {
+    const capture = await agent.callTool({
+      name: 'huandeng_editor_capture',
+      arguments: { deckId: snapshot.deckId, pageId, ...options },
+    });
+    assert.notEqual(capture.isError, true, JSON.stringify(capture.content).slice(0, 500));
+    const captured = JSON.parse(capture.content.find((item) => item.type === 'text').text);
+    for (const [key, value] of Object.entries(expected))
+      assert.equal(captured.state[key], value, key);
+    assert.match(captured.path, /^media\/imported\/[a-f0-9]{64}\.png$/);
+    const png = await fs.readFile(path.join(project.root, captured.path));
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   }
+  checks.push(
+    'Packaged MCP captures the actual saved Review, Animation, legacy Layout alias, Export and named History.',
+  );
   checks.push('The bundled MCP stdio server connects and reads the exact Project.');
 
   report.exports = {};
@@ -482,6 +736,27 @@ try {
   }
   checks.push(
     'PDF and PPTX export succeed; PPTX retains editable Office math and a chart workbook.',
+  );
+  const rendered = await activeCli('render', pageId);
+  const png = await fs.readFile(rendered.file);
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(png.readUInt32BE(16), 1920);
+  assert.equal(png.readUInt32BE(20), 1080);
+  report.exports.png = { bytes: png.length, width: 1920, height: 1080 };
+  checks.push('Packaged CLI renders the saved slide to a nonempty PNG at the expected resolution.');
+  const archiveJob = await activeCli('export', 'zip');
+  const archive = await until(
+    () => activeCli('export-status', archiveJob.id),
+    (status) => status.state === 'completed',
+    'The packaged Editor did not finish its project archive.',
+  );
+  const zipBytes = await fs.readFile(archive.result.file);
+  const projectFiles = unzipSync(zipBytes);
+  assert.ok(projectFiles['deck.pptd']);
+  assert.ok(projectFiles['media/science.svg']);
+  report.exports.zip = { bytes: zipBytes.length, fileName: archive.result.fileName };
+  checks.push(
+    'The packaged Editor publishes an editable project ZIP with the manifest and originals.',
   );
 
   await application.evaluate(({ dialog }, directory) => {
@@ -558,7 +833,18 @@ try {
   );
 
   await close();
+  await until(
+    agentContext,
+    (result) => result.isError === true,
+    'The Agent still reports a live Project after its writer closed.',
+    10000,
+  );
   await start();
+  const reopenedSession = await activeCli('inspect');
+  assert.notEqual(reopenedSession.epoch, snapshot.epoch);
+  assertAgentDeck(await agentContext(), reopenedSession.deckId);
+  assert.equal(reopenedSession.deckId, snapshot.deckId);
+  checks.push('The same packaged Agent stdio connection resumes the same Project after a restart.');
   const reopened = await activeCli('inspect', pageId);
   assert.equal(
     reopened.data.notes,
@@ -568,6 +854,8 @@ try {
   assert.ok(reopened.data.elements.some((element) => element.elementId === 'smoke-shape'));
   checks.push('Normal close and reopen retain the saved page, notes and original assets.');
   await close();
+  await verifyLegacyDocument();
+  await close();
   report.passed = true;
 } catch (error) {
   report.error = String(error.message ?? error);
@@ -575,6 +863,7 @@ try {
     await page.screenshot({ path: path.join(evidence, 'failure.png') }).catch(() => {});
   throw error;
 } finally {
+  await agent?.close().catch(() => {});
   await close().catch(() => {});
   await fs.writeFile(path.join(evidence, 'result.json'), `${JSON.stringify(report, null, 2)}\n`);
   process.stdout.write(

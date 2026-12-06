@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { acquireEditorCapture, acquireImage } from './asset-acquisition';
+import {
+  acquireEditorCapture,
+  acquireEditorMarkupCapture,
+  acquireImage,
+} from './asset-acquisition';
 import { HuandengClient } from './client';
 import { captureEditor } from './editor-capture';
 import { deckFixture } from './fixtures.test-utils';
@@ -62,6 +66,38 @@ describe('acquisition through an existing writer', () => {
     await expect(
       acquireImage(connection, { deckId: snapshot.deckId, name: 'x', ...source }),
     ).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+  });
+  it('returns markup bytes without an asset write even on a read-only project and guards metadata', async () => {
+    const { connection, snapshot, request, session } = client();
+    snapshot.writable = false;
+    const page = snapshot.pages[0];
+    page.pageRevision = `sha256:${'a'.repeat(64)}`;
+    page.renderRevision = `sha256:${'b'.repeat(64)}`;
+    const input = {
+      deckId: snapshot.deckId,
+      markup: true,
+      pageId: page.pageId,
+      pageRevision: page.pageRevision,
+      renderRevision: page.renderRevision,
+    };
+    vi.mocked(captureEditor).mockResolvedValue({
+      bytes: Buffer.from('png'),
+      state: { markup: true } as never,
+      source: 'real-web-editor',
+      capturedAt: 'now',
+      preventedSelectionWrites: 1,
+    });
+    const result = await acquireEditorMarkupCapture(connection, input);
+    expect(result.bytes).toEqual(Buffer.from('png'));
+    expect(request).not.toHaveBeenCalled();
+    await expect(acquireEditorCapture(connection, input)).rejects.toThrow('cannot be imported');
+    session
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce({ ...snapshot, metadataRevision: `sha256:${'d'.repeat(64)}` });
+    await expect(acquireEditorMarkupCapture(connection, input)).rejects.toMatchObject({
+      code: 'REVISION_CONFLICT',
+    });
     expect(request).not.toHaveBeenCalled();
   });
   it('imports an actual capture only after checking the document is unchanged', async () => {

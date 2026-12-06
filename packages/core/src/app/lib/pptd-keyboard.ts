@@ -28,7 +28,7 @@ export type EditorKeyboardCommand =
     }
   | { type: 'remove-elements' | 'remove-page' | 'duplicate' | 'add-page' }
   | { type: 'group'; ungroup: boolean }
-  | { type: 'tool'; key: 'v' | 't' | 'r' | 'l' }
+  | { type: 'tool'; key: 'v' | 't' | 'r' | 'l' | 'b' | 'e' }
   | { type: 'nudge'; dx: number; dy: number }
   | { type: 'focus-region' | 'page-step'; direction: -1 | 1 }
   | { type: 'page-boundary'; end: boolean }
@@ -41,6 +41,15 @@ type KeyboardInput = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey
   keyCode?: number;
   repeat?: boolean;
 };
+
+export function isRefreshViewShortcut(event: KeyboardInput): boolean {
+  return (
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === 'r'
+  );
+}
 
 export function resolveWorkspaceDocumentClose(
   activePath: string | null,
@@ -141,8 +150,8 @@ export function resolveEditorKeyboardCommand(
   }
   if (!control && (key === 'delete' || key === 'backspace')) return { type: 'remove-elements' };
   if (scope === 'layers' || control) return null;
-  if (['v', 't', 'r', 'l'].includes(key))
-    return { type: 'tool', key: key as 'v' | 't' | 'r' | 'l' };
+  if (['v', 't', 'r', 'l'].includes(key) || (!event.shiftKey && ['b', 'e'].includes(key)))
+    return { type: 'tool', key: key as 'v' | 't' | 'r' | 'l' | 'b' | 'e' };
   const step = event.shiftKey ? 10 : 1;
   if (key === 'arrowleft' || key === 'arrowright')
     return { type: 'nudge', dx: key === 'arrowleft' ? -step : step, dy: 0 };
@@ -233,25 +242,30 @@ export function focusWorkspaceRegion(direction: -1 | 1): void {
     controls[(next + controls.length) % controls.length]?.focus();
     return;
   }
-  const regions = [
-    ...document.querySelectorAll<HTMLElement>(
-      '[data-hd-focus-region], [data-hd-keyboard-region="timeline"]',
-    ),
-  ].filter((element) => element.getClientRects().length > 0 && !element.closest('[hidden]'));
+  const regionSelector = '[data-hd-focus-region], [data-hd-keyboard-region="timeline"]';
+  const regions = [...document.querySelectorAll<HTMLElement>(regionSelector)].filter(
+    (element) => element.getClientRects().length > 0 && !element.closest('[hidden], [inert]'),
+  );
   if (!regions.length) return;
-  const index = regions.findIndex((region) => region.contains(document.activeElement));
+  const owner = document.activeElement?.closest<HTMLElement>(regionSelector);
+  const index = owner ? regions.indexOf(owner) : -1;
   const next = index < 0 ? (direction === 1 ? 0 : regions.length - 1) : index + direction;
   const region = regions[(next + regions.length) % regions.length];
   if (region.hasAttribute('data-hd-editor-canvas')) {
     region.focus({ preventScroll: true });
     return;
   }
-  const visible = (selector: string) =>
-    [...region.querySelectorAll<HTMLElement>(selector)].find(
-      (element) => element.getClientRects().length > 0,
+  const visible = (targetSelector: string) =>
+    [...region.querySelectorAll<HTMLElement>(targetSelector)].find(
+      (element) =>
+        element.closest(regionSelector) === region &&
+        !element.matches(':disabled, [aria-disabled="true"]') &&
+        !element.closest('[hidden], [inert]') &&
+        element.getClientRects().length > 0,
     );
   const target =
     visible('[data-hd-thumbnail][tabindex="0"]') ??
+    visible('[data-hd-cut-entry][tabindex="0"]') ??
     visible('[data-hd-element-id][tabindex="0"]') ??
     visible(
       'input:not(:disabled), textarea:not(:disabled), select:not(:disabled), button:not(:disabled):not([tabindex="-1"]), [tabindex="0"]',
@@ -280,6 +294,7 @@ export const EDITOR_KEYBOARD_HELP = [
       ['Ctrl+Shift+> / <', 'Increase / decrease selected text size'],
       ['Ctrl+] / [', 'Bring forward / send backward one layer'],
       ['Ctrl+Shift+] / [', 'Bring to front / send to back'],
+      ['B / E', '画笔 / 擦除笔迹'],
       ['V / T / R / L', '选择 / 文字 / 矩形 / 直线工具；曲线用工具栏按钮'],
       ['Ctrl+Wheel', 'Zoom the canvas at the pointer'],
       ['Shift+Wheel', 'Scroll the canvas horizontally'],
@@ -294,6 +309,7 @@ export const EDITOR_KEYBOARD_HELP = [
       ['F6 / Shift+F6', '切换到下一个 / 上一个面板'],
       ['Ctrl+M', '新增主库页面；演讲中打开编排'],
       ['Ctrl+S', '保存当前页面草稿'],
+      ['Ctrl+R', '刷新视图与图片，保留未保存的编辑'],
       ['Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y', '撤销 / 重做文档操作'],
       ['F1', '打开键盘操作帮助'],
     ],

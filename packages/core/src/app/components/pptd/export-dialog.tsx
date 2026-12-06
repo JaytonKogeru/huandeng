@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { uiText as t, useHuandengLocale } from '@/lib/huandeng-locale';
 import { type PptdBackend, PptdClientError } from '@/lib/pptd-backend';
+import { composeCut } from '../../../pptd/cut-sheet';
 import { visiblePages } from '../../../pptd/page-visibility';
 import type { DeckSnapshot, PageSnapshot } from '../../../pptd/types';
 import type { VideoCapabilities } from '../../../pptd/video-encoder';
@@ -29,6 +30,7 @@ export function ExportDialog({
   onOpenChange,
   backend,
   snapshot,
+  hasTracks = false,
   page,
   blocked,
   beforeExport,
@@ -38,10 +40,11 @@ export function ExportDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   backend: PptdBackend;
-  snapshot: DeckSnapshot;
+  snapshot?: DeckSnapshot;
+  hasTracks?: boolean;
   page?: PageSnapshot;
   blocked: boolean;
-  beforeExport: () => Promise<unknown>;
+  beforeExport: () => Promise<{ hasTracks: boolean } | undefined>;
   onReport: (reportUrl: string) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
@@ -49,11 +52,25 @@ export function ExportDialog({
   const [format, setFormat] = useState<'pptx' | 'pdf' | 'png' | 'mp4' | 'zip'>('pptx');
   const [scope, setScope] = useState<'collection' | 'page'>('collection');
   const [includeHidden, setIncludeHidden] = useState(false);
+  const [sourceOnly, setSourceOnly] = useState(false);
+  const selectedPresentationId = snapshot?.presentationId ?? null;
+  const includeCut = hasTracks && !sourceOnly;
   const archiveEntry =
-    snapshot.metadata.entry ||
-    snapshot.entry.replace(/\\/g, '/').split('/').at(-1) ||
-    snapshot.entry;
-  const hiddenCount = snapshot.pages.filter((item) => item.metadata.hidden).length;
+    snapshot?.metadata.entry ||
+    snapshot?.entry.replace(/\\/g, '/').split('/').at(-1) ||
+    'deck.pptd';
+  const hiddenCount = snapshot?.pages.filter((item) => item.metadata.hidden).length ?? 0;
+  const changeOpen = (next: boolean) => {
+    if (!next) {
+      setSourceOnly(false);
+      if (!working) {
+        setJob(null);
+        setResult(null);
+        setError(null);
+      }
+    }
+    onOpenChange(next);
+  };
   const [resolution, setResolution] = useState<720 | 1080>(720);
   const [fps, setFps] = useState<24 | 30>(30);
   const [staticSeconds, setStaticSeconds] = useState('3');
@@ -73,9 +90,17 @@ export function ExportDialog({
   }, [starting, onBusyChange]);
   const options = useMemo(
     () => ({
-      presentationId: snapshot.presentationId ?? null,
-      includeHidden,
-      ...(scope === 'page' && page ? { pageId: page.pageId, occurrenceId: page.occurrenceId } : {}),
+      presentationId: selectedPresentationId,
+      includeHidden: scope === 'page' ? page?.metadata.hidden === true : includeHidden,
+      ...(scope === 'page' && page
+        ? {
+            pageId: page.pageId,
+            occurrenceId: page.occurrenceId,
+            ...(selectedPresentationId && page.occurrenceId
+              ? { expectedVersionId: page.versionId ?? null }
+              : {}),
+          }
+        : {}),
       resolution,
       fps,
       staticDurationMs: Math.round(Number(staticSeconds) * 1000),
@@ -83,7 +108,7 @@ export function ExportDialog({
       cueHoldMs: Math.round(Number(cueSeconds) * 1000),
     }),
     [
-      snapshot.presentationId,
+      selectedPresentationId,
       includeHidden,
       scope,
       page,
@@ -95,14 +120,18 @@ export function ExportDialog({
     ],
   );
   const preview = useMemo(() => {
+    if (!snapshot || format !== 'mp4') return { plan: null, error: null };
     try {
       if (![staticSeconds, endSeconds, cueSeconds].every((value) => value.trim() !== ''))
         throw new Error('请输入停留时间。');
-      return { plan: createVideoPlan(snapshot, options), error: null };
+      const selected = includeCut
+        ? composeCut(snapshot, undefined, { includeHidden: options.includeHidden })
+        : snapshot;
+      return { plan: createVideoPlan(selected, options), error: null };
     } catch (failure) {
       return { plan: null, error: failure instanceof Error ? failure.message : String(failure) };
     }
-  }, [snapshot, options, staticSeconds, endSeconds, cueSeconds]);
+  }, [snapshot, format, includeCut, options, staticSeconds, endSeconds, cueSeconds]);
 
   useEffect(() => {
     if (!open || format !== 'mp4') return;
@@ -163,23 +192,34 @@ export function ExportDialog({
   }, [job?.id, active, backend, onReport]);
 
   const start = async () => {
+    if (!snapshot || blocked) return;
     setStarting(true);
     setError(null);
     setResult(null);
     setJob(null);
     setCancelling(false);
     try {
-      await beforeExport();
+      const prepared = await beforeExport();
+      // Freeze the choice at the click: tracks added during preparation never turn a source-only export into a cut.
+      if (format !== 'zip' && includeCut && prepared?.hasTracks === false)
+        throw new Error('Tracks changed. Review the output content and start again.');
       if (format === 'zip') setJob(await backend.startProjectArchive());
-      else if (format === 'mp4') setJob(await backend.startVideo(options));
+      else if (format === 'mp4')
+        setJob(await backend.startVideo(includeCut ? { ...options, includeCut } : options));
       else {
         const output =
           format === 'png' && page
-            ? await backend.render(page.pageId, page.occurrenceId, snapshot.presentationId)
+            ? await backend.render(page.pageId, page.occurrenceId, selectedPresentationId, {
+                ...(includeCut ? { includeCut, includeHidden: page.metadata.hidden === true } : {}),
+                ...(selectedPresentationId && page.occurrenceId
+                  ? { expectedVersionId: page.versionId ?? null }
+                  : {}),
+              })
             : await backend.export(
                 format as 'pptx' | 'pdf',
-                snapshot.presentationId ?? null,
+                selectedPresentationId,
                 includeHidden,
+                includeCut,
               );
         setResult(output as ExportResult);
         onReport(output.reportUrl);
@@ -192,7 +232,7 @@ export function ExportDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogContent
         className="max-h-[calc(100dvh-3rem)] overflow-y-auto sm:max-w-xl"
         data-hd-export-dialog
@@ -240,10 +280,16 @@ export function ExportDialog({
                 {format === 'zip' && <option value="project">{t('Entire Project')}</option>}
                 <option value="collection">
                   {t('{value0} · {value1}{value2}页', {
-                    value0: snapshot.presentationId ? snapshot.title : t('主幻灯片'),
+                    value0: snapshot
+                      ? snapshot.presentationId
+                        ? snapshot.title
+                        : t('主幻灯片')
+                      : t('Current sequence'),
                     value1: includeHidden
-                      ? snapshot.pages.length
-                      : visiblePages(snapshot.pages).length,
+                      ? (snapshot?.pages.length ?? 0)
+                      : snapshot
+                        ? visiblePages(snapshot.pages).length
+                        : 0,
                     value2: ' ',
                   })}
                 </option>
@@ -253,6 +299,36 @@ export function ExportDialog({
               </select>
             </label>
           </div>
+          {format !== 'zip' && !hasTracks && (
+            <div className="space-y-1 text-xs" data-hd-export-content-summary>
+              <div>{t('Output content')}</div>
+              <p className="m-0 text-sm text-muted-foreground" role="status">
+                {t(snapshot ? 'Source slides only (no tracks)' : 'Checking tracks…')}
+              </p>
+            </div>
+          )}
+          {hasTracks && format !== 'zip' && (
+            <label className="block space-y-1.5 text-xs">
+              {t('Output content')}
+              <select
+                data-hd-export-content
+                aria-label={t('Output content')}
+                value={sourceOnly ? 'source-only' : 'with-tracks'}
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                onChange={(event) => setSourceOnly(event.target.value === 'source-only')}
+              >
+                <option value="with-tracks">{t('With tracks')}</option>
+                <option value="source-only">{t('Source slides only')}</option>
+              </select>
+              <span className="block text-xs text-muted-foreground" data-hd-export-content-hint>
+                {t(
+                  sourceOnly
+                    ? 'Matches the source canvas.'
+                    : 'Includes the layers visible in Cut Desk.',
+                )}
+              </span>
+            </label>
+          )}
           {format === 'zip' && (
             <p
               className="text-xs leading-relaxed text-muted-foreground"
@@ -368,13 +444,23 @@ export function ExportDialog({
             </>
           ) : (
             <p className="rounded-md bg-muted/60 px-3 py-2.5 text-xs text-muted-foreground">
-              {t('输出基础版式中的静态画面。需要播放关键帧动画，请选择“动画视频 · MP4”。')}
+              {format === 'zip'
+                ? t('Full project ZIP preserves editable project files and assets.')
+                : t('输出基础版式中的静态画面。需要播放关键帧动画，请选择“动画视频 · MP4”。')}
             </p>
           )}
+          {format !== 'zip' &&
+            snapshot?.pages.some((item) =>
+              item.data.elements.some((element) => element.elementType === 'video'),
+            ) && (
+              <p className="rounded-md bg-muted/60 px-3 py-2.5 text-xs text-muted-foreground">
+                {t('视频对象使用封面导出；要保留可播放的视频，请选择完整项目 ZIP。')}
+              </p>
+            )}
         </fieldset>
-        {blocked && (
-          <p role="alert" className="text-xs text-amber-700">
-            {t('请先保存或放弃项目、Story、图表和动画草稿，再开始导出。')}
+        {(blocked || !snapshot) && (
+          <p role="alert" className="text-xs text-warning">
+            {t('Save or discard the pending drafts before exporting.')}
           </p>
         )}
         {(working || job) && (
@@ -460,12 +546,12 @@ export function ExportDialog({
           </div>
         )}
         {result?.warnings?.map((warning) => (
-          <p key={warning} className="text-amber-800 dark:text-amber-300" role="status">
+          <p key={warning} className="text-warning" role="status">
             {warning}
           </p>
         ))}
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="ghost" onClick={() => changeOpen(false)}>
             {t('关闭')}
           </Button>
           {active && job ? (
@@ -488,6 +574,7 @@ export function ExportDialog({
               disabled={
                 starting ||
                 blocked ||
+                !snapshot ||
                 (format !== 'zip' && !snapshot.pages.length) ||
                 (format === 'mp4' && (!capability?.available || !!preview.error)) ||
                 (format === 'png' && !page)

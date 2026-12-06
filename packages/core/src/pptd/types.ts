@@ -1,4 +1,5 @@
 import type { PageAnimation } from './animation-model';
+import type { CutAnchorKind, CutReplaceOperation, CutSheet } from './cut-sheet';
 import type { PageTransition } from './page-transition';
 
 export type Revision = `sha256:${string}`;
@@ -36,7 +37,21 @@ export interface RecipeBinding {
   [key: string]: unknown;
 }
 
+/** Editor reference marks; never drawable slide elements or speaker notes. */
+export interface SlideReviewAnnotation {
+  id: string;
+  points: Array<[number, number]>;
+  /** Additional disjoint paths from this annotation, after the legacy first path. */
+  strokes?: Array<Array<[number, number]>>;
+  note: string;
+  resolved?: boolean;
+  elementId?: string;
+  pageRevision: Revision;
+  renderRevision: Revision;
+}
+
 export interface SlideIdentity {
+  reviewAnnotations?: SlideReviewAnnotation[];
   shortCode: string | null;
   hidden?: boolean;
   label?: string;
@@ -57,6 +72,7 @@ export interface ProjectMetadata {
   slides: Record<string, SlideIdentity>;
   designPolicy?: string;
   project?: ProjectModel;
+  cutSheets?: CutSheet[];
   [key: string]: unknown;
 }
 
@@ -67,6 +83,7 @@ export interface Diagnostic {
   pageId?: string;
   elementId?: string;
   path?: string;
+  cutAnchor?: { track: string; kind: CutAnchorKind };
 }
 
 export interface ElementRef {
@@ -171,6 +188,26 @@ export interface CreatePageCheckpointRequest {
   actor?: string;
 }
 
+export interface CreateProjectCheckpointsRequest {
+  requestId: string;
+  deckId: string;
+  epoch: string;
+  label: string;
+  actor?: string;
+  expected: {
+    manifest: Revision;
+    metadata: Revision | null;
+    pages: Record<string, Revision | null>;
+  };
+}
+
+export interface ProjectCheckpointsResult {
+  saved: PageVersionSummary[];
+  baselines: number;
+  unchanged: number;
+  failed: { pageId: string; shortCode: string | null; message: string }[];
+}
+
 export interface RestorePageVersionRequest {
   pageId: string;
   versionId: string;
@@ -183,6 +220,8 @@ export interface RestorePageVersionRequest {
 
 export interface DeckSnapshot {
   projectGuidance?: ProjectAuthoringGuidance;
+  /** Current project assets used by the cut, separate from raw page snapshots/history. */
+  cutAssetRevisions?: Record<string, Revision | null>;
   kind: 'pptd';
   presentationId?: string;
   deckId: string;
@@ -321,8 +360,15 @@ export interface RecipeResetOperation {
   };
 }
 
+export interface ProjectTitleOperation {
+  op: 'project.title.set';
+  title: string;
+}
+
 export type PptdOperation =
+  | ProjectTitleOperation
   | ProjectReplaceOperation
+  | CutReplaceOperation
   | ElementPatchOperation
   | ElementAddOperation
   | ElementRemoveOperation

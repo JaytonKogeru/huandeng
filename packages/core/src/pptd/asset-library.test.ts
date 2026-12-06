@@ -53,6 +53,53 @@ async function fixture() {
 }
 
 describe('project asset discovery and precise usages', () => {
+  it('shows cut-only assets as used without pretending the Main page owns them', async () => {
+    const { root, snapshot } = await fixture();
+    snapshot.metadata.cutSheets = [
+      {
+        schemaVersion: 1,
+        sequenceId: null,
+        groups: [
+          {
+            id: 'badge',
+            title: 'Lab badge',
+            scope: { kind: 'all' },
+            layers: [
+              {
+                id: 'plate',
+                element: {
+                  elementId: 'plate',
+                  elementType: 'image',
+                  src: 'media/unused.svg',
+                  bounds: [0, 0, 0.2, 0.2],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    const underTrack = await readAssetLibrary(root, snapshot, {
+      filter: 'used',
+      query: 'lab badge',
+    });
+    expect(underTrack.items).toEqual([
+      expect.objectContaining({
+        path: 'media/unused.svg',
+        usage: [],
+        cutUsage: [expect.objectContaining({ groupId: 'badge', track: 'Lab badge' })],
+      }),
+    ]);
+    expect((await readAssetLibrary(root, snapshot, { filter: 'unused' })).items).toEqual([]);
+    expect(
+      (
+        await readAssetLibrary(root, snapshot, {
+          pageId: snapshot.pages[0].pageId,
+          query: 'lab badge',
+        })
+      ).items,
+    ).toEqual([]);
+  });
   it('finds files, deduplicates references and retains the element and source name for repair', async () => {
     const { root, snapshot } = await fixture();
     const before = structuredClone(snapshot);

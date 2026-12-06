@@ -4,9 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import huandengPluginManifest from '../../../../plugins/huandeng/plugin.json';
 import { HuandengClient } from './client';
 import { auditSlideDesign } from './design-audit';
+import { captureEditor } from './editor-capture';
+import { deckFixture } from './fixtures.test-utils';
 import { createMcpServer } from './mcp';
 import { insightFixture } from './project-insights.test-utils';
 
+vi.mock('./editor-capture', () => ({ captureEditor: vi.fn() }));
 const close: (() => Promise<void>)[] = [];
 afterEach(async () => {
   await Promise.allSettled(close.splice(0).map((cleanup) => cleanup()));
@@ -16,7 +19,7 @@ afterEach(async () => {
 async function connection() {
   const writer = new HuandengClient('http://127.0.0.1:4850', 'test-agent-token');
   const request = vi.spyOn(writer, 'request').mockResolvedValue({ ok: true });
-  const server = createMcpServer(writer);
+  const server = createMcpServer(() => writer);
   const client = new Client({ name: 'huandeng-test', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   close.push(
@@ -25,7 +28,7 @@ async function connection() {
   );
   await server.connect(serverTransport);
   await client.connect(clientTransport);
-  return { client, request };
+  return { client, request, writer };
 }
 
 describe('HUANDENG MCP project and Story context', () => {
@@ -106,7 +109,7 @@ describe('HUANDENG MCP project and Story context', () => {
     expect(properties?.agentFamily).toMatchObject({
       enum: expect.arrayContaining(['chatgpt', 'claude', 'deepseek', 'hermes', 'other']),
     });
-    expect(tools).toHaveLength(25);
+    expect(tools).toHaveLength(27);
     const args = {
       deckId: 'selected-project',
       requestId: 'phase',
@@ -172,7 +175,7 @@ describe('HUANDENG MCP project and Story context', () => {
   it('advertises the three context tools as read-only alongside the compatible writer tools', async () => {
     const { client } = await connection();
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(25);
+    expect(tools).toHaveLength(27);
     for (const name of [
       'huandeng_story_briefing',
       'huandeng_presentation_read',
@@ -237,6 +240,64 @@ describe('HUANDENG MCP project and Story context', () => {
     expect(request).toHaveBeenLastCalledWith('/transactions', transaction);
   });
 
+  it('downloads a rendered image with the selected Project capability and no redirects', async () => {
+    const { client, request } = await connection();
+    request.mockResolvedValueOnce({
+      url: '/__pptd/exports/render-job/download',
+      report: { format: 'png' },
+    });
+    const bytes = Buffer.from('rendered-image');
+    const fetchImage = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async (_url, options) =>
+        new Response(
+          options?.headers &&
+            (options.headers as Record<string, string>)['x-huandeng-token'] === 'test-agent-token'
+            ? bytes
+            : null,
+          {
+            status:
+              options?.headers &&
+              (options.headers as Record<string, string>)['x-huandeng-token'] === 'test-agent-token'
+                ? 200
+                : 403,
+            headers: { 'content-type': 'image/png' },
+          },
+        ),
+    );
+    const result = await client.callTool({
+      name: 'huandeng_render',
+      arguments: { pageId: 'stable-page' },
+    });
+    expect(request).toHaveBeenLastCalledWith('/render', { pageId: 'stable-page' });
+    expect(fetchImage).toHaveBeenCalledWith(
+      new URL('http://127.0.0.1:4850/__pptd/exports/render-job/download'),
+      { headers: { 'x-huandeng-token': 'test-agent-token' }, redirect: 'error' },
+    );
+    expect(result).toMatchObject({
+      content: [
+        { type: 'image', mimeType: 'image/png', data: bytes.toString('base64') },
+        { type: 'text', text: JSON.stringify({ format: 'png' }) },
+      ],
+    });
+  });
+
+  it.each([
+    'https://example.com/__pptd/exports/render-job/download',
+    'http://127.0.0.1:4851/__pptd/exports/render-job/download',
+    'http://untrusted@127.0.0.1:4850/__pptd/exports/render-job/download',
+    '/__pptd/session',
+  ])('does not send Project credentials to an unexpected render URL: %s', async (url) => {
+    const { client, request } = await connection();
+    request.mockResolvedValueOnce({ url, report: {} });
+    const fetchImage = vi.spyOn(globalThis, 'fetch');
+    const result = await client.callTool({
+      name: 'huandeng_render',
+      arguments: { pageId: 'stable-page' },
+    });
+    expect(result).toMatchObject({ isError: true });
+    expect(fetchImage).not.toHaveBeenCalled();
+  });
+
   it('routes video start, status and cancellation through the shared service', async () => {
     const { client, request } = await connection();
     const args = {
@@ -259,6 +320,34 @@ describe('HUANDENG MCP project and Story context', () => {
     expect(request).toHaveBeenLastCalledWith('/export', { format: 'pptx' });
   });
 
+  it('returns inline PNG for markup without importing it or returning note text', async () => {
+    const { client, request, writer } = await connection();
+    const snapshot = deckFixture(),
+      page = snapshot.pages[0];
+    page.pageRevision = `sha256:${'a'.repeat(64)}`;
+    page.renderRevision = `sha256:${'b'.repeat(64)}`;
+    vi.spyOn(writer, 'session').mockResolvedValue(snapshot);
+    const args = {
+      markup: true,
+      deckId: snapshot.deckId,
+      pageId: page.pageId,
+      pageRevision: page.pageRevision,
+      renderRevision: page.renderRevision,
+    };
+    vi.mocked(captureEditor).mockResolvedValueOnce({
+      bytes: Buffer.from('PNG image'),
+      state: args as never,
+      source: 'real-web-editor',
+      capturedAt: 'now',
+      preventedSelectionWrites: 1,
+    });
+    const result = await client.callTool({ name: 'huandeng_editor_capture', arguments: args });
+    expect(result.content).toEqual([
+      { type: 'text', text: expect.stringContaining('"assetImported":false') },
+      { type: 'image', data: Buffer.from('PNG image').toString('base64'), mimeType: 'image/png' },
+    ]);
+    expect(request).not.toHaveBeenCalled();
+  });
   it('advertises bound asset acquisition without arbitrary browser or filesystem input', async () => {
     const { client } = await connection();
     const { tools } = await client.listTools();
@@ -276,6 +365,8 @@ describe('HUANDENG MCP project and Story context', () => {
     );
     expect(capture?.inputSchema.properties).toHaveProperty('historyVersionId');
     expect(capture?.inputSchema.properties).toHaveProperty('reviewOperationId');
+    for (const field of ['markup', 'pageRevision', 'renderRevision'])
+      expect(capture?.inputSchema.properties).toHaveProperty(field);
     expect(tools.find((tool) => tool.name === 'huandeng_asset_import')).toMatchObject({
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
       inputSchema: { required: ['deckId', 'name'], additionalProperties: false },

@@ -1,5 +1,6 @@
 import {
   type ComponentProps,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -7,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { wheelZoomScale } from '@/lib/pptd-viewport-zoom';
 import type { PageAnimation } from '../../../pptd/animation-model';
 import type { PageTransition } from '../../../pptd/page-transition';
@@ -16,8 +18,11 @@ import { type EmptySlideActions, EmptySlideStart } from './empty-slide-start';
 
 interface AuthoringWorkspaceProps {
   canvas: ComponentProps<typeof PptdEditorCanvas>;
+  footer?: ReactNode;
+  paint?: ReactNode;
   onZoom?: (scale: number) => void;
   timelineOpen: boolean;
+  timelineTarget?: HTMLElement | null;
   timelineDisabled: boolean;
   previewResetKey: number;
   onTimelineChange: (
@@ -36,8 +41,11 @@ interface AuthoringWorkspaceProps {
 
 export function AuthoringWorkspace({
   canvas,
+  footer,
+  paint,
   onZoom,
   timelineOpen,
+  timelineTarget,
   timelineDisabled,
   previewResetKey,
   onTimelineChange,
@@ -120,14 +128,30 @@ export function AuthoringWorkspace({
         : canvas.page,
     [canvas.page, previewTimeline],
   );
+  const timeline =
+    !paint && timelineOpen ? (
+      <AnimationPanel
+        page={canvas.page}
+        selectedIds={canvas.selectedIds}
+        disabled={timelineDisabled}
+        previewResetKey={previewResetKey}
+        onChange={onTimelineChange}
+        onPreview={showPreview}
+        onDirtyChange={onTimelineDirty}
+        onTransitionChange={onTransitionChange}
+        onSelectTargets={onSelectTargets}
+      />
+    ) : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-hd-authoring-workspace>
       <EmptySlideStart
         page={canvas.page}
-        disabled={canvas.disabled || timelineOpen || !!canvas.insertionTool}
+        disabled={canvas.disabled || timelineOpen || !!canvas.insertionTool || !!paint}
         actions={emptySlideActions}
       />
+      {paint}
       <div
+        hidden={!!paint}
         ref={viewportRef}
         className="relative min-h-0 flex-1 overflow-auto p-6 md:p-8"
         data-hd-canvas-viewport
@@ -156,19 +180,12 @@ export function AuthoringWorkspace({
           />
         </div>
       </div>
-      {timelineOpen && (
-        <AnimationPanel
-          page={canvas.page}
-          selectedIds={canvas.selectedIds}
-          disabled={timelineDisabled}
-          previewResetKey={previewResetKey}
-          onChange={onTimelineChange}
-          onPreview={showPreview}
-          onDirtyChange={onTimelineDirty}
-          onTransitionChange={onTransitionChange}
-          onSelectTargets={onSelectTargets}
-        />
-      )}
+      {!paint && footer}
+      {timelineTarget === undefined
+        ? timeline
+        : timelineTarget && timeline
+          ? createPortal(timeline, timelineTarget)
+          : null}
     </div>
   );
 }

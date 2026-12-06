@@ -1,4 +1,4 @@
-import { ChevronDown, Shapes } from 'lucide-react';
+import { Minus, Shapes, Smile, Spline } from 'lucide-react';
 import { uiText as t, useHuandengLocale } from '@/lib/huandeng-locale';
 import type { InsertionTool } from '@/lib/pptd-insertion';
 import { presetShapePath, SHAPE_PRESETS } from '../../../pptd/shape-presets';
@@ -14,12 +14,15 @@ export function ShapeInsertMenu({
   disabled,
   active,
   onChoose,
+  onInsertIcon,
 }: {
   disabled: boolean;
   active: boolean;
   onChoose: (tool: InsertionTool) => void;
+  onInsertIcon?: () => void;
 }) {
-  useHuandengLocale();
+  const { locale } = useHuandengLocale();
+  const zh = locale.startsWith('zh');
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -29,19 +32,42 @@ export function ShapeInsertMenu({
             variant={active ? 'secondary' : 'ghost'}
             disabled={disabled}
             aria-label={t('选择形状')}
+            title={t('选择形状')}
             aria-pressed={active}
           />
         }
       >
         <Shapes />
-        {t('形状')}
-        <ChevronDown className="size-3" />
+        <span className="hd-toolbar-label hd-toolbar-menu-label">{t('形状')}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
         className="grid w-72 grid-cols-3 gap-1 p-2"
         aria-label={t('形状种类')}
       >
+        <DropdownMenuItem
+          onClick={() => onChoose({ kind: 'line' })}
+          className="flex-col justify-center gap-1.5 py-2.5 text-[11px]"
+        >
+          <Minus />
+          {zh ? '\u76f4\u7ebf' : 'Straight line'}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => onChoose({ kind: 'line', curve: 'smooth' })}
+          className="flex-col justify-center gap-1.5 py-2.5 text-[11px]"
+        >
+          <Spline />
+          {zh ? '\u66f2\u7ebf' : 'Curve'}
+        </DropdownMenuItem>
+        {onInsertIcon && (
+          <DropdownMenuItem
+            onClick={onInsertIcon}
+            className="flex-col justify-center gap-1.5 py-2.5 text-[11px]"
+          >
+            <Smile />
+            {zh ? '\u56fe\u6807' : 'Icon'}
+          </DropdownMenuItem>
+        )}
         {SHAPE_PRESETS.map(([name, label]) => {
           const path = presetShapePath(name, 28, 24);
           return (

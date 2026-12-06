@@ -1,4 +1,5 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+import { createInkElement, type InkStyle } from '@/lib/pptd-ink';
 import { type CanvasPoint, createPlacedElement, type InsertionTool } from '@/lib/pptd-insertion';
 import { lineSvgPath } from '@/lib/pptd-line-curve';
 import { presetShapePath } from '../../../pptd/shape-presets';
@@ -8,13 +9,18 @@ export function InsertionLayer({
   tool,
   size,
   onPlace,
+  inkStyle,
+  blocked = false,
 }: {
   tool: InsertionTool;
   size: PageSize;
   onPlace: (element: PptdElement) => void;
+  inkStyle?: InkStyle;
+  blocked?: boolean;
 }) {
   const gesture = useRef<{
     start: CanvasPoint;
+    samples: (CanvasPoint & { pressure?: number })[];
     clientX: number;
     clientY: number;
     pointerId: number;
@@ -42,6 +48,16 @@ export function InsertionLayer({
   const element = (event: ReactPointerEvent<HTMLDivElement>, elementId: string) => {
     const start = gesture.current;
     if (!start) return null;
+    if (tool.kind === 'ink') {
+      const next = {
+        ...point(event),
+        pressure: event.pointerType === 'pen' && event.pressure > 0 ? event.pressure : undefined,
+      };
+      const last = start.samples[start.samples.length - 1];
+      if (Math.hypot(next.x - last.x, next.y - last.y) >= 0.5) start.samples.push(next);
+      if (start.samples.length > 2048) start.samples = start.samples.filter((_, i) => i % 2 === 0);
+      return createInkElement(start.samples, size, elementId, inkStyle);
+    }
     return createPlacedElement(tool, start.start, point(event), size, {
       dragged: Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) >= 4,
       constrain: event.shiftKey,
@@ -54,15 +70,22 @@ export function InsertionLayer({
   return (
     <div
       ref={surface}
-      className="absolute inset-0 z-10 cursor-crosshair touch-none"
+      className={`absolute inset-0 z-10 touch-none ${blocked ? 'cursor-wait' : 'cursor-crosshair'}`}
       data-hd-insertion-layer={tool.kind}
       onPointerDown={(event) => {
-        if (event.button !== 0 || !event.isPrimary || gesture.current) return;
+        if (blocked || event.button !== 0 || !event.isPrimary || gesture.current) return;
         event.preventDefault();
         event.stopPropagation();
         event.currentTarget.setPointerCapture(event.pointerId);
         gesture.current = {
           start: point(event),
+          samples: [
+            {
+              ...point(event),
+              pressure:
+                event.pointerType === 'pen' && event.pressure > 0 ? event.pressure : undefined,
+            },
+          ],
           clientX: event.clientX,
           clientY: event.clientY,
           pointerId: event.pointerId,
@@ -100,7 +123,13 @@ export function InsertionLayer({
           viewBox={`0 0 ${bounds[2]} ${bounds[3]}`}
           data-hd-insertion-preview
         >
-          {tool.kind === 'line' && preview ? (
+          {tool.kind === 'ink' && typeof preview?.inkOutline === 'string' ? (
+            <polygon
+              points={preview.inkOutline}
+              fill={inkStyle?.color ?? '#253c36'}
+              opacity={inkStyle?.preset === 'marker' ? 0.36 : 1}
+            />
+          ) : tool.kind === 'line' && preview ? (
             <path d={lineSvgPath(preview)} fill="none" stroke="currentColor" strokeWidth="2" />
           ) : tool.kind === 'shape' && tool.shapeName === 'ellipse' ? (
             <ellipse

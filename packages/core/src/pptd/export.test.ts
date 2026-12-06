@@ -33,6 +33,31 @@ const image: PptdElement = {
 const assets = { resolveAsset: async () => ({ bytes: PNG_FIXTURE, mimeType: 'image/png' }) };
 
 describe('PPTD native PPTX export', () => {
+  it('exports an editable video poster and explicitly reports the missing playback', async () => {
+    const video = {
+      ...image,
+      elementId: 'movie',
+      elementType: 'video',
+      src: 'media/movie.mp4',
+      poster: { src: 'media/original.png' },
+    };
+    const source = deckFixture([video]);
+    const result = await buildPptdPptx(source, assets);
+    const files = unzipSync(result.bytes);
+    const xml = strFromU8(files['ppt/slides/slide1.xml']);
+    expect(xml).toContain('<p:pic>');
+    expect(xml).not.toContain('videoFile');
+    expect(Object.keys(files).some((file) => file.endsWith('.mp4'))).toBe(false);
+    for (const format of ['png', 'pdf', 'pptx'] as const)
+      expect(createExportReport(source, format).diagnostics).toContainEqual(
+        expect.objectContaining({ code: 'VIDEO_POSTER_ONLY', elementId: 'movie' }),
+      );
+    expect(result.report.elements).toContainEqual(
+      expect.objectContaining({ elementId: 'movie', mode: 'image', reason: 'VIDEO_POSTER_ONLY' }),
+    );
+    expect(source.pages[0].data.elements[0].src).toBe('media/movie.mp4');
+  });
+
   it('exports the base appearance of click builds and identifies omitted page transitions', async () => {
     const source = deckFixture([structuredClone(text)]);
     source.pages[0].data.timeline = {

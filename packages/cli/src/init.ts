@@ -86,7 +86,13 @@ export async function scaffold(opts: ScaffoldOptions): Promise<void> {
     throw new Error(`Target ${target} is not empty. Pass --force to scaffold into it anyway.`);
   }
 
-  await cp(TEMPLATE_DIR, target, { recursive: true });
+  // A Windows checkout may have materialized the template symlink as the text "AGENTS.md".
+  // Create the alias inside the new workspace instead of importing that file or an absolute link.
+  const templateGuideAlias = join(TEMPLATE_DIR, 'CLAUDE.md');
+  await cp(TEMPLATE_DIR, target, {
+    recursive: true,
+    filter: (source) => source !== templateGuideAlias,
+  });
   await materializeTemplateLinks(target);
 
   const pkgPath = join(target, 'package.json');

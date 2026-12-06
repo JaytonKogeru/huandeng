@@ -1,25 +1,26 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { closePptdServer } from '../vite/routes/pptd.ts';
 import { readSessionDiscovery } from './client.ts';
 import { resolveProjectEntry } from './project-entry.cjs';
 import { createPptdStaticServer } from './static-server.ts';
 
-interface LaunchOptions {
+export interface LaunchOptions {
   port?: number;
   readOnly?: boolean;
   browser?: boolean;
 }
 
-function productionEditorRoot(): { root: string | null; packaged: boolean } | null {
+function editorPackage() {
   let directory = path.dirname(fileURLToPath(import.meta.url));
   while (directory !== path.dirname(directory)) {
     if (existsSync(path.join(directory, 'package.json'))) {
       const clientRoot = path.join(directory, 'dist/editor');
       const manifest = JSON.parse(readFileSync(path.join(directory, 'package.json'), 'utf8'));
       return {
+        directory,
         root: existsSync(path.join(clientRoot, 'huandeng.html')) ? clientRoot : null,
         packaged: manifest.huandengDesktopRuntime === true,
       };
@@ -44,38 +45,23 @@ function openBrowser(url: string): void {
   child.unref();
 }
 
-async function createDevelopmentServer(entryPath: string, options: LaunchOptions) {
-  const [{ createServer }, { createViteConfig }] = await Promise.all([
-    import('vite'),
-    import('../vite/config.ts'),
-  ]);
-  const config = await createViteConfig({
-    userCwd: path.dirname(entryPath),
-    config: { agent: { enabled: false } },
-  });
-  config.server = {
-    ...config.server,
-    host: '127.0.0.1',
-    port: options.port ?? 4850,
-    strictPort: true,
-    open: false,
-  };
-  const server = await createServer(config);
-  try {
-    await server.listen();
-    return server;
-  } catch (error) {
-    await closePptdServer(server);
-    await server.close();
-    throw error;
-  }
+async function openDevelopmentServer(
+  directory: string | undefined,
+  entryPath: string,
+  options: LaunchOptions,
+) {
+  if (!directory) throw new Error('Development mode requires a built HUANDENG source checkout.');
+  // The installed Editor omits this entry and its Vite-only dependency graph.
+  const entry = pathToFileURL(path.join(directory, 'dist/huandeng/dev.js')).href;
+  const dev: typeof import('./launch-dev.ts') = await import(entry);
+  return dev.createDevelopmentServer(entryPath, options);
 }
 
 export async function launchHuandeng(entry: string, options: LaunchOptions = {}) {
   const entryPath = await resolveProjectEntry(entry);
   process.env.HUANDENG_DECK = entryPath;
   process.env.HUANDENG_READ_ONLY = options.readOnly ? '1' : '0';
-  const build = productionEditorRoot();
+  const build = editorPackage();
   const development = process.env.HUANDENG_DEV_SERVER === '1';
   if (development && build?.packaged)
     throw new Error(
@@ -88,7 +74,7 @@ export async function launchHuandeng(entry: string, options: LaunchOptions = {})
   const clientRoot = development ? null : build?.root;
   const server = clientRoot
     ? await createPptdStaticServer({ clientRoot, port: options.port })
-    : await createDevelopmentServer(entryPath, options);
+    : await openDevelopmentServer(build?.directory, entryPath, options);
   const address = server.httpServer?.address();
   const url = `http://127.0.0.1:${address && typeof address !== 'string' ? address.port : (options.port ?? 4850)}`;
   if (options.browser !== false) {

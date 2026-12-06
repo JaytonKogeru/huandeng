@@ -439,6 +439,14 @@ export function resolveProjectSections(
   return resolved;
 }
 
+export function presentationOccurrenceId(
+  presentationId: string,
+  itemId: string,
+  pageId: string,
+): string {
+  return `${presentationId}:${itemId}:${pageId}`;
+}
+
 export function resolvePresentation(
   snapshot: DeckSnapshot,
   presentationId: string | null = null,
@@ -476,7 +484,7 @@ export function resolvePresentation(
     versionId?: string,
     notes?: string,
   ) => {
-    const occurrenceId = `${presentationId}:${itemId}:${pageId}`;
+    const occurrenceId = presentationOccurrenceId(presentationId, itemId, pageId);
     pages.push({
       occurrenceId,
       pageId,

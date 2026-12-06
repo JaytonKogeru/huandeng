@@ -4,6 +4,12 @@ import type {
   SessionCapability,
 } from '../../pptd/session-authority';
 
+import {
+  invalidateResourceUrls,
+  resourceRefreshRevision,
+  resourceRenewalDelay,
+} from './pptd-resource-refresh';
+
 declare global {
   interface Window {
     __HUANDENG_EXPORT_AUTH__?: SessionCapability;
@@ -19,7 +25,7 @@ let renewing: ReturnType<typeof setTimeout> | undefined;
 const resourceKey = (value: ResourceRequest) =>
   JSON.stringify([value.route, value.path, value.size, value.revision]);
 
-export function sessionCapability(api: string): Promise<SessionCapability> {
+export async function sessionCapability(api: string): Promise<SessionCapability> {
   current ??= (async () => {
     if (typeof window === 'undefined') throw new Error('Open the Project through HUANDENG.');
     if (window.__HUANDENG_EXPORT_AUTH__) return window.__HUANDENG_EXPORT_AUTH__;
@@ -57,7 +63,17 @@ export function sessionCapability(api: string): Promise<SessionCapability> {
     current = undefined;
     throw error;
   });
-  return current;
+  const pending = current;
+  const capability = await pending;
+  if (
+    !window.__HUANDENG_EXPORT_AUTH__ &&
+    window.huandengDesktop?.session &&
+    capability.expiresAt <= Date.now() + 60_000
+  ) {
+    if (current === pending) current = undefined;
+    return sessionCapability(api);
+  }
+  return capability;
 }
 
 export async function sessionHeaders(api: string): Promise<Record<string, string>> {
@@ -77,20 +93,33 @@ export function resourceUrl(url: string, revision?: string | null): string {
     revision: revision ?? parsed.searchParams.get('revision') ?? undefined,
   };
   const exact = resources.get(resourceKey(request));
-  const candidate =
-    exact ?? (request.revision ? undefined : resourceDefaults.get(resourcePurpose(request)));
+  const candidate = request.revision
+    ? exact
+    : (resourceDefaults.get(resourcePurpose(request)) ?? exact);
   if (candidate && candidate.expiresAt > Date.now())
     parsed.searchParams.set('ticket', candidate.ticket);
+  const refresh = resourceRefreshRevision();
+  if (
+    refresh &&
+    /^(?:\/asset(?:-preview)?|\/project-file-preview\/image|\/exports\/[^/]+\/asset)$/.test(route)
+  )
+    parsed.searchParams.set('refresh', String(refresh));
   return parsed.pathname + parsed.search + parsed.hash;
 }
 
-function collect(value: unknown, found: Map<string, string | undefined>): void {
+function collect(value: unknown, found: Map<string, string | null | undefined>): void {
   if (!value || typeof value !== 'object') return;
   if (Array.isArray(value)) {
     for (const child of value) collect(child, found);
     return;
   }
   const record = value as Record<string, unknown>;
+  if (record.cutAssetRevisions && typeof record.cutAssetRevisions === 'object') {
+    for (const [source, revision] of Object.entries(record.cutAssetRevisions)) {
+      if (typeof revision === 'string' || (revision === null && !found.get(source)))
+        found.set(source, revision);
+    }
+  }
   if (record.assetRevisions && typeof record.assetRevisions === 'object') {
     for (const [source, revision] of Object.entries(record.assetRevisions)) {
       if (typeof revision === 'string' && !/^https?:|^data:|^blob:/i.test(source))
@@ -115,7 +144,7 @@ function collect(value: unknown, found: Map<string, string | undefined>): void {
       /^(?:\.?\/)?(?:media|assets)\//.test(child.replaceAll('\\', '/'))
     )
       if (!found.has(child)) found.set(child, undefined);
-    if (name !== 'assetRevisions') collect(child, found);
+    if (name !== 'assetRevisions' && name !== 'cutAssetRevisions') collect(child, found);
   }
 }
 
@@ -140,7 +169,11 @@ function exportLinks(
   }
 }
 
-async function requestResources(api: string, requests: ResourceRequest[]): Promise<void> {
+async function requestResources(
+  api: string,
+  requests: ResourceRequest[],
+  selectDefaults = false,
+): Promise<void> {
   for (let index = 0; index < requests.length; index += 900) {
     const response = await fetch(`${api}/auth/resources`, {
       method: 'POST',
@@ -154,7 +187,11 @@ async function requestResources(api: string, requests: ResourceRequest[]): Promi
     const tickets = (await response.json()) as ResourceTicket[];
     for (const item of tickets) {
       resources.set(resourceKey(item), item);
-      resourceDefaults.set(resourcePurpose(item), item);
+      const purpose = resourcePurpose(item);
+      const selected = resourceDefaults.get(purpose);
+      // Refresh/renewal may update a ticket, never select a different asset revision.
+      if (selectDefaults || (selected && resourceKey(selected) === resourceKey(item)))
+        resourceDefaults.set(purpose, item);
     }
   }
   if (resources.size > 8192) {
@@ -164,15 +201,29 @@ async function requestResources(api: string, requests: ResourceRequest[]): Promi
   }
 }
 
+export async function refreshProjectResources(api: string): Promise<void> {
+  await requestResources(
+    api,
+    [...resources.values()].map(({ route, path, revision, size }) => ({
+      route,
+      path,
+      revision,
+      size,
+    })),
+  );
+  invalidateResourceUrls();
+}
+
 export async function prepareResources(
   api: string,
   value: unknown,
   exportId?: string,
 ): Promise<void> {
-  const found = new Map<string, string | undefined>();
+  const found = new Map<string, string | null | undefined>();
   collect(value, found);
   const requests: ResourceRequest[] = [];
   for (const [path, revision] of found) {
+    if (revision === null) continue;
     for (const request of exportId
       ? [{ route: `/exports/${exportId}/asset`, path, revision }]
       : [
@@ -182,6 +233,7 @@ export async function prepareResources(
         ]) {
       const cached = resources.get(resourceKey(request));
       if (!cached || cached.expiresAt < Date.now() + 60_000) requests.push(request);
+      else resourceDefaults.set(resourcePurpose(request), cached);
     }
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -198,12 +250,12 @@ export async function prepareResources(
       });
   }
   exportLinks(value, (_record, _key, route) => requests.push({ route }));
-  if (requests.length) await requestResources(api, requests);
+  if (requests.length) await requestResources(api, requests, true);
   exportLinks(value, (record, key) => {
     record[key] = resourceUrl(record[key] as string);
   });
   if (!renewing && !exportId && resources.size) {
-    const renew = () => {
+    const renew = (retryDelay?: number) => {
       renewing = setTimeout(
         () => {
           const pending = [...resources.values()].map(({ route, path, revision, size }) => ({
@@ -212,11 +264,12 @@ export async function prepareResources(
             revision,
             size,
           }));
-          void requestResources(api, pending)
-            .catch(() => {})
-            .finally(renew);
+          void requestResources(api, pending).then(
+            () => renew(),
+            () => renew(60_000),
+          );
         },
-        10 * 60 * 1000,
+        retryDelay ?? resourceRenewalDelay([...resources.values()].map((item) => item.expiresAt)),
       );
     };
     renew();

@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   desktopSourceMapBytes,
+  normalizeDesktopDeployment,
   pruneDesktopSourceMaps,
 } from '../../scripts/prune-desktop-sourcemaps.mjs';
 
@@ -58,6 +59,46 @@ describe('Desktop build source maps', () => {
     expect(await fs.readFile(pluginMap, 'utf8')).toBe(sourceMap);
     expect((await import(pathToFileURL(path.join(modules, 'runtime.mjs')).href)).answer).toBe(42);
     expect(await pruneDesktopSourceMaps(application)).toEqual({ files: 0, bytes: 0 });
+  });
+
+  it('discards pnpm staging records and writes the installed runtime version, not a local path', async () => {
+    const core = path.join(modules, '@open-slide/core');
+    await fs.mkdir(core, { recursive: true });
+    await fs.mkdir(path.join(modules, '.pnpm'));
+    const metadata = [
+      'pnpm-lock.yaml',
+      'node_modules/.modules.yaml',
+      'node_modules/.pnpm-workspace-state-v1.json',
+      'node_modules/.pnpm/lock.yaml',
+    ];
+    for (const file of metadata)
+      await fs.writeFile(path.join(application, file), 'local workspace path');
+    await fs.writeFile(
+      path.join(core, 'package.json'),
+      JSON.stringify({
+        name: '@open-slide/core',
+        version: '2.3.1',
+      }),
+    );
+    const manifestFile = path.join(application, 'package.json');
+    await fs.writeFile(
+      manifestFile,
+      JSON.stringify({
+        name: '@huandeng/desktop',
+        main: 'main.cjs',
+        dependencies: { '@open-slide/core': 'file:///temporary/build' },
+      }),
+    );
+    await normalizeDesktopDeployment(application);
+    await normalizeDesktopDeployment(application);
+    expect(JSON.parse(await fs.readFile(manifestFile, 'utf8'))).toEqual({
+      name: '@huandeng/desktop',
+      main: 'main.cjs',
+      dependencies: { '@open-slide/core': '2.3.1' },
+    });
+    for (const file of metadata)
+      await expect(fs.stat(path.join(application, file))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(normalizeDesktopDeployment(path.join(stage, 'outside'))).rejects.toThrow();
   });
 
   it('rejects installed or unrelated directories before touching their maps', async () => {

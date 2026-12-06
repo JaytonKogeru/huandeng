@@ -22,8 +22,25 @@ void desktop
     if (!themeBroadcast) applyDesktopTheme(value);
   })
   .catch(() => {});
+let appearanceBroadcast = false;
+const applyAppearance = (value) => {
+  document.documentElement.dataset.hdAppearance = value === 'classic' ? 'classic' : 'glass';
+};
+desktop.onAppearanceChanged?.((value) => {
+  appearanceBroadcast = true;
+  applyAppearance(value);
+});
+void desktop
+  .getAppearance?.()
+  .then((value) => {
+    if (!appearanceBroadcast) applyAppearance(value);
+  })
+  .catch(() => {});
 const statusElement = document.getElementById('status');
 const projectList = document.getElementById('recent-projects');
+const pageTitle = document.getElementById('page-title');
+const pageIntro = document.getElementById('page-intro');
+const lastOpened = document.getElementById('recent-last-opened');
 const recentCount = document.getElementById('recent-count');
 const emptyRecents = document.getElementById('empty-recents');
 const openButton = document.getElementById('open-project');
@@ -47,13 +64,13 @@ const english = {
   '独立页面，持续演进。': 'Independent slides. Evolving stories.',
   '编辑 · 编排 · 演示': 'Edit · Arrange · Present',
   工作空间: 'Workspace',
+  开始一个项目: 'Start a project',
+  '新建项目或打开已有项目。': 'Create a project or open an existing one.',
   继续项目: 'Continue a project',
   '打开最近的文稿，从上次的进度继续。': 'Open a recent project and pick up where you left off.',
   最近项目: 'Recent projects',
   最近打开: 'Last opened',
-  从第一份文稿开始: 'Start your first project',
-  '打开已有的 PPTD 项目，或新建一份空白文稿。':
-    'Open an existing PPTD project, or create a blank one.',
+  暂无最近项目: 'No recent projects',
   '项目会出现在这里，方便下次继续。': 'Your projects will appear here for easy access.',
   文件保存在你选择的位置: 'Files stay in the location you choose',
   界面语言: 'Interface language',
@@ -211,7 +228,16 @@ function openedDate(value) {
 
 function renderProjects(projects) {
   projectList.replaceChildren();
-  emptyRecents.hidden = projects.length > 0;
+  const hasProjects = projects.length > 0;
+  const canContinue = projects.some((project) => !project.missing);
+  pageTitle.textContent = t(canContinue ? '继续项目' : '开始一个项目');
+  pageIntro.textContent = t(
+    canContinue ? '打开最近的文稿，从上次的进度继续。' : '新建项目或打开已有项目。',
+  );
+  openButton.classList.toggle('primary', canContinue);
+  newButton.classList.toggle('primary', !canContinue);
+  emptyRecents.hidden = hasProjects;
+  lastOpened.hidden = !hasProjects;
   recentCount.textContent = projects.length ? String(projects.length) : '';
   for (const project of projects) {
     const button = document.createElement('button');

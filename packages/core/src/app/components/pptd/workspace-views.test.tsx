@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setUiLocale } from '@/lib/huandeng-locale';
 import type { PageSnapshot } from '../../../pptd/types';
 import { NotesPageView } from './notes-page-view';
-import { NotesPanel } from './notes-panel';
+import { NotesEditor } from './notes-panel';
 import { SectionBrowser } from './section-browser';
 import { PptdThumbnailRail } from './thumbnail-rail';
 import { WorkspaceViewSwitcher } from './workspace-views';
@@ -116,19 +116,7 @@ describe('workspace view surfaces', () => {
 
   it('renders one shared editable notes control per view without changing notes or writing', () => {
     const before = JSON.stringify(page);
-    const panel = renderToStaticMarkup(
-      <NotesPanel
-        {...notes}
-        dock="bottom"
-        height={180}
-        width={300}
-        onDock={vi.fn()}
-        onHeight={vi.fn()}
-        onWidth={vi.fn()}
-        onResizeEnd={vi.fn()}
-        onClose={vi.fn()}
-      />,
-    );
+    const panel = renderToStaticMarkup(<NotesEditor {...notes} />);
     const full = renderToStaticMarkup(
       <NotesPageView
         {...notes}

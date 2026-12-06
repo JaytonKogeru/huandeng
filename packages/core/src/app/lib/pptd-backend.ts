@@ -1,29 +1,36 @@
 import type { ActivityEvent, ActivitySnapshot } from '../../pptd/activity';
 import type { AssetLibraryOptions, AssetLibraryResult } from '../../pptd/asset-library';
 import type { DesignAuditOptions, DesignAuditReport } from '../../pptd/design-audit';
+import type { LiveDrawing, LiveDrawingReceipt } from '../../pptd/live-drawing';
 import type { ProjectFilePreview } from '../../pptd/project-file-preview';
 import type { StoryBriefing, StoryBriefingOptions } from '../../pptd/project-insights';
 import type { ProposalDecision, ProposalDetail, ProposalSummary } from '../../pptd/proposal-inbox';
+import type { RenderScope } from '../../pptd/render-scope';
 import { applySnapshotUpdate, type SnapshotUpdate } from '../../pptd/snapshot-delta';
 import type {
   CreatePageCheckpointRequest,
+  CreateProjectCheckpointsRequest,
   DeckSnapshot,
   DocumentEvent,
   HistorySummary,
   OperationReview,
   PageVersionSnapshot,
   PageVersionSummary,
+  ProjectCheckpointsResult,
   TransactionRequest,
   TransactionResult,
 } from '../../pptd/types';
 import type { VideoCapabilities } from '../../pptd/video-encoder';
+import type { importVideo } from '../../pptd/video-import';
 import type { ExportJobStatus, ExportResult, VideoExportOptions } from '../../pptd/video-plan';
 import {
   prepareResources,
+  refreshProjectResources,
   resourceUrl,
   sessionHeaders,
   subscribeAuthenticated,
 } from './pptd-session';
+import { prepareLocalVideo } from './pptd-video-import';
 
 export type PptdSession = DeckSnapshot & { sessionToken: string };
 
@@ -100,7 +107,51 @@ export function pptdProjectFileImageUrl(path: string, revision: string): string 
   );
 }
 
+export type TabletCompanionState = {
+  running: boolean;
+  mode?: 'local' | 'private';
+  privateConfigured?: 'ready' | 'unconfigured' | 'invalid';
+  paired: number;
+  origin?: string;
+  pageId?: string;
+  pageLabel?: string;
+  code?: string;
+  expiresAt?: number;
+};
+
 export class PptdBackend implements PptdTransport {
+  tabletCompanion(
+    action: 'status' | 'start' | 'invite' | 'stop',
+    scope?: RenderScope,
+    mode?: 'local' | 'private',
+  ) {
+    return this.request<TabletCompanionState>(
+      '/companion/' + action,
+      action === 'status' ? undefined : { ...scope, ...(mode ? { mode } : {}) },
+    );
+  }
+  rasterArt(pageId: string) {
+    return this.request<{
+      pageRevision: string;
+      artwork: { elementId: string; psd: string } | null;
+    }>(queryPath('/raster-art', { pageId }));
+  }
+
+  saveRasterArt(body: {
+    pageId: string;
+    pageRevision: string;
+    elementId?: string;
+    requestId: string;
+    originClientId: string;
+    png: string;
+    psd: string;
+  }): Promise<TransactionResult> {
+    return this.request('/raster-art', body);
+  }
+  refreshResources(): Promise<void> {
+    return refreshProjectResources(API);
+  }
+
   proposals(): Promise<ProposalSummary[]> {
     return this.request('/proposals');
   }
@@ -138,6 +189,27 @@ export class PptdBackend implements PptdTransport {
 
   designAudit(options: DesignAuditOptions = {}, signal?: AbortSignal): Promise<DesignAuditReport> {
     return this.request(queryPath('/design-audit', options), undefined, signal);
+  }
+
+  stopLiveDrawing(sessionId: string): Promise<{ cancelled: true }> {
+    return this.request('/live-drawing/stop', { action: 'cancel', sessionId });
+  }
+
+  subscribeLiveDrawing(
+    listener: (drawing: LiveDrawing | null) => void,
+    complete: (receipt: LiveDrawingReceipt) => void,
+  ): () => void {
+    return subscribeAuthenticated(
+      API,
+      '/live-drawing/events',
+      (event, data) => {
+        if (event === 'drawing') listener(JSON.parse(data) as LiveDrawing | null);
+        if (event === 'drawing-complete') complete(JSON.parse(data) as LiveDrawingReceipt);
+      },
+      (connected) => {
+        if (!connected) listener(null);
+      },
+    );
   }
 
   subscribeActivity(
@@ -285,6 +357,28 @@ export class PptdBackend implements PptdTransport {
     return this.request(`/pages/${encodeURIComponent(request.pageId)}/checkpoints`, request);
   }
 
+  recordProjectCheckpoints(
+    request: CreateProjectCheckpointsRequest,
+  ): Promise<ProjectCheckpointsResult> {
+    return this.request('/checkpoints', request);
+  }
+
+  async importVideo(file: File): Promise<Awaited<ReturnType<typeof importVideo>>> {
+    return this.request('/assets/import-video', await prepareLocalVideo(file));
+  }
+
+  async convertVideoToGif(
+    file: File,
+  ): Promise<{ path: string; name: string; width: number; height: number }> {
+    if (file.size > 32 * 1024 * 1024) throw new Error('Select an MP4 no larger than 32 MiB.');
+    const data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Unable to read the selected MP4.'));
+      reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+      reader.readAsDataURL(file);
+    });
+    return this.request('/assets/convert-gif', { name: file.name, base64: data });
+  }
   async recognizeLocalFigure(file: File): Promise<{ raw: string }> {
     if (file.size > 8 * 1024 * 1024) throw new Error('Select an image no larger than 8 MiB.');
     const base64 = await new Promise<string>((resolve, reject) => {
@@ -328,13 +422,19 @@ export class PptdBackend implements PptdTransport {
     format: 'pptx' | 'pdf',
     presentationId: string | null = null,
     includeHidden = false,
+    includeCut = false,
   ): Promise<{
     url: string;
     reportUrl: string;
     report: unknown;
     fileName: string;
   }> {
-    return this.request('/export', { format, presentationId, includeHidden });
+    return this.request('/export', {
+      format,
+      presentationId,
+      includeHidden,
+      ...(includeCut ? { includeCut } : {}),
+    });
   }
 
   startProjectArchive(): Promise<ExportJobStatus> {
@@ -350,7 +450,11 @@ export class PptdBackend implements PptdTransport {
   }
 
   startVideo(
-    options: VideoExportOptions & { presentationId?: string | null },
+    options: VideoExportOptions & {
+      presentationId?: string | null;
+      includeCut?: boolean;
+      expectedVersionId?: string | null;
+    },
   ): Promise<ExportJobStatus> {
     return this.request('/video', options);
   }
@@ -371,8 +475,13 @@ export class PptdBackend implements PptdTransport {
     pageId: string,
     occurrenceId?: string,
     presentationId?: string | null,
+    options: {
+      includeCut?: boolean;
+      includeHidden?: boolean;
+      expectedVersionId?: string | null;
+    } = {},
   ): Promise<ExportResult> {
-    return this.request('/render', { pageId, occurrenceId, presentationId });
+    return this.request('/render', { pageId, occurrenceId, presentationId, ...options });
   }
 
   subscribe(

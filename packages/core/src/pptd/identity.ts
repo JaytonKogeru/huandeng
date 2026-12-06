@@ -1,6 +1,7 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { isRecord } from './codec';
+import { readCutSheets } from './cut-sheet';
 import { type CreatedPage, PptdError, type ProjectMetadata, type SlideIdentity } from './types';
 
 export const METADATA_PATH = '.huandeng/project.json';
@@ -168,6 +169,8 @@ export function parseMetadata(source: string): ProjectMetadata {
       'Readable slide labels must not collide with existing short codes.',
     );
   normalizeRelativePath(value.entry);
+  if (value.cutSheets !== undefined)
+    value.cutSheets = readCutSheets(value as unknown as ProjectMetadata);
   return value as unknown as ProjectMetadata;
 }
 

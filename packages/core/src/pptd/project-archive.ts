@@ -4,6 +4,7 @@ import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 import { isRecord } from './codec';
+import { cutSources } from './cut-sheet';
 import { PageCheckpointArchive } from './page-checkpoints';
 import { hashBytes } from './persistence';
 import { assertPresentationReady } from './project-model';
@@ -285,6 +286,8 @@ async function validateCapture(capture: ProjectArchiveCapture, signal: AbortSign
       requireFile(source);
   }
   for (const source of requiredSources(snapshot.manifest)) requireFile(source);
+  for (const source of cutSources(snapshot.metadata))
+    requireFile(source, snapshot.cutAssetRevisions?.[source] ?? null);
   const checkpoints = new PageCheckpointArchive(directory, true);
   const knownVersions = new Set<string>();
   for (const file of files) {

@@ -19,6 +19,7 @@ import {
   unsetValueAtPath,
   validatePage,
 } from './codec';
+import { cutAnchors, cutSheetFor, cutSources, validateCutSheet } from './cut-sheet';
 import { expandGroupIds, owningGroupId, transformGroup } from './grouping';
 import {
   addIdentity,
@@ -59,13 +60,16 @@ import {
   captureProjectArchive as freezeProjectArchive,
 } from './project-archive';
 import { PROJECT_GUIDANCE_FILE, readProjectGuidance } from './project-guidance';
-import { applyProjectOperation, readProjectModel } from './project-model';
+import { applyProjectOperation, readProjectModel, resolvePresentation } from './project-model';
+import { projectTitle } from './project-title';
 import {
   assertProposalHash,
   createTransactionPreview,
   validateTransactionRequest,
 } from './proposal';
+import { rasterPaintArtifact } from './raster-paint-layer';
 import { applyRecipe, markRecipeElementOverride, removeRecipeSlot } from './recipes';
+import { validateSlideReviewAnnotations } from './review-annotations';
 import { sectionWithInsertedCover, sectionWithInsertedTitle } from './section-actions';
 import type { SnapshotCursor, SnapshotUpdate } from './snapshot-delta';
 import { knownTimeline, removeTimelineTargets } from './timeline-operations';
@@ -73,6 +77,7 @@ import {
   type AuthorReviewContext,
   type CreatedPage,
   type CreatePageCheckpointRequest,
+  type CreateProjectCheckpointsRequest,
   type DeckSnapshot,
   type Diagnostic,
   type DocumentEvent,
@@ -88,6 +93,7 @@ import {
   type PptdOperation,
   type PptdPage,
   type ProjectAuthoringGuidance,
+  type ProjectCheckpointsResult,
   type ProjectMetadata,
   type RestorePageVersionRequest,
   type Revision,
@@ -146,6 +152,7 @@ interface Documents {
   metadata: ProjectMetadata;
   pages: Map<string, PageDocument>;
   pageAssets: Map<string, Record<string, Revision | null>>;
+  cutAssets?: Record<string, Revision | null>;
   assetChecks?: AssetChecks;
   diagnostics: Diagnostic[];
 }
@@ -285,7 +292,8 @@ async function refreshAssetFingerprints(
   const manifest = documentManifest(documents);
   const globalAssets = assetReferences(manifest);
   const pageReferences = new Map<string, Set<string>>();
-  const references = new Set<string>();
+  const cutReferences = cutSources(documents.metadata);
+  const references = new Set(cutReferences);
   let assetReferenceCount = 0;
   for (const [pageId, page] of documents.pages) {
     const override = documents.metadata.slides[pageId]?.themeOverride;
@@ -308,7 +316,24 @@ async function refreshAssetFingerprints(
   );
   documents.assetChecks = resolved;
   documents.pageAssets = new Map();
-  documents.diagnostics = documents.diagnostics.filter((item) => item.code !== 'ASSET_UNAVAILABLE');
+  documents.diagnostics = documents.diagnostics.filter(
+    (item) => item.code !== 'ASSET_UNAVAILABLE' && item.code !== 'CUT_ASSET_UNAVAILABLE',
+  );
+  documents.cutAssets = cutReferences.size
+    ? Object.fromEntries(
+        [...cutReferences].map((reference) => {
+          const revision = resolved.get(reference)?.revision ?? null;
+          if (revision === null)
+            documents.diagnostics.push({
+              code: 'CUT_ASSET_UNAVAILABLE',
+              message: `Cut asset is unavailable: ${reference}`,
+              severity: 'warning',
+              path: reference,
+            });
+          return [reference, revision];
+        }),
+      )
+    : undefined;
   for (const [pageId, assets] of pageReferences) {
     const fingerprints: Record<string, Revision | null> = {};
     for (const reference of assets) {
@@ -664,6 +689,7 @@ export class PptdStore {
       .map((id) => this.pageSnapshot(documents, id, previous.get(id)));
     const snapshot: DeckSnapshot = {
       projectGuidance: structuredClone(documents.projectGuidance),
+      ...(documents.cutAssets ? { cutAssetRevisions: { ...documents.cutAssets } } : {}),
       kind: 'pptd',
       deckId: documents.metadata.deckId,
       entry: this.entry,
@@ -878,6 +904,101 @@ export class PptdStore {
     });
   }
 
+  createProjectCheckpoints(
+    request: CreateProjectCheckpointsRequest,
+  ): Promise<ProjectCheckpointsResult> {
+    return this.enqueue(async () => {
+      if (this.readOnly || this.closed)
+        throw new PptdError('READ_ONLY', 'This project is read-only.');
+      if (
+        typeof request.requestId !== 'string' ||
+        !request.requestId ||
+        request.requestId.length > 200 ||
+        typeof request.label !== 'string' ||
+        !request.label.trim() ||
+        request.label.length > 200 ||
+        !isRecord(request.expected) ||
+        !isRecord(request.expected.pages)
+      )
+        throw new PptdError(
+          'INVALID_REQUEST',
+          'A request ID, short version name and project snapshot are required.',
+        );
+      if ((await readOptional(path.join(this.stateDir, 'pending.json'))) !== null)
+        throw new PptdError(
+          'PENDING_RECOVERY',
+          'Recover the pending save before recording project checkpoints.',
+        );
+      const documents = await PptdStore.loadDocuments(
+        this.root,
+        this.entry,
+        this.assetCache,
+        this.documents,
+        this.onTiming,
+      );
+      const snapshot = this.makeSnapshot(documents);
+      if (snapshot.diagnostics.some((diagnostic) => diagnostic.severity === 'error'))
+        throw new PptdError('INVALID_DOCUMENT', 'Repair the project before recording checkpoints.');
+      const pages = snapshot.pages;
+      if (
+        request.deckId !== snapshot.deckId ||
+        request.epoch !== snapshot.epoch ||
+        request.expected.manifest !== snapshot.manifestRevision ||
+        request.expected.metadata !== snapshot.metadataRevision ||
+        Object.keys(request.expected.pages).length !== pages.length ||
+        pages.some(
+          (page) =>
+            !Object.hasOwn(request.expected.pages, page.pageId) ||
+            request.expected.pages[page.pageId] !== page.renderRevision,
+        )
+      )
+        throw new PptdError(
+          'REVISION_CONFLICT',
+          'The project changed. Refresh before saving a checkpoint.',
+        );
+
+      const result: ProjectCheckpointsResult = {
+        saved: [],
+        baselines: 0,
+        unchanged: 0,
+        failed: [],
+      };
+      const requestHash = hashPayload(request);
+      for (const page of pages) {
+        const current = this.checkpointState(documents, page.pageId);
+        try {
+          const [newest] = await this.checkpoints.list(snapshot.deckId, page.pageId, current);
+          if (newest?.summary.current) {
+            // A shared digest only counts as a saved checkpoint if it is still restorable.
+            await this.checkpoints.find(snapshot.deckId, page.pageId, newest.summary.versionId);
+            result.unchanged++;
+            continue;
+          }
+          const saved = await this.checkpoints.create({
+            deckId: snapshot.deckId,
+            pageId: page.pageId,
+            requestId: request.requestId,
+            requestHash,
+            label: request.label,
+            actor: request.actor ?? 'human',
+            state: current,
+            newestAt: newest?.summary.createdAt ?? null,
+          });
+          result.saved.push(saved.summary);
+          if (!newest) result.baselines++;
+        } catch (error) {
+          result.failed.push({
+            pageId: page.pageId,
+            shortCode: page.shortCode,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      this.replaceDocuments(documents, 'external');
+      return result;
+    });
+  }
+
   private async captureExternalVersions(documents: Documents): Promise<void> {
     const sizeChanged = !isDeepStrictEqual(
       documentManifest(this.documents).size ?? [960, 540],
@@ -955,7 +1076,10 @@ export class PptdStore {
     const manifestChanged = before.manifest !== after.manifest;
     const metadataChanged = before.metadata !== after.metadata;
     const contentChanged =
-      Object.keys(changedPages).length > 0 || manifestChanged || metadataChanged;
+      Object.keys(changedPages).length > 0 ||
+      manifestChanged ||
+      metadataChanged ||
+      !isDeepStrictEqual(this.documents.cutAssets, documents.cutAssets);
     const changed =
       contentChanged ||
       !isDeepStrictEqual(this.snapshot.projectGuidance, documents.projectGuidance) ||
@@ -1007,6 +1131,7 @@ export class PptdStore {
       ]);
       const resources = new Set([
         key(PROJECT_GUIDANCE_FILE),
+        ...Object.keys(this.documents.cutAssets ?? {}).map(key),
         ...[...this.documents.pageAssets.values()].flatMap((assets) =>
           Object.keys(assets).map(key),
         ),
@@ -1887,9 +2012,51 @@ export class PptdStore {
     for (let index = 0; index < operations.length; index++) {
       const { operation, recipe } = operations[index];
       switch (operation.op) {
+        case 'project.title.set': {
+          check('manifest');
+          docs.manifestSource = patchSourceFields(docs.manifestSource, [], {
+            title: projectTitle(operation.title),
+          });
+          break;
+        }
         case 'project.replace': {
           check('metadata');
           docs.metadata = applyProjectOperation(docs.metadata, operation, this.makeSnapshot(docs));
+          break;
+        }
+        case 'cut.replace': {
+          check('manifest');
+          check('metadata');
+          const sheet = validateCutSheet(operation.sheet);
+          const previous = cutSheetFor(docs.metadata, sheet.sequenceId);
+          const sheets = docs.metadata.cutSheets ?? [];
+          if (!sheet.groups.length && !previous) break;
+          const next = { ...docs.metadata };
+          if (sheet.groups.length) {
+            const available = new Set(
+              resolvePresentation(this.makeSnapshot(docs), sheet.sequenceId).pages.map(
+                (page) => page.occurrenceId,
+              ),
+            );
+            const previousAnchors = previous ? cutAnchors(previous) : new Set<string>();
+            for (const anchor of cutAnchors(sheet))
+              if (!available.has(anchor) && !previousAnchors.has(anchor))
+                throw new PptdError('TARGET_NOT_FOUND', `Cut occurrence ${anchor} is unavailable.`);
+            next.cutSheets = previous
+              ? sheets.map((entry) => (entry === previous ? sheet : entry))
+              : [...sheets, sheet];
+            const oldSources = cutSources(docs.metadata);
+            for (const source of cutSources(next))
+              if (!oldSources.has(source))
+                await fingerprintAsset(this.root, source, this.assetCache).catch(() => {
+                  throw new PptdError('TARGET_NOT_FOUND', `Cut asset ${source} is unavailable.`);
+                });
+          } else {
+            const remaining = sheets.filter((entry) => entry !== previous);
+            if (remaining.length) next.cutSheets = remaining;
+            else delete next.cutSheets;
+          }
+          docs.metadata = next;
           break;
         }
         case 'page.timeline.set': {
@@ -2142,6 +2309,7 @@ export class PptdStore {
               for (const [slot, id] of Object.entries(binding.slots))
                 if (id) binding.slots[slot] = remap.get(id) ?? id;
             duplicatedIdentity.lastAuthorReview = null;
+            delete duplicatedIdentity.reviewAnnotations;
           } else
             source = serializePage(
               operation.page ?? { elements: [] },
@@ -2253,14 +2421,38 @@ export class PptdStore {
                 'Author review records are read-only through the shared transaction API.',
               );
             if (
-              !['designIntent', 'elementRoles', 'components', 'themeOverride', 'hidden'].includes(
-                String(head),
-              )
+              ![
+                'designIntent',
+                'elementRoles',
+                'components',
+                'themeOverride',
+                'hidden',
+                'reviewAnnotations',
+              ].includes(String(head))
             )
               throw new PptdError(
                 'INVALID_REQUEST',
                 `Metadata field ${String(head)} is not editable.`,
               );
+            if (head === 'reviewAnnotations') {
+              if (field !== 'reviewAnnotations')
+                throw new PptdError(
+                  'INVALID_REQUEST',
+                  'Replace the complete slide annotation list.',
+                );
+              const { page } = pageDocument(pageId);
+              check('pages', pageId);
+              if (Object.hasOwn(operation.set, field)) {
+                const currentRenderRevision = renderRevision(base, pageId);
+                validateSlideReviewAnnotations(
+                  operation.set[field],
+                  identity.reviewAnnotations,
+                  page.data.elements,
+                  pageHash(page),
+                  currentRenderRevision,
+                );
+              }
+            }
             if (head === 'components' || head === 'elementRoles') check('pages', pageId);
             if (head === 'components') check('manifest');
             if (
@@ -2404,6 +2596,18 @@ export class PptdStore {
     for (const [pageId, page] of docs.pages) {
       if (!validatedPages.has(page)) {
         validatePage(page.data);
+        if (base.pages.get(pageId) !== page) {
+          const afterPaint = page.data.elements.filter(rasterPaintArtifact).length;
+          const beforePaint =
+            base.pages.get(pageId)?.data.elements.filter(rasterPaintArtifact).length ?? 0;
+          // A legacy duplicate can still be removed. Do not introduce or worsen one.
+          if (afterPaint > 1 && afterPaint > beforePaint)
+            throw new PptdError(
+              'INVALID_REQUEST',
+              'This slide already has an editable painting. Paste onto another slide or continue the existing painting.',
+              { pageId },
+            );
+        }
         if (
           touchedPages.has(pageId) &&
           isRecord(page.data.timeline) &&

@@ -1,5 +1,8 @@
 # HUANDENG Editor on Windows
 
+The source packaging command, `scripts/Package-Huandeng.ps1`, builds the Editor before staging it. Use a clean checkout at the commit you want to package and a new output directory for review. The package contains the compiled Editor and document-service dependency closure, measured by its content manifest; source-only OpenSlide/Vite development entries stay in the checkout. Keep rollback copies and development logs outside the package.
+
+
 Extract the complete ZIP into a folder you want to keep. Run **HUANDENG Editor.exe** to use it portably.
 
 ## Install or repair

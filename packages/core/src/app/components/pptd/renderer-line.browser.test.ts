@@ -162,3 +162,127 @@ describe('line strokes and markers in Chromium', () => {
     }
   });
 });
+
+describe('ink hit-testing and layer pass-through', () => {
+  it('hits painted ink and a small halo, but reaches lower objects through its empty box', async () => {
+    const deck = deckFixture(
+      [
+        {
+          elementId: 'underneath',
+          elementType: 'shape',
+          bounds: [120, 125, 60, 55],
+          shape: 'rectangle',
+        },
+        {
+          elementId: 'ink',
+          elementType: 'line',
+          inkStroke: true,
+          bounds: [40, 40, 180, 180],
+          viewBox: [180, 180],
+          points: '180,4 4,4 4,180',
+          inkOutline: '0,0 180,0 180,8 8,8 8,180 0,180',
+          border: { color: '#168277', width: 8 },
+        },
+      ],
+      [320, 260],
+    );
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 260 },
+      deviceScaleFactor: 1,
+    });
+    const props = { page: deck.pages[0], size: deck.size };
+    const published = renderToStaticMarkup(createElement(PptdPageRenderer, props));
+    expect(published).not.toContain('data-hd-ink-hit');
+    try {
+      await page.setContent(
+        '<style>body{margin:0;background:white}</style>' +
+          renderToStaticMarkup(
+            createElement(PptdPageRenderer, {
+              ...props,
+              onElementPointerDown: () => {},
+            }),
+          ),
+      );
+      const ink = page.locator('[data-hd-element-id="ink"]');
+      expect(await ink.getAttribute('tabindex')).toBe('0');
+      expect(await ink.locator('[data-hd-ink-hit]').count()).toBe(1);
+      const hits = await page.evaluate(
+        (positions) =>
+          positions.map(
+            ([x, y]) =>
+              document
+                .elementFromPoint(x, y)
+                ?.closest('[data-hd-element-id]')
+                ?.getAttribute('data-hd-element-id') ?? null,
+          ),
+        [
+          [100, 44],
+          [100, 50],
+          [100, 70],
+          [150, 150],
+        ],
+      );
+      expect(hits).toEqual(['ink', 'ink', null, 'underneath']);
+    } finally {
+      await page.close();
+    }
+  });
+  it('keeps page-anchored raster paint above native objects without blocking hit testing', async () => {
+    const deck = deckFixture(
+      [
+        {
+          elementId: 'native',
+          elementType: 'shape',
+          shape: 'rectangle',
+          bounds: [90, 90, 100, 70],
+        },
+        {
+          elementId: 'paint',
+          elementType: 'image',
+          bounds: [0, 0, 320, 260],
+          src: `media/imported/${'a'.repeat(64)}.png`,
+          sourceArtifact: {
+            kind: 'raster-paint',
+            format: 'psd',
+            path: `media/imported/${'b'.repeat(64)}.psd`,
+          },
+        },
+      ],
+      [320, 260],
+    );
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 260 },
+      deviceScaleFactor: 1,
+    });
+    try {
+      await page.setContent(
+        '<style>body{margin:0}</style>' +
+          renderToStaticMarkup(
+            createElement(PptdPageRenderer, {
+              page: deck.pages[0],
+              size: deck.size,
+              onElementPointerDown: () => {},
+            }),
+          ),
+      );
+      const paint = page.locator('[data-hd-element-id="paint"]');
+      expect(await paint.getAttribute('tabindex')).toBeNull();
+      expect(await paint.getAttribute('role')).toBeNull();
+      expect(
+        await paint.evaluate((node) =>
+          node.previousElementSibling?.getAttribute('data-hd-element-id'),
+        ),
+      ).toBe('native');
+      expect(
+        await page.evaluate(() =>
+          document
+            .elementFromPoint(125, 125)
+            ?.closest('[data-hd-element-id]')
+            ?.getAttribute('data-hd-element-id'),
+        ),
+      ).toBe('native');
+    } finally {
+      await page.close();
+    }
+  });
+});

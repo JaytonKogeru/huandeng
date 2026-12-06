@@ -52,7 +52,7 @@ async function fixture() {
   close.push(() => http.close());
   const writer = new HuandengClient(http.url);
   const session = await writer.session();
-  const server = createMcpServer(writer);
+  const server = createMcpServer(() => writer);
   const client = new Client({ name: 'guidance-test', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   close.push(

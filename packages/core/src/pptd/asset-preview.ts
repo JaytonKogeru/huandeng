@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { byteRange } from './byte-range';
 import { runtimeRoot } from './client';
 import { mimeType, readProjectAsset } from './export-environment';
 import { imageDimensions, imageFormat } from './export-images';
@@ -645,9 +646,28 @@ export class AssetPreviewManager {
           }
           const length = entry?.bytes ?? bytes?.length;
           if (length === undefined) throw new Error('Asset bytes are unavailable.');
-          res.setHeader('content-length', length);
+          res.setHeader('accept-ranges', 'bytes');
+          let range: ReturnType<typeof byteRange>;
+          try {
+            range = byteRange(
+              !req.headers['if-range'] || req.headers['if-range'] === etag
+                ? req.headers.range
+                : undefined,
+              length,
+            );
+          } catch {
+            res.statusCode = 416;
+            res.setHeader('content-range', `bytes */${length}`);
+            res.end();
+            return;
+          }
+          if (range) {
+            res.statusCode = 206;
+            res.setHeader('content-range', `bytes ${range.start}-${range.end}/${length}`);
+          }
+          res.setHeader('content-length', range ? range.end - range.start + 1 : length);
           await new Promise<void>((resolve, reject) => {
-            const stream = entry ? createReadStream(entry.file) : undefined;
+            const stream = entry ? createReadStream(entry.file, range ?? undefined) : undefined;
             const finish = () => {
               res.off('finish', finish);
               res.off('close', finish);
@@ -670,7 +690,7 @@ export class AssetPreviewManager {
             if (stream) {
               stream.once('error', (error) => res.destroy(error));
               stream.pipe(res);
-            } else res.end(bytes);
+            } else res.end(range ? bytes?.subarray(range.start, range.end + 1) : bytes);
           });
         } finally {
           this.timing(res, queueMs, readMs, previewMs);

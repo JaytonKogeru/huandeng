@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CutSheet } from '../../pptd/cut-sheet';
 import type {
   DocumentEvent,
   PptdElement,
@@ -8,6 +9,7 @@ import type {
   TransactionResult,
 } from '../../pptd/types';
 import { PptdBackend, PptdClientError, type PptdSession, type PptdTransport } from './pptd-backend';
+import { CutOverlap, createCutDraft, saveCutDraft } from './pptd-cut-draft';
 import { PptdDocumentClient } from './pptd-document';
 
 vi.mock('./pptd-session', async (importOriginal) => ({
@@ -164,6 +166,78 @@ afterEach(() => {
   for (const client of clients.splice(0)) client.disconnect();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe('track draft and output save barriers', () => {
+  const sheet = (title: string): CutSheet => ({
+    schemaVersion: 1,
+    sequenceId: null,
+    groups: [
+      {
+        id: 't',
+        title,
+        scope: { kind: 'all' },
+        layers: [
+          { id: 's', element: { elementId: 's', elementType: 'shape', bounds: [0, 0, 0.4, 0.3] } },
+        ],
+      },
+    ],
+  });
+  it('replays a lost acknowledgement using the same request ID and payload', async () => {
+    const original = session();
+    const { client, commit } = await setup(original);
+    const draft = createCutDraft(original, sheet('mine'));
+    commit
+      .mockRejectedValueOnce(new PptdClientError('NETWORK_ERROR', 'lost ack', 503))
+      .mockImplementationOnce(async (request) => receipt(request.requestId));
+    await expect(saveCutDraft(client, draft)).rejects.toThrow('lost ack');
+    expect(client.pendingFor(draft.id)).toBe(true);
+    await saveCutDraft(client, draft);
+    expect(commit.mock.calls[1][0]).toEqual(commit.mock.calls[0][0]);
+    expect(client.getState().undoStack).toHaveLength(1);
+  });
+  it('refreshes once after a definite conflict and protects a concurrent edit on the same track', async () => {
+    const original = session();
+    original.metadata.cutSheets = [sheet('start')];
+    const { client, commit, setRemote } = await setup(original);
+    const latest = session('new', 2);
+    latest.metadataRevision = revision(201);
+    latest.metadata.cutSheets = [sheet('theirs')];
+    setRemote(latest);
+    commit.mockRejectedValueOnce(new PptdClientError('REVISION_CONFLICT', 'changed', 409));
+    await expect(
+      saveCutDraft(client, createCutDraft(original, sheet('mine'))),
+    ).rejects.toBeInstanceOf(CutOverlap);
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(client.getState().snapshot?.metadata.cutSheets).toEqual([sheet('theirs')]);
+  });
+  it('queues an output click through the active page save, and surfaces a failed save instead of continuing', async () => {
+    const { client, commit, setRemote } = await setup();
+    const gate = deferred<TransactionResult>();
+    commit.mockImplementationOnce(() => gate.promise);
+    client.setNotes('page-1', 'latest notes');
+    const flush = client.flushPage('page-1');
+    await Promise.resolve();
+    expect(client.isSavingPage()).toBe(true);
+    const consumer = vi.fn();
+    const output = client.waitForPageSave().then(consumer);
+    expect(consumer).not.toHaveBeenCalled();
+    setRemote(session('original', 2));
+    gate.resolve(receipt('r'));
+    await flush;
+    await output;
+    expect(consumer).toHaveBeenCalledOnce();
+    const failed = deferred<TransactionResult>();
+    commit.mockImplementationOnce(() => failed.promise);
+    client.setNotes('page-1', 'keep this too');
+    const f = client.flushPage('page-1');
+    await Promise.resolve();
+    const waiting = client.waitForPageSave();
+    failed.reject(new PptdClientError('NETWORK_ERROR', 'no response', 503));
+    await expect(f).rejects.toThrow('no response');
+    await expect(waiting).rejects.toThrow('no response');
+    expect(client.getState().drafts['page-1']?.notes).toBe('keep this too');
+  });
 });
 
 describe('PPTD browser editing contract', () => {
@@ -1509,6 +1583,27 @@ describe('PPTD browser editing contract', () => {
     expect(client.getState().lastSaved).toBeNull();
     await expect(client.flushAll()).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
     expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('does not let a scoped undo revert an unrelated edit flushed by the same call', async () => {
+    const { client, commit, revert, setRemote } = await setup();
+    commit
+      .mockImplementationOnce(async (request) => {
+        setRemote(session('First edit', 2));
+        return receipt(request.requestId, 2, 'operation-1');
+      })
+      .mockImplementationOnce(async (request) => {
+        setRemote(session('Unrelated draft', 3));
+        return receipt(request.requestId, 3, 'operation-2');
+      });
+    client.patchElement('page-1', 'title', { 'content.text': 'First edit' }, false);
+    await client.flushPage('page-1');
+    client.patchElement('page-1', 'title', { 'content.text': 'Unrelated draft' }, false);
+    await expect(client.history('undo', 'operation-1')).resolves.toBeUndefined();
+    expect(revert).not.toHaveBeenCalled();
+    expect(commit).toHaveBeenCalledTimes(2);
+    expect(client.getState().undoStack).toEqual(['operation-1', 'operation-2']);
+    expect(client.page('page-1')?.data.elements[0].content?.text).toBe('Unrelated draft');
   });
 
   it('recovers undo with the original request and records the history transition once', async () => {

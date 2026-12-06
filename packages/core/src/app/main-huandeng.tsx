@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Toaster } from './components/ui/sonner';
 import { TooltipProvider } from './components/ui/tooltip';
+import { initializeInterfaceAppearance } from './lib/huandeng-appearance';
 import {
   getUiLocale,
   initializeUiLocale,
@@ -35,6 +36,7 @@ function LoadingPage() {
 }
 
 async function startEditor() {
+  await initializeInterfaceAppearance();
   await initializeInterfaceTheme();
   await initializeUiLocale();
   const syncSharedLocale = () => setLocale(getUiLocale());

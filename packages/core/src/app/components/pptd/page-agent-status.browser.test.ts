@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { type Browser, chromium } from 'playwright';
@@ -29,6 +30,9 @@ import { createRoot } from 'react-dom/client';
 import { useProjectActivity } from '/src/app/lib/use-project-activity.ts';
 import { usePageAgentActivity } from '/src/app/lib/use-page-agent-activity.ts';
 import { PageAgentStatus } from '/src/app/components/pptd/page-agent-status.tsx';
+import { Badge } from '/src/app/components/ui/badge.tsx';
+import { Button } from '/src/app/components/ui/button.tsx';
+import { Check, ChevronRight, Plus } from 'lucide-react';
 import { PptdActivityPanel } from '/src/app/components/pptd/activity-panel.tsx';
 import { setUiLocale } from '/src/app/lib/huandeng-locale.ts';
 await setUiLocale('en');
@@ -85,8 +89,17 @@ function App() {
       items: pages.byPage[pageId] ?? [],
       onOpen: () => { window.stats.opens++; setPanel(true); },
     }))),
+    React.createElement('section', { 'data-capsule-fixture': true, hidden: true },
+      React.createElement(Badge, { 'data-test-capsule': 'text' }, 'Saved'),
+      React.createElement(Badge, { 'data-test-capsule': 'leading' }, React.createElement(Check, { 'data-icon': 'inline-start' }), React.createElement('span', { 'data-hd-capsule-label': true }, 'Saved')),
+      React.createElement(Badge, { 'data-test-capsule': 'trailing' }, React.createElement('span', { 'data-hd-capsule-label': true }, '\u5df2\u4fdd\u5b58'), React.createElement(ChevronRight, { 'data-icon': 'inline-end' })),
+      React.createElement(Badge, { 'data-test-capsule': 'bare' }, React.createElement(Check, { 'data-icon': 'inline-start' }), 'Saved'),
+      React.createElement(Button, { className: 'rounded-full', size: 'lg', 'data-test-capsule': 'large' }, React.createElement(Check, null), React.createElement('span', { 'data-hd-capsule-label': true }, 'Ready to export')),
+      React.createElement(Button, { className: 'rounded-full', size: 'icon-sm', 'aria-label': 'Add', 'data-test-capsule': 'icon' }, React.createElement(Plus, null)),
+      React.createElement(Badge, { 'data-test-capsule': 'long', style: {maxWidth: 110} }, React.createElement(Check, null), React.createElement('span', { 'data-hd-capsule-label': true }, 'A very long status label with descenders')),
+    ),
     panel && React.createElement(PptdActivityPanel, {
-      activity, backend, deckId: 'deck-a', pageLabels,
+      activity, pageLabels,
       onClose: () => setPanel(false), onSelectPage: () => {}, onReview: () => {},
     }),
   );
@@ -113,6 +126,9 @@ beforeAll(async () => {
         'react/jsx-dev-runtime',
         'lucide-react',
         '@base-ui/react/button',
+        '@base-ui/react/toolbar',
+        '@base-ui/react/use-render',
+        '@base-ui/react/merge-props',
         'class-variance-authority',
         'clsx',
         'tailwind-merge',
@@ -315,6 +331,90 @@ describe('Shared per-page agent activity', () => {
       expect(
         await page.evaluate(() => (window as unknown as HarnessWindow).pendingReads.length),
       ).toBe(1);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+});
+
+describe('Capsule optical alignment', () => {
+  it('uses content-dependent logical insets, stable icon boxes, and centered text in both directions', async () => {
+    const page = await browser.newPage({
+      viewport: { width: 760, height: 360 },
+      deviceScaleFactor: 1.25,
+    });
+    try {
+      await page.goto(baseUrl);
+      const fixture = page.locator('[data-capsule-fixture]');
+      await fixture.waitFor({ state: 'attached' });
+      await fixture.evaluate((element: HTMLElement) => {
+        element.hidden = false;
+        element.style.cssText =
+          'display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:24px';
+      });
+      await page.evaluate(() => document.fonts.ready);
+      const measures = async (name: string) =>
+        page.locator('[data-test-capsule="' + name + '"]').evaluate((el: HTMLElement) => {
+          const css = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          const icon = el.querySelector('svg')?.getBoundingClientRect();
+          const label = el.querySelector<HTMLElement>('[data-hd-capsule-label]');
+          const box = label?.getBoundingClientRect();
+          return {
+            start: parseFloat(css.paddingInlineStart),
+            end: parseFloat(css.paddingInlineEnd),
+            left: parseFloat(css.paddingLeft),
+            right: parseFloat(css.paddingRight),
+            height: r.height,
+            width: r.width,
+            iconWidth: icon?.width ?? 0,
+            iconCenterDelta: icon
+              ? Math.abs(icon.top + icon.height / 2 - (r.top + r.height / 2))
+              : 0,
+            labelCenterDelta: box ? Math.abs(box.top + box.height / 2 - (r.top + r.height / 2)) : 0,
+            truncated: label ? label.scrollWidth > label.clientWidth : false,
+          };
+        });
+      const plain = await measures('text');
+      const leading = await measures('leading');
+      const trailing = await measures('trailing');
+      const bare = await measures('bare');
+      const large = await measures('large');
+      const icon = await measures('icon');
+      const long = await measures('long');
+      expect(plain.start).toBeCloseTo(plain.end, 1);
+      expect(leading.start).toBeLessThan(leading.end);
+      expect(trailing.start).toBeGreaterThan(trailing.end);
+      expect(bare.start).toBeCloseTo(leading.start, 1);
+      expect(leading.start).toBeCloseTo(trailing.end, 1);
+      expect(large.height).toBeGreaterThan(leading.height);
+      expect(large.iconWidth).toBeGreaterThan(leading.iconWidth);
+      expect(large.start).toBeGreaterThan(leading.start);
+      expect(icon.width).toBeCloseTo(icon.height, 1);
+      expect(icon.start).toBeCloseTo(icon.end, 1);
+      expect(long.truncated).toBe(true);
+      for (const m of [leading, trailing, bare, large, icon, long]) {
+        expect(m.iconCenterDelta).toBeLessThan(0.8);
+        expect(m.labelCenterDelta).toBeLessThan(0.8);
+      }
+      await fixture.evaluate((element: HTMLElement) => {
+        element.dir = 'rtl';
+      });
+      const rtl = await measures('leading');
+      expect(rtl.left).toBeCloseTo(leading.right, 1);
+      expect(rtl.right).toBeCloseTo(leading.left, 1);
+      await fixture.evaluate((element: HTMLElement) => {
+        element.dir = 'ltr';
+      });
+      const directory = new URL(
+        '../../../../../../.verification/capsule-alignment/',
+        import.meta.url,
+      );
+      await mkdir(directory, { recursive: true });
+      await fixture.screenshot({ path: fileURLToPath(new URL('light.png', directory)) });
+      await page.evaluate(() => document.documentElement.classList.add('dark'));
+      await page.waitForTimeout(200); // capture settled theme colors
+      await fixture.screenshot({ path: fileURLToPath(new URL('dark.png', directory)) });
     } finally {
       await page.close();
     }

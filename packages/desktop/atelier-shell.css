@@ -1,0 +1,234 @@
+/* Keep native window drag, tab IDs, and tab state rules in the stock shell. */
+:root {
+  --shell-surface: light-dark(#eeece8, #22252b);
+  --shell-border: light-dark(#d4d0ca, #393f4a);
+  --shell-hover: light-dark(#e1e4e8, #343b49);
+  --shell-selected: light-dark(#faf9f5, #323946);
+  --shell-focus: light-dark(#4d678c, #a2bce4);
+}
+body,
+.project-strip {
+  background: linear-gradient(180deg, light-dark(#f9f7f3, #2c3038), var(--shell-surface));
+}
+.project-strip {
+  padding-block-start: 3px;
+  gap: 5px;
+}
+.project-tab {
+  min-height: 31px;
+  align-self: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  transition:
+    background-color 145ms ease,
+    box-shadow 145ms ease;
+}
+.project-tab[aria-selected="true"] {
+  background: var(--shell-selected);
+  border: 1px solid light-dark(#fff, #566375);
+  box-shadow:
+    0 3px 6px -4px light-dark(#37435f68, #080b0f),
+    inset 0 1px light-dark(#fff, #a9b6cc2f);
+}
+:is(.menu, .home, .layout-control, .open) {
+  border-radius: 9px;
+}
+body[data-orientation="vertical"]::before {
+  background: var(--shell-surface);
+  border-color: var(--shell-border);
+}
+body[data-orientation="vertical"] #project-tabs {
+  gap: 5px;
+}
+body[data-orientation="vertical"] .project-tab[aria-selected="true"] {
+  border-color: light-dark(#fff, #566375);
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-tab {
+    transition: none;
+  }
+}
+
+/* The shell and project WebContentsView paint the same optical field. */
+:root {
+  --ag-light:
+    radial-gradient(ellipse 95% 60% at 12% -11%, #fffffff5 2%, #fff9ee8a 42%, transparent 74%),
+    radial-gradient(ellipse 77% 71% at 88% 6%, #b0c7e58a, transparent 73%),
+    radial-gradient(ellipse 62% 58% at 7% 86%, #bedae3b3, transparent 79%),
+    radial-gradient(ellipse 83% 53% at 101% 93%, #c8b5c85b, transparent 78%),
+    linear-gradient(145deg, #d6e0e9 0%, #dbe5f0 43%, #b1bfd0 100%);
+  --ag-dark:
+    radial-gradient(ellipse 76% 60% at 13% -17%, #a7c7eb65, transparent 74%),
+    radial-gradient(ellipse 68% 65% at 102% 0%, #466a8c5e, transparent 77%),
+    radial-gradient(ellipse 75% 84% at 1% 95%, #31517386, transparent 78%),
+    radial-gradient(ellipse 64% 62% at 99% 95%, #423d575e, transparent 75%),
+    linear-gradient(147deg, #26313f, #21303e 47%, #151b27);
+  --ag-scene: var(--ag-light);
+  --ag-top: light-dark(#fffcefd6, #d7eaff68);
+  --ag-bright: light-dark(#fff, #cde5ff9a);
+  --ag-lit: light-dark(#fff8, #c0daff2f);
+  --ag-face: light-dark(#ffffff3b, #cadfff16);
+  --ag-depth: light-dark(#334d7030, #06111b6d);
+  --ag-back: light-dark(#314e7280, #020509bd);
+  --ag-rule: light-dark(#4b658837, #c0d6f131);
+  --ag-silver: light-dark(#edf3fbab, #243545a6);
+  --ag-paper-well: light-dark(#d4dce7b8, #172230a2);
+  --ag-bare: light-dark(#d6e0ec, #273340);
+}
+
+:root:is(.dark, [data-theme-mode="dark"]) {
+  --ag-scene: var(--ag-dark);
+}
+
+@media (prefers-reduced-transparency: no-preference) {
+  body {
+    background: var(--ag-scene) no-repeat;
+    background-size: 100vw 100vh;
+    background-repeat: no-repeat;
+  }
+  .project-strip {
+    background: transparent;
+    box-shadow:
+      inset 0 1px var(--ag-bright),
+      inset -1px 0 var(--ag-lit),
+      inset 1px 0 var(--ag-lit);
+  }
+  .project-tab[aria-selected="true"] {
+    border-color: var(--ag-lit);
+    border-top-color: var(--ag-bright);
+    background: linear-gradient(152deg, var(--ag-top), transparent 65%), var(--ag-face);
+    box-shadow:
+      inset 0 -2px 4px var(--ag-depth),
+      0 3px 6px -4px var(--ag-back);
+    backdrop-filter: blur(9px) saturate(1.06);
+  }
+  body[data-orientation="vertical"]::before {
+    background: var(--ag-face);
+    border-color: var(--ag-rule);
+    box-shadow: inset 1px 0 var(--ag-top);
+  }
+}
+
+[data-hd-shared-selection] {
+  isolation: isolate;
+  position: relative;
+}
+[data-hd-shared-selection]::after {
+  content: "";
+  display: block;
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0 auto auto 0;
+  translate: calc(var(--al-x) + 1px) calc(var(--al-y) + 1px);
+  width: calc(var(--al-width) - 2px);
+  height: calc(var(--al-height) - 2px);
+  box-sizing: border-box;
+  border: 1px solid var(--ag-lit);
+  border-top-color: var(--ag-top);
+  border-radius: 999px;
+  background:
+    linear-gradient(125deg, var(--ag-top), transparent 53%),
+    color-mix(in srgb, var(--ag-silver) 87%, transparent);
+  box-shadow:
+    inset 0 -1px 2px var(--ag-depth),
+    0 2px 5px -4px var(--ag-back);
+}
+[data-hd-shared-selection][data-hd-selection-moving]::after {
+  transition:
+    translate 320ms cubic-bezier(0.22, 0.83, 0.22, 1),
+    width 320ms cubic-bezier(0.22, 0.83, 0.22, 1),
+    height 320ms cubic-bezier(0.22, 0.83, 0.22, 1);
+}
+[data-hd-shared-selection="document"]::after,
+[data-hd-shared-selection="project"]::after {
+  border-radius: 9px;
+}
+[data-hd-shared-selection="card"]::after,
+[data-hd-shared-selection="row"]::after {
+  z-index: 4;
+  border: 1.25px solid var(--at-signal);
+  border-top-color: color-mix(in srgb, var(--at-signal) 64%, var(--ag-bright));
+  border-radius: 10px;
+  background: transparent;
+  box-shadow:
+    inset 0 0 0 1px var(--ag-lit),
+    0 4px 9px -7px var(--ag-back);
+}
+[data-hd-shared-selection="row"]::after {
+  border-radius: 7px;
+}
+[data-hd-shared-selection="row"]:not(.hd-browser-scroll)::after {
+  z-index: -1;
+  background: color-mix(in srgb, var(--ag-silver) 40%, transparent);
+}
+.hd-editor
+  :is(
+    .hd-navigation-tabs,
+    .hd-workspace-view-switch,
+    [data-hd-inspector] > [role="tablist"]
+  )[data-hd-shared-selection]::before {
+  display: none;
+}
+.hd-editor
+  [data-hd-shared-selection="pill"]
+  :is([data-hd-workspace-view], [data-hd-inspector-tab], button)[aria-pressed="true"],
+.hd-editor [data-hd-shared-selection="pill"] [data-hd-inspector-tab][aria-selected="true"],
+[data-hd-shared-selection="pill"] [data-slot="tabs-trigger"][aria-selected="true"],
+[data-hd-shared-selection="document"] [data-hd-document-tab][aria-selected="true"] {
+  background: transparent;
+  box-shadow: none;
+  color: var(--at-accent);
+}
+.hd-editor .hd-navigation-tabs[data-hd-shared-selection] button[aria-pressed="true"] {
+  background: transparent;
+}
+.hd-editor [data-hd-shared-selection] .hd-browser-card[data-selected],
+.hd-editor [data-hd-shared-selection] [data-hd-thumbnail-key][aria-pressed="true"] {
+  border-color: transparent;
+  box-shadow: none;
+  --tw-ring-color: transparent;
+  background: transparent;
+}
+.hd-editor [data-hd-shared-selection] [data-hd-section-manager-item][aria-current="true"] {
+  background: transparent;
+  color: var(--at-accent);
+}
+.hd-editor [data-hd-shared-selection] [data-hd-section-member][aria-pressed="true"] {
+  border-color: var(--border);
+  box-shadow: none;
+}
+.hd-editor
+  [data-hd-shared-selection]
+  :is(
+    [data-hd-thumbnail-key],
+    [data-hd-browser-select],
+    [data-hd-section-member],
+    [data-hd-section-manager-item]
+  ):focus-visible {
+  outline: 2px solid var(--at-signal);
+  outline-offset: -3px;
+}
+#project-tabs[data-hd-shared-selection]:not(:has(.dragging)) .project-tab[aria-selected="true"] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+#project-tabs[data-hd-shared-selection]:has(.dragging)::after {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-hd-shared-selection][data-hd-selection-moving]::after {
+    transition: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :is(
+    [data-hd-shared-selection="pill"],
+    [data-hd-shared-selection="document"],
+    [data-hd-shared-selection="project"]
+  )::after {
+    background: var(--ag-bare);
+  }
+}

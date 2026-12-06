@@ -9,11 +9,7 @@ export interface ProjectActivityState {
   refresh: () => void;
 }
 
-export function useProjectActivity(
-  backend: PptdBackend,
-  deckId?: string,
-  enabled = true,
-): ProjectActivityState {
+export function useProjectActivity(backend: PptdBackend, deckId?: string): ProjectActivityState {
   const [snapshot, setSnapshot] = useState<ActivitySnapshot | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +20,7 @@ export function useProjectActivity(
     setSnapshot(null);
     setConnected(false);
     setError(null);
-    if (!deckId || !enabled) return;
+    if (!deckId) return;
     const abort = new AbortController();
     let request = 0;
     let streamRevision = 0;
@@ -91,6 +87,6 @@ export function useProjectActivity(
       abort.abort();
       stop();
     };
-  }, [backend, deckId, enabled, revision]);
+  }, [backend, deckId, revision]);
   return { snapshot, connected, error, refresh };
 }

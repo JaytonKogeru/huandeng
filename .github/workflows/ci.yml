@@ -55,8 +55,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node packages/desktop/node_modules/electron/install.js
       - run: pnpm check:release
-      - run: pnpm --filter @open-slide/core build
-      - run: pnpm test:native
       - run: pnpm exec vitest run --project unit packages/desktop
       - name: Validate current-user install, repair and removal
         shell: powershell
@@ -68,6 +66,7 @@ jobs:
           $verificationDirectory = "Windows " + [char]0x9A8C + [char]0x6536
           $outputDirectory = Join-Path $PWD "dist/$verificationDirectory/HUANDENG Editor"
           ./scripts/Package-Huandeng.ps1 -OutputDirectory $outputDirectory -Official:$official
+      - run: pnpm test:native
       - name: Verify the relocated Windows package
         shell: pwsh
         env:

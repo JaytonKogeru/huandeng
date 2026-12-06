@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
@@ -27,6 +28,8 @@ import {
   rootSelectedElements,
   snapTargetsForSelection,
 } from '@/lib/pptd-geometry';
+import type { InkStyle } from '@/lib/pptd-ink';
+import { canEraseCanvasInk, type InkEraseHit, isInkEraseClick } from '@/lib/pptd-ink-eraser';
 import type { InsertionTool } from '@/lib/pptd-insertion';
 import {
   cycleItemId,
@@ -35,12 +38,16 @@ import {
   topLevelElementIds,
 } from '@/lib/pptd-keyboard';
 import { expandGroupIds, owningGroupId } from '../../../pptd/grouping';
+import { type LiveDrawing, liveStrokeElement } from '../../../pptd/live-drawing';
 import { isMainPositionField } from '../../../pptd/position-field';
+import { isRasterPaintLayer } from '../../../pptd/raster-paint-layer';
 import type { Bounds, PageSize, PageSnapshot, PptdElement } from '../../../pptd/types';
 import { SlideCanvas } from '../slide-canvas';
 import { ContextMenu, ContextMenuTrigger } from '../ui/context-menu';
 import { InlineTextElement } from './inline-text-element';
 import { InsertionLayer } from './insertion-layer';
+import { LineControls } from './line-controls';
+import { MarkupOverlay } from './markup-overlay';
 import { ObjectContextMenuContent } from './object-context-menu';
 import { numberValue, PptdPageRenderer, type PptdTheme } from './renderer';
 
@@ -68,6 +75,11 @@ type Props = {
   scale?: number;
   onScaleChange?: (scale: number) => void;
   insertionTool?: InsertionTool | null;
+  inkStyle?: InkStyle;
+  inkSaving?: boolean;
+  liveDrawing?: LiveDrawing;
+  markup?: ComponentProps<typeof MarkupOverlay>;
+  onEraseInk?: (elementId: string) => void;
   onPlace?: (element: PptdElement) => void;
   autoEditId?: string | null;
   previewTimeMs?: number | null;
@@ -112,6 +124,11 @@ export function PptdEditorCanvas({
   scale,
   onScaleChange,
   insertionTool,
+  inkStyle,
+  inkSaving,
+  markup,
+  liveDrawing,
+  onEraseInk,
   onPlace,
   autoEditId,
   previewTimeMs,
@@ -133,6 +150,18 @@ export function PptdEditorCanvas({
   const canvasRef = useRef<HTMLDivElement>(null);
   const leaveCanvasOnTab = useRef(false);
   const focusedElementId = useRef<string | null>(null);
+  const inkErasePress = useRef<(InkEraseHit & { pageKey: string }) | null>(null);
+  const inkPageKey = page.pageId + '/' + page.pageRevision;
+  const inkEraseHit = (event: ReactPointerEvent<HTMLDivElement>): InkEraseHit | null => {
+    const target = event.target;
+    if (!(target instanceof SVGElement)) return null;
+    const frame = target.closest<HTMLElement>('[data-hd-element-id]');
+    const id = frame?.dataset.hdElementId;
+    if (!frame || !id || !canEraseCanvasInk(page, id)) return null;
+    const style = getComputedStyle(frame);
+    if (style.visibility !== 'visible' || Number(style.opacity) <= 0) return null;
+    return { elementId: id, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+  };
   const latest = useRef({ page, snapEnabled, onPatch, onEnd, onCancel, onSelect });
   latest.current = { page, snapEnabled, onPatch, onEnd, onCancel, onSelect };
 
@@ -376,8 +405,12 @@ export function PptdEditorCanvas({
     },
     [onScaleChange],
   );
-  const selected = page.data.elements.filter((item) => selectedIds.includes(item.elementId));
-  const topLevelIds = topLevelElementIds(page.data.elements);
+  const selected = page.data.elements.filter(
+    (item) => selectedIds.includes(item.elementId) && !isRasterPaintLayer(item),
+  );
+  const topLevelIds = topLevelElementIds(
+    page.data.elements.filter((item) => !isRasterPaintLayer(item)),
+  );
   const tabStopId =
     topLevelIds.find((id) => selectedIds.includes(id)) ??
     (selectedIds[0] ? owningGroupId(page.data.elements, selectedIds[0]) : undefined) ??
@@ -399,7 +432,7 @@ export function PptdEditorCanvas({
           tabIndex={0}
           aria-label={t('幻灯片画布')}
           aria-describedby="hd-canvas-keyboard-hint"
-          className="relative h-full min-h-0 w-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/60 [&_[data-hd-element-id]:focus-visible]:ring-2 [&_[data-hd-element-id]:focus-visible]:ring-brand/50"
+          className="relative h-full min-h-0 w-full outline-none focus-visible:[&_[data-osd-canvas]]:outline-1 focus-visible:[&_[data-osd-canvas]]:outline-ring/60 [&_[data-hd-element-id]:focus-visible]:ring-2 [&_[data-hd-element-id]:focus-visible]:ring-brand/50"
           data-hd-editor-canvas
           data-hd-snapping={snapEnabled}
           data-hd-focus-region="canvas"
@@ -518,8 +551,47 @@ export function PptdEditorCanvas({
           </p>
           <SlideCanvas width={size[0]} height={size[1]} scale={scale} onScaleChange={scaleChanged}>
             <div
-              className="relative"
+              className={
+                insertionTool?.kind === 'ink-eraser'
+                  ? 'relative cursor-crosshair [&_*]:cursor-crosshair!'
+                  : 'relative'
+              }
               style={{ width: size[0], height: size[1] }}
+              onPointerDownCapture={(event) => {
+                if (insertionTool?.kind !== 'ink-eraser') return;
+                // Cancel native focus on the hit frame; erasing must not select it.
+                event.preventDefault();
+                event.stopPropagation();
+                inkErasePress.current = null;
+                if (disabled || inkSaving || event.button !== 0 || !event.isPrimary) return;
+                const hit = inkEraseHit(event);
+                inkErasePress.current = hit ? { ...hit, pageKey: inkPageKey } : null;
+              }}
+              onPointerMoveCapture={(event) => {
+                const press = inkErasePress.current;
+                if (
+                  press?.pointerId === event.pointerId &&
+                  Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 4
+                )
+                  inkErasePress.current = null;
+              }}
+              onPointerLeave={() => {
+                inkErasePress.current = null;
+              }}
+              onPointerCancelCapture={(event) => {
+                if (inkErasePress.current?.pointerId === event.pointerId)
+                  inkErasePress.current = null;
+              }}
+              onPointerUpCapture={(event) => {
+                if (insertionTool?.kind !== 'ink-eraser') return;
+                event.stopPropagation();
+                const press = inkErasePress.current;
+                inkErasePress.current = null;
+                if (disabled || inkSaving || event.button !== 0 || !event.isPrimary) return;
+                const hit = inkEraseHit(event);
+                if (hit && press?.pageKey === inkPageKey && isInkEraseClick(press, hit))
+                  onEraseInk?.(hit.elementId);
+              }}
               onPointerDown={(event) => {
                 if (!event.isPrimary || gestureRef.current) return;
                 if (
@@ -550,6 +622,7 @@ export function PptdEditorCanvas({
                 onElementDoubleClick={(element) => {
                   if (
                     !disabled &&
+                    insertionTool?.kind !== 'ink-eraser' &&
                     element.elementType === 'text' &&
                     !isMainPositionField(element)
                   ) {
@@ -577,6 +650,14 @@ export function PptdEditorCanvas({
                   ) : undefined
                 }
               />
+              {!disabled && selected.length === 1 && !editingId && !insertionTool && (
+                <LineControls
+                  key={selected[0].elementId}
+                  element={selected[0]}
+                  scale={actualScale}
+                  onCommit={onPatch}
+                />
+              )}
               {selected.map((element) => {
                 const rect = elementRect(element);
                 return (
@@ -594,7 +675,7 @@ export function PptdEditorCanvas({
                       zIndex: 2,
                     }}
                   >
-                    {!disabled && selected.length === 1 && !editingId && (
+                    {!disabled && selected.length === 1 && !editingId && !insertionTool && (
                       <>
                         {(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const).map((handle) => (
                           <button
@@ -743,10 +824,35 @@ export function PptdEditorCanvas({
                   })}
                 </svg>
               )}
-              {insertionTool && !disabled && onPlace && (
+              {liveDrawing && (
+                <svg
+                  data-hd-live-drawing
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-20 h-full w-full"
+                  viewBox={`0 0 ${size[0]} ${size[1]}`}
+                >
+                  {liveDrawing.strokes.map((stroke, i) => {
+                    const e = liveStrokeElement(stroke, size, String(i));
+                    const bounds = e?.bounds;
+                    if (!bounds || !e?.inkOutline || typeof e.inkOutline !== 'string') return null;
+                    return (
+                      <polygon
+                        key={e.elementId}
+                        fill={stroke.color}
+                        points={e.inkOutline}
+                        transform={`translate(${bounds[0]} ${bounds[1]})`}
+                      />
+                    );
+                  })}
+                </svg>
+              )}
+              {markup && <MarkupOverlay {...markup} />}
+              {insertionTool && insertionTool.kind !== 'ink-eraser' && !disabled && onPlace && (
                 <InsertionLayer
                   key={JSON.stringify(insertionTool)}
                   tool={insertionTool}
+                  inkStyle={inkStyle}
+                  blocked={insertionTool.kind === 'ink' && inkSaving}
                   size={size}
                   onPlace={onPlace}
                 />
