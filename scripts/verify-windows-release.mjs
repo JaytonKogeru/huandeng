@@ -546,6 +546,9 @@ try {
   );
   await page.keyboard.press('Escape');
   await titleObject.click();
+  // Compact windows deliberately show only one dock. Open the actual Inspector first.
+  const showInspector = page.locator('[data-hd-show-dock="inspector"]:visible');
+  if (await showInspector.count()) await showInspector.click();
   const number = page.locator('input[type=number]:visible:enabled').first();
   await number.focus();
   const initialNumber = await number.inputValue();
@@ -566,6 +569,8 @@ try {
     'Canvas traversal exits; inline editing and deliberate number stepping work without wheel mutation.',
   );
 
+  const showNavigation = page.locator('[data-hd-show-dock="navigation"]:visible');
+  if (await showNavigation.count()) await showNavigation.click();
   const separator = page.locator('[data-hd-panel-resizer=x]').first();
   const separatorBounds = await separator.boundingBox();
   assert.ok(separatorBounds && separatorBounds.width >= 9);
