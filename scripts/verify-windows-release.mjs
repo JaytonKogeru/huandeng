@@ -9,6 +9,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { captureAcceptanceFailure } from './acceptance-diagnostics.mjs';
 import { scientificReleaseSvg } from './release-science-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -970,6 +971,7 @@ try {
   report.passed = true;
 } catch (error) {
   report.error = String(error.message ?? error);
+  report.failureDiagnostics = await captureAcceptanceFailure(application);
   report.failureWindows = await captureFailureWindows().catch((captureError) => [
     { captureError: String(captureError.message ?? captureError) },
   ]);

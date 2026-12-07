@@ -47,7 +47,7 @@
     "sectionDecisions": "docs/agent-context-review.json",
     "completeManualSemanticAudit": false
   },
-  "bytes": 6502273,
+  "bytes": 6503022,
   "entries": [
     {
       "path": ".agents/skills/apple-design/SKILL.md",
@@ -5377,8 +5377,8 @@
     {
       "path": "docs/RELEASE-V0290-AGENT-PARITY.md",
       "type": "file",
-      "bytes": 9714,
-      "sha256": "f360aa3d5de2fd07c265f63ae885decacabf6b9e02646caf2b4a34061bf889ba",
+      "bytes": 10463,
+      "sha256": "71346033be3c080fd5fba182061e52969ab47edff03f6215e3f733774c3b2753",
       "classification": {
         "status": "reviewed-at-file-level",
         "categories": [

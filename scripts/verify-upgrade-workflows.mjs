@@ -7,6 +7,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { captureAcceptanceFailure } from './acceptance-diagnostics.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(path.join(root, 'packages/core/package.json'));
@@ -1533,6 +1534,7 @@ try {
   report.passed = true;
 } catch (error) {
   report.failure = error?.stack ?? String(error);
+  report.failureDiagnostics = await captureAcceptanceFailure(application);
   if (editor && !editor.isClosed()) {
     await screenshot('failure').catch(() => {});
     await fs.writeFile(

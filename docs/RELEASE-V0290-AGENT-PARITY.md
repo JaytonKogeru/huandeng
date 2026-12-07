@@ -66,6 +66,8 @@ Source evidence is retained under `.verification/`: `v0290-unit-release.json`, `
 
 An earlier full regression run encountered Windows `EBUSY` while creating a junction fixture, before its product assertion (`v0290-unit-final.json`). The unchanged guidance test then passed all 7 cases in isolation, and the complete unchanged suite passed on the release rerun. Both outcomes are retained.
 
+Package acceptance also recorded a post-restart screenshot timeout and two new-guide visibility timeouts. The isolated restart probe, a native-event diagnostic run and a copy that only captures state after failure passed without changing the product code or assertions. Their origin remains unresolved; a passing rerun does not establish a cause. Release, upgrade and Agent acceptance now retain bounded, read-only native-window and renderer geometry snapshots after failure, so future occurrences carry the missing evidence. The original failed reports remain under `.verification/upgrade-workflows-dc9e061e-8a92-41d3-bbf2-07de92878a08`, `agent-parity-06c62371-0459-44df-a82e-479ddc42f4aa` and `agent-parity-c0e4845f-fef6-4495-b282-3abb39bf8a22`.
+
 The committed CI gates in `.github/workflows/ci.yml` repeat the source checks and run Windows release, upgrade and Agent acceptance against the packaged application. Package reports record the package's actual source identity; source-run results alone do not certify a package.
 
 ## Context and compatibility
